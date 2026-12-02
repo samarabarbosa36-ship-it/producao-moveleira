@@ -39,6 +39,10 @@ npm run start:dev                            # API em http://localhost:3000/api
 npm run dev -w apps/web                      # interface em http://localhost:5173
 ```
 
+## Instalar no servidor Windows da fábrica
+
+Veja [docs/INSTALACAO-WINDOWS.md](docs/INSTALACAO-WINDOWS.md) (Windows Server 2022, sem Docker, com backup diário).
+
 ## Rodar com Docker (servidor na nuvem)
 
 ```bash

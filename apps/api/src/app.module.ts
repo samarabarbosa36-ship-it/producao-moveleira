@@ -1,0 +1,27 @@
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtModule } from '@nestjs/jwt';
+import { PrismaService } from './common/prisma.service';
+import { AuditService } from './common/audit.service';
+import { AuthGuard } from './auth/auth.guard';
+import { AuthController } from './auth/auth.controller';
+import { UsersController } from './users/users.controller';
+import { MaterialsController } from './materials/materials.controller';
+import { ProjectsController } from './projects/projects.controller';
+import { LotsController } from './lots/lots.controller';
+import { ImportsController, ImportTemplatesController } from './imports/imports.controller';
+import { ImportsService } from './imports/imports.service';
+import { DashboardController } from './dashboard/dashboard.controller';
+
+const secret = process.env.JWT_SECRET;
+if (!secret) throw new Error('Defina a variável JWT_SECRET.');
+
+@Module({
+  imports: [JwtModule.register({ global: true, secret, signOptions: { expiresIn: '12h' } })],
+  controllers: [
+    AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
+    ImportsController, ImportTemplatesController, DashboardController,
+  ],
+  providers: [PrismaService, AuditService, ImportsService, { provide: APP_GUARD, useClass: AuthGuard }],
+})
+export class AppModule {}

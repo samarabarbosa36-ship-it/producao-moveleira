@@ -1,0 +1,41 @@
+import { Role } from '@prisma/client';
+
+/** Todas as permissões do sistema (Fase 1). Novas fases acrescentam itens aqui. */
+export const PERMISSIONS = {
+  'users.manage': 'Gerenciar usuários e permissões',
+  'audit.view': 'Consultar log de auditoria',
+  'materials.view': 'Consultar materiais',
+  'materials.manage': 'Cadastrar e alterar materiais',
+  'projects.view': 'Consultar projetos',
+  'projects.manage': 'Cadastrar e alterar projetos',
+  'imports.manage': 'Importar CSV e gerenciar modelos de importação',
+  'lots.view': 'Consultar lotes e peças',
+  'lots.status': 'Alterar status de lotes',
+  'lots.release': 'Liberar lotes para produção',
+} as const;
+
+export type Permission = keyof typeof PERMISSIONS;
+const ALL = Object.keys(PERMISSIONS) as Permission[];
+
+export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
+  ADMIN: ALL,
+  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status'],
+  OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view'],
+  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view'],
+  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view'],
+};
+
+export const ROLE_LABELS: Record<Role, string> = {
+  ADMIN: 'Administrador',
+  PROJETISTA: 'Projetista / Programador',
+  OPERADOR_CNC: 'Operador CNC',
+  ALMOXARIFE: 'Almoxarife',
+  GESTOR: 'Gestor de produção',
+};
+
+export function effectivePermissions(u: { role: Role; extraPermissions: string[]; revokedPermissions: string[] }): Permission[] {
+  const set = new Set<string>(ROLE_PERMISSIONS[u.role]);
+  for (const p of u.extraPermissions) set.add(p);
+  for (const p of u.revokedPermissions) set.delete(p);
+  return ALL.filter((p) => set.has(p));
+}

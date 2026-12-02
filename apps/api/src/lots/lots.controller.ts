@@ -1,0 +1,149 @@
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
+import { LotStatus, Prisma } from '@prisma/client';
+import type { Response } from 'express';
+import { PrismaService } from '../common/prisma.service';
+import { AuditService } from '../common/audit.service';
+import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
+import { str } from '../common/http';
+import { canTransition, LOT_STATUS_LABELS, LOT_TRANSITIONS } from './lot-status';
+
+@Controller('lots')
+export class LotsController {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+
+  @Get('statuses')
+  statuses() {
+    return Object.entries(LOT_STATUS_LABELS).map(([key, label]) => ({
+      key, label, next: LOT_TRANSITIONS[key as LotStatus],
+    }));
+  }
+
+  @Get()
+  @RequirePermissions('lots.view')
+  async list(@Query('status') status?: string, @Query('projectId') projectId?: string, @Query('q') q?: string) {
+    const where: Prisma.LotWhereInput = {
+      status: status && status in LOT_STATUS_LABELS ? (status as LotStatus) : undefined,
+      projectId: projectId || undefined,
+      OR: q
+        ? [
+            { code: { contains: q, mode: 'insensitive' } },
+            { client: { contains: q, mode: 'insensitive' } },
+            { project: { code: { contains: q, mode: 'insensitive' } } },
+            { project: { name: { contains: q, mode: 'insensitive' } } },
+          ]
+        : undefined,
+    };
+    const lots = await this.prisma.lot.findMany({
+      where,
+      include: {
+        project: { select: { id: true, code: true, name: true } },
+        import: { select: { createdBy: { select: { name: true } }, file: { select: { fileName: true } } } },
+        _count: { select: { pieces: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
+    const materials = await this.prisma.piece.groupBy({
+      by: ['lotId', 'materialRaw'],
+      where: { lotId: { in: lots.map((l) => l.id) } },
+      _count: true,
+    });
+    return lots.map((l) => ({
+      ...l,
+      materials: materials.filter((m) => m.lotId === l.id).map((m) => ({ name: m.materialRaw, pieces: m._count })),
+    }));
+  }
+
+  @Get(':id')
+  @RequirePermissions('lots.view')
+  async get(@Param('id') id: string) {
+    const lot = await this.prisma.lot.findUnique({
+      where: { id },
+      include: {
+        project: true,
+        import: {
+          select: {
+            id: true, delimiter: true, encoding: true, createdAt: true, confirmedAt: true, mapping: true,
+            createdBy: { select: { name: true } },
+            file: { select: { id: true, fileName: true, sizeBytes: true, sha256: true } },
+          },
+        },
+        events: { include: { user: { select: { name: true } } }, orderBy: { at: 'asc' } },
+      },
+    });
+    if (!lot) throw new NotFoundException('Lote não encontrado.');
+    const pieces = await this.prisma.piece.findMany({
+      where: { lotId: id },
+      omit: { machining: true },
+      include: { material: { select: { id: true, code: true, name: true } }, importRow: { select: { rowNumber: true } } },
+      orderBy: { importRow: { rowNumber: 'asc' } },
+    });
+    // Quantidade de usinagens por peça, contada no banco sem trafegar o JSON completo.
+    const counts: { id: string; n: number }[] = await this.prisma.$queryRaw`
+      SELECT p.id, COALESCE(SUM(jsonb_array_length(f.value)), 0)::int AS n
+      FROM "Piece" p
+      LEFT JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(p.machining) = 'object' THEN p.machining ELSE '{}'::jsonb END) f
+        ON jsonb_typeof(f.value) = 'array'
+      WHERE p."lotId" = ${id}
+      GROUP BY p.id`;
+    const byId = new Map(counts.map((c) => [c.id, c.n]));
+    return {
+      ...lot,
+      events: lot.events.map((e) => ({ ...e, id: e.id.toString() })),
+      pieces: pieces.map((p) => ({ ...p, machiningCount: byId.get(p.id) ?? 0 })),
+    };
+  }
+
+  @Get(':id/pieces/:pieceId')
+  @RequirePermissions('lots.view')
+  async piece(@Param('id') id: string, @Param('pieceId') pieceId: string) {
+    const p = await this.prisma.piece.findFirst({
+      where: { id: pieceId, lotId: id },
+      include: { material: true, importRow: { select: { rowNumber: true, original: true, overrides: true } } },
+    });
+    if (!p) throw new NotFoundException('Peça não encontrada.');
+    return p;
+  }
+
+  /** Baixa o arquivo CSV original, exatamente como foi importado. */
+  @Get(':id/original')
+  @RequirePermissions('lots.view')
+  async original(@Param('id') id: string, @Res() res: Response) {
+    const lot = await this.prisma.lot.findUnique({ where: { id }, include: { import: { include: { file: true } } } });
+    if (!lot) throw new NotFoundException('Lote não encontrado.');
+    const f = lot.import.file;
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(f.fileName)}`);
+    res.setHeader('X-Content-SHA256', f.sha256);
+    res.send(Buffer.from(f.content));
+  }
+
+  @Post(':id/status')
+  @RequirePermissions('lots.status')
+  async changeStatus(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    const to = body?.status as LotStatus;
+    if (!(to in LOT_STATUS_LABELS)) throw new BadRequestException('Status inválido.');
+    const note = str(body, 'note', { max: 1000 });
+    if ((to === 'CANCELADO' || to === 'COM_PENDENCIAS') && !note) {
+      throw new BadRequestException('Informe a justificativa.');
+    }
+    if (to === 'LIBERADO' && !me.permissions.includes('lots.release')) {
+      throw new ForbiddenException('Você não tem permissão para liberar lotes para produção.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const lot = await tx.lot.findUnique({ where: { id } });
+      if (!lot) throw new NotFoundException('Lote não encontrado.');
+      if (!canTransition(lot.status, to)) {
+        throw new BadRequestException(
+          `Não é possível passar de "${LOT_STATUS_LABELS[lot.status]}" para "${LOT_STATUS_LABELS[to]}".`,
+        );
+      }
+      // Atualização condicional: se outro usuário mudou o status ao mesmo tempo, nada é gravado.
+      const r = await tx.lot.updateMany({ where: { id, status: lot.status }, data: { status: to } });
+      if (r.count !== 1) throw new BadRequestException('O lote foi alterado por outro usuário. Recarregue a página.');
+      await tx.lotEvent.create({ data: { lotId: id, userId: me.id, type: 'status', fromStatus: lot.status, toStatus: to, note } });
+      await this.audit.log({ userId: me.id, action: 'status', entity: 'lot', entityId: id, details: { de: lot.status, para: to, note } }, tx);
+      return { ok: true, status: to };
+    });
+  }
+}

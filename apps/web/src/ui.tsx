@@ -1,0 +1,56 @@
+import { ReactNode, useEffect } from 'react';
+
+export function Modal({ title, onClose, children, actions }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-label={title}>
+        <h2>{title}</h2>
+        {children}
+        {actions && <div className="actions">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function ErrorBox({ error }: { error?: string | null }) {
+  return error ? <div className="alert err">{error}</div> : null;
+}
+
+export function Loading({ show }: { show: boolean }) {
+  return show ? <p className="muted">Carregando…</p> : null;
+}
+
+export const STATUS_CLASS: Record<string, string> = {
+  IMPORTADO: 'info', EM_CONFERENCIA: 'warn', AGUARDANDO_PLANO: 'warn', PLANO_GERADO: 'info',
+  AGUARDANDO_LIBERACAO: 'warn', LIBERADO: 'ok', EM_PRODUCAO: 'info', FINALIZADO: 'ok',
+  COM_PENDENCIAS: 'err', CANCELADO: '', AGUARDANDO_IMPORTACAO: '',
+};
+
+export const STATUS_LABEL: Record<string, string> = {
+  AGUARDANDO_IMPORTACAO: 'Aguardando importação', IMPORTADO: 'Importado', EM_CONFERENCIA: 'Em conferência',
+  AGUARDANDO_PLANO: 'Aguardando plano de corte', PLANO_GERADO: 'Plano de corte gerado',
+  AGUARDANDO_LIBERACAO: 'Aguardando liberação', LIBERADO: 'Liberado para produção', EM_PRODUCAO: 'Em produção',
+  FINALIZADO: 'Finalizado', COM_PENDENCIAS: 'Com pendências', CANCELADO: 'Cancelado',
+};
+
+export function StatusBadge({ status }: { status: string }) {
+  return <span className={`badge ${STATUS_CLASS[status] ?? ''}`}>{STATUS_LABEL[status] ?? status}</span>;
+}
+
+/** Paginação simples no cliente para tabelas grandes (lotes de até milhares de peças). */
+export function Pager({ page, total, size, onPage }: { page: number; total: number; size: number; onPage: (p: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  if (pages <= 1) return null;
+  return (
+    <div className="row" style={{ marginTop: 8 }}>
+      <button disabled={page <= 0} onClick={() => onPage(page - 1)}>Anterior</button>
+      <span className="muted">Página {page + 1} de {pages} ({total} linhas)</span>
+      <button disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>Próxima</button>
+    </div>
+  );
+}

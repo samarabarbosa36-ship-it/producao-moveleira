@@ -1,0 +1,177 @@
+/**
+ * Teste de ponta a ponta com banco PostgreSQL real (DATABASE_URL_TEST) e os CSVs reais do Speedy.
+ */
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { execSync } from 'child_process';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import request from 'supertest';
+import * as bcrypt from 'bcryptjs';
+import { PrismaClient } from '@prisma/client';
+
+// Cada execução cria um banco temporário próprio (e o apaga no fim), sem tocar em bancos existentes.
+const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
+const DB_NAME = `producao_e2e_${process.pid}_${Date.now()}`;
+const TEST_DB = `${SERVER}/${DB_NAME}`;
+process.env.DATABASE_URL = TEST_DB;
+process.env.JWT_SECRET = 'segredo-de-teste';
+
+const fixture = (n: string) => readFileSync(join(__dirname, 'fixtures', n));
+
+describe('Fluxo de importação (banco real)', () => {
+  let app: INestApplication;
+  let prisma: PrismaClient;
+  let admin_db: PrismaClient;
+  let admin: string;
+  let operador: string;
+
+  beforeAll(async () => {
+    admin_db = new PrismaClient({ datasources: { db: { url: `${SERVER}/postgres` } } });
+    await admin_db.$executeRawUnsafe(`CREATE DATABASE "${DB_NAME}"`);
+    execSync('npx prisma migrate deploy', {
+      cwd: join(__dirname, '..'), env: { ...process.env, DATABASE_URL: TEST_DB }, stdio: 'ignore',
+    });
+    prisma = new PrismaClient({ datasources: { db: { url: TEST_DB } } });
+    const hash = await bcrypt.hash('senha-forte-1', 4);
+    await prisma.user.create({ data: { email: 'admin@teste', name: 'Admin', role: 'ADMIN', passwordHash: hash } });
+    await prisma.user.create({ data: { email: 'op@teste', name: 'Operador', role: 'OPERADOR_CNC', passwordHash: hash } });
+    execSync('npx ts-node prisma/seed.ts', { cwd: join(__dirname, '..'), env: { ...process.env, DATABASE_URL: TEST_DB } });
+
+    const { AppModule } = await import('../src/app.module');
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication();
+    app.setGlobalPrefix('api');
+    await app.init();
+    const login = async (email: string) =>
+      (await request(app.getHttpServer()).post('/api/auth/login').send({ email, password: 'senha-forte-1' }).expect(200)).body.token;
+    admin = await login('admin@teste');
+    operador = await login('op@teste');
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await prisma?.$disconnect();
+    await admin_db?.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${DB_NAME}" WITH (FORCE)`);
+    await admin_db?.$disconnect();
+  });
+
+  const api = () => request(app.getHttpServer());
+  const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
+
+  it('rejeita sem login e sem permissão', async () => {
+    await api().get('/api/lots').expect(401);
+    await api().post('/api/imports').set(auth(operador)).attach('file', fixture('lote71.csv'), 'x.csv').expect(403);
+    await api().post('/api/auth/login').send({ email: 'admin@teste', password: 'errada' }).expect(401);
+  });
+
+  let importId: string;
+  it('cria prévia do lote 71 e aponta materiais não cadastrados', async () => {
+    const up = await api().post('/api/imports').set(auth(admin)).attach('file', fixture('lote71.csv'), 'Lote 71_Corte bruno jesus.csv').expect(201);
+    importId = up.body.id;
+    const p = await api().get(`/api/imports/${importId}`).set(auth(admin)).expect(200);
+    expect(p.body.summary.activeRows).toBe(27);
+    expect(p.body.summary.unknownMaterials).toEqual(['Nogueira Caiapo 15mm', 'Poente 15mm', 'Poente 6mm']);
+    expect(p.body.summary.canConfirm).toBe(false);
+    await api().post(`/api/imports/${importId}/confirm`).set(auth(admin)).send({ newProject: { code: 'P71', name: 'Expositor' } }).expect(400);
+    // A confirmação recusada não deixa lote nem projeto criados.
+    expect(await prisma.lot.count()).toBe(0);
+    expect(await prisma.project.count()).toBe(0);
+    expect((await prisma.import.findUnique({ where: { id: importId } }))!.status).toBe('PREVIEW');
+  });
+
+  it('cadastra materiais, corrige uma linha e confirma criando lote e peças', async () => {
+    for (const [code, name, t] of [['POE15', 'Poente 15mm', 15], ['POE6', 'Poente 6mm', 6], ['NOG15', 'Nogueira Caiapo 15mm', 15]] as const) {
+      await api().post('/api/materials').set(auth(admin))
+        .send({ code, name, thicknessMm: t, sheetFormats: [{ lengthMm: 2750, widthMm: 1850 }], aliases: [name] }).expect(201);
+    }
+    const p = await api().get(`/api/imports/${importId}`).set(auth(admin)).expect(200);
+    expect(p.body.summary.canConfirm).toBe(true);
+
+    const row = p.body.rows[0];
+    await api().patch(`/api/imports/${importId}/rows/${row.id}`).set(auth(admin)).send({ overrides: { notes: 'Conferido' } }).expect(200);
+    const last = p.body.rows[26];
+    await api().patch(`/api/imports/${importId}/rows/${last.id}`).set(auth(admin)).send({ excluded: true }).expect(200);
+
+    const c = await api().post(`/api/imports/${importId}/confirm`).set(auth(admin))
+      .send({ newProject: { code: 'DINABOX-0803596902', name: 'Expositor Paracatu' } }).expect(201);
+    expect(c.body.pieces).toBe(26);
+
+    const lot = await api().get(`/api/lots/${c.body.lotId}`).set(auth(admin)).expect(200);
+    expect(lot.body.code).toBe('71');
+    expect(lot.body.status).toBe('IMPORTADO');
+    expect(lot.body.pieces).toHaveLength(26);
+    const first = lot.body.pieces.find((x: any) => x.externalId === '211384');
+    expect(first.notes).toBe('Conferido');
+    expect(first.lengthMm).toBe('670');
+    expect(first.material.code).toBe('POE15');
+    // O original da linha corrigida continua intacto.
+    const detail = await api().get(`/api/lots/${c.body.lotId}/pieces/${first.id}`).set(auth(admin)).expect(200);
+    expect(detail.body.importRow.original['Observacao']).toBe('Lam. 1C, enc. p/ Pre Montagem');
+    const lateral = lot.body.pieces.find((x: any) => x.externalId === '211398');
+    expect(lateral.machiningCount).toBe(1);
+
+    // Arquivo original idêntico ao enviado.
+    const orig = await api().get(`/api/lots/${c.body.lotId}/original`).set(auth(admin)).buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (d: Buffer) => chunks.push(d));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    }).expect(200);
+    expect(Buffer.compare(orig.body, fixture('lote71.csv'))).toBe(0);
+
+    // Confirmar de novo é recusado.
+    await api().post(`/api/imports/${importId}/confirm`).set(auth(admin)).send({ newProject: { code: 'X', name: 'X' } }).expect(409);
+  });
+
+  it('bloqueia reimportação das mesmas peças', async () => {
+    const up = await api().post('/api/imports').set(auth(admin)).attach('file', fixture('lote71.csv'), 'de-novo.csv').expect(201);
+    expect(up.body.duplicateOfLot).toBe('71');
+    const p = await api().get(`/api/imports/${up.body.id}`).set(auth(admin)).expect(200);
+    const codes = p.body.rows.flatMap((r: any) => r.issues.map((i: any) => i.code));
+    expect(codes.filter((c: string) => c === 'ja_importada')).toHaveLength(26);
+    // A linha excluída antes (não importada) não é acusada.
+    expect(p.body.summary.errorRows).toBe(26);
+    await api().post(`/api/imports/${up.body.id}/cancel`).set(auth(admin)).expect(201);
+  });
+
+  it('importa o lote 43 (660 peças) com mapeamento ajustado', async () => {
+    const up = await api().post('/api/imports').set(auth(admin)).attach('file', fixture('lote43.csv'), 'Lote 43.csv').expect(201);
+    let p = await api().get(`/api/imports/${up.body.id}`).set(auth(admin)).expect(200);
+    for (const name of p.body.summary.unknownMaterials as string[]) {
+      const t = Number(/(\d+)mm/.exec(name)![1]);
+      await api().post('/api/materials').set(auth(admin)).send({ code: name.toUpperCase().replace(/\W+/g, '-'), name, thicknessMm: t, aliases: [name] }).expect(201);
+    }
+    // Desmapear uma coluna opcional e conferir que a prévia reflete.
+    const mapping = { ...p.body.import.mapping, notes: null };
+    p = await api().patch(`/api/imports/${up.body.id}/mapping`).set(auth(admin)).send({ mapping }).expect(200);
+    expect(p.body.rows[0].values.notes).toBeNull();
+    await api().patch(`/api/imports/${up.body.id}/mapping`).set(auth(admin)).send({ mapping: { notes: 'Inexistente' } }).expect(400);
+    expect(p.body.summary.canConfirm).toBe(true);
+    const c = await api().post(`/api/imports/${up.body.id}/confirm`).set(auth(admin)).send({ newProject: { code: 'IAGO', name: 'Apartamento Iago' } }).expect(201);
+    expect(c.body.pieces).toBe(660);
+  }, 60_000);
+
+  it('controla transições de status e exige justificativa', async () => {
+    const lot = await prisma.lot.findFirstOrThrow({ where: { code: '71' } });
+    await api().post(`/api/lots/${lot.id}/status`).set(auth(admin)).send({ status: 'FINALIZADO' }).expect(400);
+    await api().post(`/api/lots/${lot.id}/status`).set(auth(admin)).send({ status: 'CANCELADO' }).expect(400);
+    await api().post(`/api/lots/${lot.id}/status`).set(auth(admin)).send({ status: 'EM_CONFERENCIA' }).expect(201);
+    await api().post(`/api/lots/${lot.id}/status`).set(auth(operador)).send({ status: 'AGUARDANDO_PLANO' }).expect(403);
+    const events = await prisma.lotEvent.findMany({ where: { lotId: lot.id } });
+    expect(events.map((e) => e.toStatus)).toEqual(['IMPORTADO', 'EM_CONFERENCIA']);
+    expect(await prisma.auditLog.count({ where: { entity: 'lot', entityId: lot.id } })).toBe(1);
+  });
+
+  it('cancelar o lote libera as peças para nova importação', async () => {
+    const lot = await prisma.lot.findFirstOrThrow({ where: { code: '71' } });
+    await api().post(`/api/lots/${lot.id}/status`).set(auth(admin)).send({ status: 'CANCELADO', note: 'Projeto revisado' }).expect(201);
+    const up = await api().post('/api/imports').set(auth(admin)).attach('file', fixture('lote71.csv'), 'revisado.csv').expect(201);
+    const p = await api().get(`/api/imports/${up.body.id}`).set(auth(admin)).expect(200);
+    expect(p.body.summary.canConfirm).toBe(true);
+  });
+
+  it('não permite excluir modelo de importação já usado', async () => {
+    const t = await prisma.importTemplate.findFirstOrThrow();
+    await api().delete(`/api/import-templates/${t.id}`).set(auth(admin)).expect(400);
+  });
+});

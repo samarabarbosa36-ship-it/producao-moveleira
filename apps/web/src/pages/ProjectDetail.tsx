@@ -1,0 +1,40 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { api, fmtDate } from '../api';
+import { useAuth } from '../auth';
+import { useLoad } from '../hooks';
+import { ErrorBox, Loading, StatusBadge } from '../ui';
+import { ProjectForm } from './Projects';
+
+export default function ProjectDetail() {
+  const { id } = useParams();
+  const { can } = useAuth();
+  const [editing, setEditing] = useState(false);
+  const { data, error, loading, reload } = useLoad(() => api.get(`/projects/${id}`), [id]);
+  const p = data as any;
+  if (loading && !p) return <Loading show />;
+  if (error) return <ErrorBox error={error} />;
+  if (!p) return null;
+  return (
+    <>
+      <div className="spread">
+        <div><h1 style={{ marginBottom: 4 }}>Projeto {p.code}</h1><div className="muted">{p.name}{p.client ? ` · ${p.client}` : ''}</div></div>
+        {can('projects.manage') && <button onClick={() => setEditing(true)}>Editar</button>}
+      </div>
+      {p.notes && <div className="panel">{p.notes}</div>}
+      <div className="panel">
+        <h2>Lotes</h2>
+        <table>
+          <thead><tr><th>Lote</th><th>Status</th><th className="num">Peças</th><th>Criado em</th></tr></thead>
+          <tbody>
+            {p.lots.map((l: any) => (
+              <tr key={l.id}><td><Link to={`/lotes/${l.id}`}>{l.code}</Link></td><td><StatusBadge status={l.status} /></td><td className="num">{l._count.pieces}</td><td>{fmtDate(l.createdAt)}</td></tr>
+            ))}
+            {p.lots.length === 0 && <tr><td colSpan={4} className="muted">Nenhum lote.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {editing && <ProjectForm project={p} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); }} />}
+    </>
+  );
+}

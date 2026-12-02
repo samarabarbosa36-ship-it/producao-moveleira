@@ -1,0 +1,275 @@
+// Fase 1: estrutura, usuários, materiais, projetos, importação CSV e lotes.
+// Medidas em milímetros, guardadas como Decimal exato (sem erro de arredondamento).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  PROJETISTA
+  OPERADOR_CNC
+  ALMOXARIFE
+  GESTOR
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role
+  // Permissões extras concedidas individualmente, além das do perfil.
+  extraPermissions   String[] @default([])
+  // Permissões retiradas individualmente do perfil.
+  revokedPermissions String[] @default([])
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  auditLogs AuditLog[]
+  imports   Import[]
+  lotEvents LotEvent[]
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  at         DateTime @default(now())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  entity     String
+  entityId   String?
+  details    Json?
+
+  @@index([entity, entityId])
+  @@index([at])
+}
+
+enum GrainDirection {
+  NONE // sem veio: rotação livre
+  LENGTH // veio no sentido do comprimento da chapa
+  WIDTH // veio no sentido da largura da chapa
+}
+
+model Material {
+  id            String         @id @default(uuid())
+  code          String         @unique
+  name          String
+  manufacturer  String?
+  supplier      String?
+  color         String?
+  pattern       String?
+  thicknessMm   Decimal        @db.Decimal(8, 3)
+  unit          String         @default("chapa")
+  costPerSheet  Decimal?       @db.Decimal(12, 2)
+  grain         GrainDirection @default(NONE)
+  marginMm      Decimal        @default(0) @db.Decimal(8, 3)
+  kerfMm        Decimal        @default(0) @db.Decimal(8, 3)
+  stockSheets   Int            @default(0)
+  minStockSheets Int           @default(0)
+  notes         String?
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  sheetFormats SheetFormat[]
+  aliases      MaterialAlias[]
+  pieces       Piece[]
+}
+
+// Dimensões comerciais de chapa disponíveis para um material.
+model SheetFormat {
+  id         String   @id @default(uuid())
+  materialId String
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  lengthMm   Decimal  @db.Decimal(10, 3)
+  widthMm    Decimal  @db.Decimal(10, 3)
+  active     Boolean  @default(true)
+
+  @@unique([materialId, lengthMm, widthMm])
+}
+
+// Nome do material como aparece no CSV/Speedy (ex.: "Poente 15mm") ligado ao cadastro.
+model MaterialAlias {
+  id         String   @id @default(uuid())
+  alias      String   @unique
+  materialId String
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  source     String   @default("speedy")
+}
+
+model Project {
+  id         String   @id @default(uuid())
+  // Código único do projeto, respeitando o identificador original (Dinabox/Speedy).
+  code       String   @unique
+  name       String
+  client     String?
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  lots Lot[]
+}
+
+// Modelo de importação reutilizável: campo do sistema -> nomes de coluna aceitos.
+model ImportTemplate {
+  id         String   @id @default(uuid())
+  name       String   @unique
+  delimiter  String   @default(";")
+  encoding   String?  // null = detectar automaticamente
+  mapping    Json
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  imports Import[]
+}
+
+// Arquivo original, guardado byte a byte para auditoria.
+model ImportFile {
+  id         String   @id @default(uuid())
+  fileName   String
+  sizeBytes  Int
+  sha256     String
+  content    Bytes
+  uploadedAt DateTime @default(now())
+
+  imports Import[]
+}
+
+enum ImportStatus {
+  PREVIEW
+  CONFIRMED
+  CANCELLED
+}
+
+model Import {
+  id           String         @id @default(uuid())
+  status       ImportStatus   @default(PREVIEW)
+  fileId       String
+  file         ImportFile     @relation(fields: [fileId], references: [id])
+  templateId   String?
+  template     ImportTemplate? @relation(fields: [templateId], references: [id])
+  delimiter    String
+  encoding     String
+  headers      String[]
+  mapping      Json
+  createdById  String
+  createdBy    User           @relation(fields: [createdById], references: [id])
+  createdAt    DateTime       @default(now())
+  confirmedAt  DateTime?
+
+  rows ImportRow[]
+  lot  Lot?
+}
+
+model ImportRow {
+  id         String   @id @default(uuid())
+  importId   String
+  import     Import   @relation(fields: [importId], references: [id], onDelete: Cascade)
+  rowNumber  Int      // linha no arquivo (1 = cabeçalho)
+  // Linha original exatamente como veio no arquivo: {coluna: valor}.
+  original   Json
+  // Correções feitas pelo usuário antes de confirmar: {campo: valor}.
+  overrides  Json     @default("{}")
+  excluded   Boolean  @default(false)
+
+  piece Piece?
+
+  @@unique([importId, rowNumber])
+}
+
+enum LotStatus {
+  AGUARDANDO_IMPORTACAO
+  IMPORTADO
+  EM_CONFERENCIA
+  AGUARDANDO_PLANO
+  PLANO_GERADO
+  AGUARDANDO_LIBERACAO
+  LIBERADO
+  EM_PRODUCAO
+  FINALIZADO
+  COM_PENDENCIAS
+  CANCELADO
+}
+
+model Lot {
+  id          String    @id @default(uuid())
+  code        String    // número do lote no Speedy
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id])
+  client      String?
+  status      LotStatus @default(IMPORTADO)
+  importId    String    @unique
+  import      Import    @relation(fields: [importId], references: [id])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  pieces Piece[]
+  events LotEvent[]
+
+  @@index([code])
+}
+
+model LotEvent {
+  id        BigInt   @id @default(autoincrement())
+  lotId     String
+  lot       Lot      @relation(fields: [lotId], references: [id])
+  at        DateTime @default(now())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  type      String
+  fromStatus LotStatus?
+  toStatus   LotStatus?
+  note      String?
+}
+
+model Piece {
+  id            String   @id @default(uuid())
+  lotId         String
+  lot           Lot      @relation(fields: [lotId], references: [id])
+  importRowId   String   @unique
+  importRow     ImportRow @relation(fields: [importRowId], references: [id])
+
+  // Identificadores originais (nunca reescritos).
+  externalId    String   // "Nome do Ficheiro"
+  pieceCode     String?  // "IdPeca" (P1, P2...)
+  moduleCode    String?  // "ID Modulo"
+  furnitureNumber String? // "Numero do Movel"
+  groupCode     String?  // "ID grupo projeto"
+  qrcode        String?
+
+  name          String
+  lengthMm      Decimal  @db.Decimal(10, 3)
+  widthMm       Decimal  @db.Decimal(10, 3)
+  thicknessMm   Decimal  @db.Decimal(8, 3)
+  quantity      Int
+  materialId    String?
+  material      Material? @relation(fields: [materialId], references: [id])
+  materialRaw   String
+  rotation90    Boolean?
+  rotationFlag  Boolean?
+  furnitureName String?
+  environment   String?
+  client        String?
+  notes         String?
+  edgeTop       String?
+  edgeLeft      String?
+  edgeRight     String?
+  edgeBottom    String?
+  drillingB     String?
+  // Usinagens exatamente como vieram (JSON do Speedy), sem interpretação.
+  machining     Json?
+  manufacturer  String?
+  productLine   String?
+  createdAt     DateTime @default(now())
+
+  @@unique([lotId, externalId])
+  @@index([externalId])
+}

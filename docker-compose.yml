@@ -1,0 +1,25 @@
+# Ambiente completo: banco PostgreSQL + aplicação (API e interface web na porta 3000).
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: producao
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD}
+      POSTGRES_DB: producao
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    restart: unless-stopped
+  app:
+    build: .
+    depends_on: [db]
+    environment:
+      DATABASE_URL: postgresql://producao:${DB_PASSWORD}@db:5432/producao
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrador}
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+volumes:
+  dbdata:

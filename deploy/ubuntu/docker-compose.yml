@@ -1,0 +1,50 @@
+# Produção em servidor Ubuntu (VPS): banco + sistema + Caddy (HTTPS automático).
+# Use pelos scripts desta pasta (instalar.sh, atualizar.sh, backup.sh). Os segredos ficam em .env (criado pelo instalar.sh).
+name: producao-moveleira
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: producao
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD}
+      POSTGRES_DB: producao
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U producao -d producao"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build: ../..
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://producao:${DB_PASSWORD}@db:5432/producao
+      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET}
+      PORT: "3000"
+    # O primeiro administrador é criado uma única vez pelo instalar.sh, não a cada início.
+    command: ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on: [app]
+    environment:
+      DOMINIO: ${DOMINIO:?defina DOMINIO}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  dbdata:
+  caddy_data:
+  caddy_config:

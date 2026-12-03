@@ -1,0 +1,96 @@
+import { useState } from 'react';
+import { fmtMm } from './api';
+
+/**
+ * Desenho das usinagens das faces A (de cima) e B (de baixo).
+ *
+ * Hipótese de unidade (conferida nos 4 lotes reais, a confirmar numa peça na fábrica):
+ * os valores x/y/d do JSON do Speedy estão em cm; aqui são multiplicados por 10.
+ * Eixos, conferidos nos 4 lotes reais (faces A e B):
+ * - furos (F) e contornos (C): x ao longo da LARGURA, y ao longo do COMPRIMENTO;
+ * - rasgos (R): x1..x2 ao longo do COMPRIMENTO (rasgos de ponta a ponta), y ao longo da LARGURA.
+ * Operações que caem fora da peça são destacadas em vermelho. Contornos podem sair um pouco da peça
+ * (entrada/saída da fresa), por isso têm tolerância maior.
+ */
+const CM = 10;
+
+type Op = Record<string, any>;
+interface Shape {
+  kind: 'hole' | 'groove' | 'contour';
+  op: Op;
+  out: boolean;
+  // coordenadas no desenho: X = comprimento, Y = largura (mm)
+  cx?: number; cy?: number; r?: number;
+  x1?: number; y1?: number; x2?: number; y2?: number; w?: number;
+  points?: [number, number][];
+}
+
+function shapesFor(ops: Op[], L: number, W: number): Shape[] {
+  const inside = (X: number, Y: number, tol = 0.5) => X >= -tol && X <= L + tol && Y >= -tol && Y <= W + tol;
+  const out: Shape[] = [];
+  for (const op of ops) {
+    const t = String(op.t ?? '');
+    if (t.startsWith('F') && typeof op.x === 'number' && typeof op.y === 'number') {
+      const cx = op.y * CM;
+      const cy = op.x * CM;
+      out.push({ kind: 'hole', op, cx, cy, r: Math.max(((op.d ?? 0) * CM) / 2, Math.max(L, W) / 160), out: !inside(cx, cy) });
+    } else if (t.startsWith('R') && typeof op.x1 === 'number') {
+      const Y = op.y * CM;
+      const x1 = op.x1 * CM;
+      const x2 = op.x2 * CM;
+      out.push({ kind: 'groove', op, x1, x2, y1: Y, y2: Y, w: Math.max((op.d ?? 0) * CM, 1), out: !inside(x1, Y) || !inside(x2, Y) });
+    } else if (t.startsWith('C') && Array.isArray(op.steps) && op.steps.length) {
+      const points = op.steps.map((s: Op) => [s.y * CM, s.x * CM] as [number, number]);
+      const tol = Math.max((op.d ?? 0) * CM, 5);
+      out.push({ kind: 'contour', op, points, w: Math.max((op.d ?? 0) * CM, 1), out: points.some(([X, Y]: [number, number]) => !inside(X, Y, tol)) });
+    }
+  }
+  return out;
+}
+
+export default function MachiningView({ piece }: { piece: any }) {
+  const m = piece.machining && typeof piece.machining === 'object' ? piece.machining : {};
+  const [face, setFace] = useState<'A' | 'B'>(Array.isArray(m.A) && m.A.length ? 'A' : 'B');
+  const L = Number(piece.lengthMm);
+  const W = Number(piece.widthMm);
+  const count = (f: string) => (Array.isArray(m[f]) ? m[f].length : 0);
+  const shapes = shapesFor(Array.isArray(m[face]) ? m[face] : [], L, W);
+  const outCount = (['A', 'B'] as const).reduce((s, f) => s + shapesFor(Array.isArray(m[f]) ? m[f] : [], L, W).filter((x) => x.out).length, 0);
+  const edges = ['C', 'D', 'E', 'F'].map((f) => [f, count(f)] as const).filter(([, n]) => n > 0);
+  if (!(L > 0 && W > 0)) return null;
+  const pad = Math.max(L, W) * 0.04;
+
+  return (
+    <div className="machining">
+      <div className="row" style={{ marginBottom: 6 }}>
+        <div className="tabs">
+          {(['A', 'B'] as const).map((f) => (
+            <button key={f} className={face === f ? 'on' : ''} onClick={() => setFace(f)}>
+              Face {f} {f === 'A' ? '(de cima)' : '(de baixo)'} · {count(f)}
+            </button>
+          ))}
+        </div>
+        {edges.length > 0 && <span className="muted small">Laterais: {edges.map(([f, n]) => `${f}: ${n}`).join(' · ')} (ver tabela)</span>}
+      </div>
+      {outCount > 0 && (
+        <div className="alert err small">{outCount} usinagem(ns) cai(em) fora da peça. Confira esta peça antes de produzir.</div>
+      )}
+      <svg viewBox={`${-pad} ${-pad} ${L + 2 * pad} ${W + 2 * pad}`} className="machining-svg" role="img" aria-label={`Usinagens da face ${face}`}>
+        <rect x={0} y={0} width={L} height={W} className="piece-outline" />
+        <circle cx={0} cy={0} r={pad * 0.25} className="origin" />
+        {shapes.map((s, i) => {
+          const cls = s.out ? 'op op-out' : `op op-${s.kind}`;
+          const title = `${s.op.t} · x ${s.op.x ?? `${s.op.x1}–${s.op.x2}`} · y ${s.op.y} · z ${s.op.z} · d ${s.op.d}`;
+          if (s.kind === 'hole') return <circle key={i} cx={s.cx} cy={s.cy} r={s.r} className={cls}><title>{title}</title></circle>;
+          if (s.kind === 'groove') return <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} strokeWidth={s.w} className={cls}><title>{title}</title></line>;
+          return <polyline key={i} points={s.points!.map((p) => p.join(',')).join(' ')} strokeWidth={s.w} className={cls}><title>{title}</title></polyline>;
+        })}
+      </svg>
+      <p className="muted small">
+        Comprimento {fmtMm(L)} mm na horizontal, largura {fmtMm(W)} mm na vertical, ponto azul = origem (0,0) do arquivo.
+        Medidas do arquivo lidas em cm (× 10), hipótese a confirmar numa peça real. Face B desenhada como no arquivo, sem espelhar.
+        Passe o mouse numa usinagem para ver os valores.
+      </p>
+    </div>
+  );
+}

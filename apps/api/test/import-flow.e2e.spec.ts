@@ -13,7 +13,13 @@ import { PrismaClient } from '@prisma/client';
 // Cada execução cria um banco temporário próprio (e o apaga no fim), sem tocar em bancos existentes.
 const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
 const DB_NAME = `producao_e2e_${process.pid}_${Date.now()}`;
-const TEST_DB = `${SERVER}/${DB_NAME}`;
+// Aceita também conexão por socket, ex.: postgresql://root@localhost?host=/var/run/postgresql
+const dbUrl = (name: string) => {
+  const u = new URL(SERVER);
+  u.pathname = `/${name}`;
+  return u.toString();
+};
+const TEST_DB = dbUrl(DB_NAME);
 process.env.DATABASE_URL = TEST_DB;
 process.env.JWT_SECRET = 'segredo-de-teste';
 
@@ -27,7 +33,7 @@ describe('Fluxo de importação (banco real)', () => {
   let operador: string;
 
   beforeAll(async () => {
-    admin_db = new PrismaClient({ datasources: { db: { url: `${SERVER}/postgres` } } });
+    admin_db = new PrismaClient({ datasources: { db: { url: dbUrl('postgres') } } });
     await admin_db.$executeRawUnsafe(`CREATE DATABASE "${DB_NAME}"`);
     execSync('npx prisma migrate deploy', {
       cwd: join(__dirname, '..'), env: { ...process.env, DATABASE_URL: TEST_DB }, stdio: 'ignore',
@@ -173,5 +179,64 @@ describe('Fluxo de importação (banco real)', () => {
   it('não permite excluir modelo de importação já usado', async () => {
     const t = await prisma.importTemplate.findFirstOrThrow();
     await api().delete(`/api/import-templates/${t.id}`).set(auth(admin)).expect(400);
+  });
+
+  describe('Plano de corte', () => {
+    let lotId: string;
+    let planId: string;
+
+    it('gera o plano do lote 43 com os parâmetros cadastrados no material', async () => {
+      lotId = (await prisma.lot.findFirstOrThrow({ where: { code: '43' } })).id;
+      // Materiais sem tamanho de chapa: as peças deles ficam fora do plano, com o motivo.
+      let g = await api().post(`/api/lots/${lotId}/cut-plans`).set(auth(admin)).send({}).expect(201);
+      expect(g.body.version).toBe(1);
+      const v1 = (await api().get(`/api/cut-plans/${g.body.id}`).set(auth(admin)).expect(200)).body;
+      expect(v1.unplaced.length).toBeGreaterThan(0);
+      expect(v1.unplaced[0].reason).toMatch(/sem tamanho de chapa/);
+
+      // Cadastra chapa 2750 × 1840, refilo 10 e fresa 7 nos materiais (exceto retalho).
+      const mats = await prisma.material.findMany();
+      for (const m of mats.filter((x) => !/retalho/i.test(x.name))) {
+        await api().patch(`/api/materials/${m.id}`).set(auth(admin))
+          .send({ sheetFormats: [{ lengthMm: 2750, widthMm: 1840 }], marginMm: 10, kerfMm: 7 }).expect(200);
+      }
+      g = await api().post(`/api/lots/${lotId}/cut-plans`).set(auth(admin)).send({ minOffcutLengthMm: 500, minOffcutWidthMm: 500 }).expect(201);
+      expect(g.body.version).toBe(2);
+      expect(g.body.sheetCount).toBeGreaterThan(0);
+      planId = g.body.id;
+
+      const plan = (await api().get(`/api/cut-plans/${planId}`).set(auth(operador)).expect(200)).body;
+      const placed = plan.sheets.reduce((s: number, sh: any) => s + sh.placements.length, 0);
+      expect(placed + plan.unplaced.length).toBe(660);
+      for (const u of plan.unplaced) expect(u.piece.materialRaw).toMatch(/retalho/i);
+      for (const sh of plan.sheets) {
+        expect(Number(sh.lengthMm)).toBe(2750);
+        for (const pl of sh.placements) {
+          expect(Number(pl.xMm)).toBeGreaterThanOrEqual(10);
+          expect(Number(pl.xMm) + Number(pl.lengthMm)).toBeLessThanOrEqual(2740);
+          expect(Number(pl.yMm) + Number(pl.widthMm)).toBeLessThanOrEqual(1830);
+        }
+      }
+      expect(plan.utilization).toBeGreaterThan(0.5);
+
+      const versions = (await api().get(`/api/lots/${lotId}/cut-plans`).set(auth(admin)).expect(200)).body;
+      expect(versions.map((v: any) => [v.version, v.status])).toEqual([[2, 'RASCUNHO'], [1, 'SUBSTITUIDO']]);
+      expect((await prisma.lot.findUniqueOrThrow({ where: { id: lotId } })).status).toBe('PLANO_GERADO');
+    }, 60_000);
+
+    it('exige permissão e plano aprovado para seguir à liberação', async () => {
+      await api().post(`/api/lots/${lotId}/cut-plans`).set(auth(operador)).send({}).expect(403);
+      await api().post(`/api/cut-plans/${planId}/approve`).set(auth(operador)).expect(403);
+      await api().post(`/api/lots/${lotId}/status`).set(auth(admin)).send({ status: 'AGUARDANDO_LIBERACAO' }).expect(400);
+
+      // Peças fora do plano (retalho) exigem confirmação explícita.
+      await api().post(`/api/cut-plans/${planId}/approve`).set(auth(admin)).send({}).expect(400);
+      await api().post(`/api/cut-plans/${planId}/approve`).set(auth(admin)).send({ acceptUnplaced: true }).expect(201);
+      await api().post(`/api/cut-plans/${planId}/approve`).set(auth(admin)).send({ acceptUnplaced: true }).expect(400);
+      expect((await prisma.lot.findUniqueOrThrow({ where: { id: lotId } })).status).toBe('AGUARDANDO_LIBERACAO');
+      // Com o plano aprovado, não se gera outro sem voltar o lote.
+      await api().post(`/api/lots/${lotId}/cut-plans`).set(auth(admin)).send({}).expect(400);
+      expect(await prisma.auditLog.count({ where: { entity: 'cut_plan' } })).toBe(3);
+    });
   });
 });

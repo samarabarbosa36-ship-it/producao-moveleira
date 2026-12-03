@@ -4,6 +4,7 @@ import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal, Pager, STATUS_LABEL, StatusBadge } from '../ui';
+import MachiningView from '../MachiningView';
 
 const PAGE = 100;
 
@@ -56,9 +57,12 @@ export default function LotDetail() {
             Projeto <Link to={`/projetos/${lot.project.id}`}>{lot.project.code}</Link> · {lot.project.name}{lot.client ? ` · ${lot.client}` : ''}
           </div>
         </div>
-        <button onClick={() => api.download(`/lots/${id}/original`, lot.import.file.fileName).catch((e) => setActionError(e.message))}>
-          Baixar CSV original
-        </button>
+        <div className="row">
+          <Link className="button primary" to={`/lotes/${id}/plano`}>Plano de corte</Link>
+          <button onClick={() => api.download(`/lots/${id}/original`, lot.import.file.fileName).catch((e) => setActionError(e.message))}>
+            Baixar CSV original
+          </button>
+        </div>
       </div>
       <ErrorBox error={actionError} />
 
@@ -138,7 +142,7 @@ export default function LotDetail() {
   );
 }
 
-function PieceModal({ lotId, pieceId, onClose }: { lotId: string; pieceId: string; onClose: () => void }) {
+export function PieceModal({ lotId, pieceId, onClose }: { lotId: string; pieceId: string; onClose: () => void }) {
   const { data, error } = useLoad(() => api.get(`/lots/${lotId}/pieces/${pieceId}`), [pieceId]);
   const p = data as any;
   const ops: [string, any][] = [];
@@ -166,7 +170,8 @@ function PieceModal({ lotId, pieceId, onClose }: { lotId: string; pieceId: strin
             <dt>Linha no arquivo</dt><dd>{p.importRow.rowNumber}</dd>
           </dl>
           <h3 style={{ marginTop: 16 }}>Usinagens ({ops.length})</h3>
-          <p className="muted small">Valores exatamente como vieram do arquivo. Unidades e significado dos tipos ainda não confirmados; o desenho técnico entra na Fase 2.</p>
+          {ops.length > 0 && <MachiningView piece={p} />}
+          <p className="muted small">Tabela com os valores exatamente como vieram do arquivo.</p>
           {ops.length > 0 && (
             <div className="table-wrap" style={{ maxHeight: 260 }}>
               <table>

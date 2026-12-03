@@ -53,6 +53,8 @@ npm run dev -w apps/web                      # interface em http://localhost:517
 
 Veja [docs/INSTALACAO-WINDOWS.md](docs/INSTALACAO-WINDOWS.md) (Windows Server 2022, sem Docker, com backup diário).
 
+Servidor na nuvem (Ubuntu 24.04, ex.: Hostinger KVM 2): veja [docs/INSTALACAO-NUVEM.md](docs/INSTALACAO-NUVEM.md) (Docker, HTTPS automático e backup diário).
+
 ## Rodar com Docker (servidor na nuvem)
 
 ```bash

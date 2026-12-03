@@ -9,7 +9,8 @@ import { fmtMm } from './api';
  * os valores x/y/d do JSON do Speedy estão em cm; aqui são multiplicados por 10.
  * Eixos, conferidos nos 4 lotes reais (faces A e B):
  * - furos (F) e contornos (C): x ao longo da LARGURA, y ao longo do COMPRIMENTO;
- * - rasgos (R): x1..x2 ao longo do COMPRIMENTO (rasgos de ponta a ponta), y ao longo da LARGURA.
+ * - rasgos (R): x1..x2 ao longo do COMPRIMENTO (rasgos de ponta a ponta), y ao longo da LARGURA (lado do rasgo,
+ *   que vai de y a y + d, como o Lacut gera o G-code).
  * Operações que caem fora da peça são destacadas em vermelho. Contornos podem sair um pouco da peça
  * (entrada/saída da fresa), por isso têm tolerância maior.
  */
@@ -36,7 +37,8 @@ export function shapesFor(ops: Op[], L: number, W: number): Shape[] {
       const cy = op.x * CM;
       out.push({ kind: 'hole', op, cx, cy, r: Math.max(((op.d ?? 0) * CM) / 2, Math.max(L, W) / 160), out: !inside(cx, cy) });
     } else if (t.startsWith('R') && typeof op.x1 === 'number') {
-      const Y = op.y * CM;
+      // y = lado do rasgo (o Lacut corta de y até y + d), então o centro fica em y + d/2.
+      const Y = (op.y + (op.d ?? 0) / 2) * CM;
       const x1 = op.x1 * CM;
       const x2 = op.x2 * CM;
       out.push({ kind: 'groove', op, x1, x2, y1: Y, y2: Y, w: Math.max((op.d ?? 0) * CM, 1), out: !inside(x1, Y) || !inside(x2, Y) });

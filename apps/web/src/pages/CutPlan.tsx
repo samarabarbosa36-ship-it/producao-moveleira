@@ -7,6 +7,7 @@ import { ErrorBox, Loading, Modal, StatusBadge } from '../ui';
 import { PieceModal } from './LotDetail';
 import { MachiningShapes } from '../MachiningView';
 import { faceUp } from '../faceUp';
+import GcodeModal from '../GcodeModal';
 
 const CAN_GENERATE = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
 const PLAN_STATUS: Record<string, [string, string]> = {
@@ -40,6 +41,7 @@ export default function CutPlan() {
   const [pendingSheet, setPendingSheet] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
+  const [showGcode, setShowGcode] = useState(false);
   const [machFace, setMachFace] = useState<'' | 'UP' | 'A' | 'B'>('UP');
 
   const p = plan.data as any;
@@ -106,6 +108,7 @@ export default function CutPlan() {
           {canGenerate && <button className="primary" onClick={() => setShowGenerate(true)}>⚡ Otimizar automaticamente</button>}
           {canApprove && <button onClick={() => setShowApprove(true)}>Aprovar plano</button>}
           {p && <button onClick={() => setShowLabels(true)}>🏷 Etiquetas</button>}
+          {p && sheet && <button onClick={() => setShowGcode(true)}>⚙ G-code</button>}
           {p && <button onClick={() => window.print()}>Imprimir</button>}
           {p && <button onClick={() => exportCsv(l, p)}>Exportar</button>}
         </div>
@@ -283,6 +286,7 @@ export default function CutPlan() {
       {showApprove && p && <ApproveModal plan={p} onClose={() => setShowApprove(false)} onDone={() => { setShowApprove(false); afterChange(); }} />}
       {showSummary && p && <SummaryModal plan={p} onPiece={(pid) => { setShowSummary(false); setPiece(pid); }} onClose={() => setShowSummary(false)} />}
       {showLabels && p && <LabelsModal plan={p} sheetIndex={sheet?.index} sheetCount={sheet?.placements.length ?? 0} onClose={() => setShowLabels(false)} />}
+      {showGcode && p && sheet && <GcodeModal plan={p} sheetIndex={sheet.index} onClose={() => setShowGcode(false)} />}
       {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} />}
     </div>
   );

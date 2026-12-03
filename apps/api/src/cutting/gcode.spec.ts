@@ -1,0 +1,149 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { GcodeMachine, GcodePlacement, generateSheetGcode, LACUT_DEFAULTS } from './gcode';
+
+/**
+ * Comparação linha a linha com os arquivos que o Lacut gerou para a ALCA em 03/12 (fixtures/gcode).
+ * As ferramentas aqui usam os mesmos nomes do Lacut só para os comentários baterem.
+ */
+const lacut = (name: string) =>
+  readFileSync(join(__dirname, '../../test/fixtures/gcode', name), 'utf8')
+    .split(/\r?\n/)
+    .filter((l, i, all) => !(l === '' && i === all.length - 1) && l !== '');
+
+const MACHINE: GcodeMachine = {
+  axisXMm: 1850,
+  axisYMm: 2750,
+  drills: [
+    { number: 4, name: 'Broca 35mm', diameterMm: 35, rpm: 20000 },
+    { number: 2, name: 'Broca 3mm', diameterMm: 3, rpm: 9000 },
+  ],
+  router: { number: 1, name: 'Fresa 6x20mm', diameterMm: 6, rpm: 20000 },
+};
+
+const piece = (p: Partial<GcodePlacement> & { pieceLengthMm: number; pieceWidthMm: number; xMm: number; yMm: number }): GcodePlacement => ({
+  label: 'peça',
+  thicknessMm: 15,
+  machining: {},
+  rotated: false,
+  ...p,
+});
+
+describe('G-code no padrão do Lacut', () => {
+  it('chapa 0001 (porta com dobradiças): arquivo inteiro igual ao do Lacut', () => {
+    // Peça 279 × 2694 no canto da chapa, com 5 caixas de dobradiça de 35 mm e 10 furos de 3 mm (medidas em cm, como no Speedy).
+    const A = [
+      ...[10, 72.35, 134.7, 197.05, 259.4].map((y) => ({ t: 'F1', x: 25.65, y, z: 1.35, d: 3.5 })),
+      ...[261.9, 256.9, 199.55, 194.55, 137.2, 132.2, 74.85, 69.85, 12.5, 7.5].map((y) => ({ t: 'F1', x: 25.1, y, z: 0.2, d: 0.3 })),
+    ];
+    const r = generateSheetGcode(
+      { marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 2694, pieceWidthMm: 279, xMm: 10, yMm: 10, machining: { A } })] },
+      MACHINE,
+      LACUT_DEFAULTS,
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.lines).toEqual(lacut('lacut-0001.nc').map((l) => l));
+  });
+
+  it('chapa 0004: furação, rasgo e peças pequenas iguais ao Lacut; peças grandes com o contorno de cada peça', () => {
+    // Peça real 222375 do lote 76 (Gaveta - Lateral esquerda 450 × 121,5), com a usinagem do CSV.
+    const gaveta = {
+      A: [
+        { t: 'F1', x: 2.5, y: 0.75, z: 1.6, d: 0.3 },
+        { t: 'F1', x: 5.375, y: 0.75, z: 1.2, d: 0.3 },
+        { t: 'F1', x: 5.375, y: 44.25, z: 1.6, d: 0.3 },
+        { t: 'R1', x1: 0, x2: 45, y: 10.25, z: 0.8, d: 0.7 },
+      ],
+    };
+    const placements = [
+      piece({ label: 'gaveta', pieceLengthMm: 450, pieceWidthMm: 121.5, xMm: 1989, yMm: 1702, machining: gaveta }),
+      piece({ label: 'tira 1740', pieceLengthMm: 1740, pieceWidthMm: 40, xMm: 10, yMm: 1788 }),
+      piece({ label: 'tira 1392', pieceLengthMm: 1392, pieceWidthMm: 40, xMm: 2671, yMm: 10, rotated: true }),
+      piece({ pieceLengthMm: 2655, pieceWidthMm: 700, xMm: 10, yMm: 10 }),
+      piece({ pieceLengthMm: 2655, pieceWidthMm: 700, xMm: 10, yMm: 716 }),
+      piece({ pieceLengthMm: 732, pieceWidthMm: 274, xMm: 1989, yMm: 1422 }),
+      piece({ pieceLengthMm: 1973, pieceWidthMm: 360, xMm: 10, yMm: 1422 }),
+    ];
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements }, MACHINE, LACUT_DEFAULTS);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect(r.stats).toMatchObject({ holes: 3, grooves: 1, smallPieces: 3, pieces: 7 });
+
+    const ref = lacut('lacut-0004.nc');
+    const upTo = (lines: string[]) => lines.slice(0, lines.indexOf('(#### Corte ####)'));
+    const ours = upTo(r.lines);
+    const theirs = upTo(ref);
+    expect(ours.length).toBe(theirs.length);
+    // Única diferença: na tira de 1740 a rampa começa 0,3 mm antes e desce até 0,05 mm diferente
+    // (o Lacut mede o arco do canto de outro jeito). Só muda a descida da rampa; o caminho é o mesmo.
+    const diffs = ours.map((l, i) => [i, l, theirs[i]] as const).filter(([, a, b]) => a !== b);
+    expect(diffs.map(([, a, b]) => [a, b])).toEqual([
+      ['G0 X1785.000 Y1724.708', 'G0 X1785.000 Y1725.000'],
+      ['G1 Y1750.000 Z7.805', 'G1 Y1750.000 Z7.853'],
+      ['G1 X1785.037 Y1750.469 Z7.653', 'G1 X1785.037 Y1750.469 Z7.700'],
+      ['G1 X1785.147 Y1750.927 Z7.500', 'G1 X1785.147 Y1750.927 Z7.546'],
+      ['G1 X1785.327 Y1751.362 Z7.348', 'G1 X1785.327 Y1751.362 Z7.392'],
+      ['G1 X1785.573 Y1751.763 Z7.195', 'G1 X1785.573 Y1751.763 Z7.239'],
+      ['G1 X1785.879 Y1752.121 Z7.043', 'G1 X1785.879 Y1752.121 Z7.085'],
+      ['G1 X1786.237 Y1752.427 Z6.890', 'G1 X1786.237 Y1752.427 Z6.932'],
+      ['G1 X1786.638 Y1752.673 Z6.738', 'G1 X1786.638 Y1752.673 Z6.778'],
+      ['G1 X1787.073 Y1752.853 Z6.585', 'G1 X1787.073 Y1752.853 Z6.625'],
+      ['G1 X1787.531 Y1752.963 Z6.433', 'G1 X1787.531 Y1752.963 Z6.471'],
+      ['G1 X1788.000 Y1753.000 Z6.280', 'G1 X1788.000 Y1753.000 Z6.317'],
+      ['G1 Y1724.708', 'G1 Y1725.000'],
+    ]);
+    // Fim do arquivo igual.
+    expect(r.lines.slice(-5)).toEqual(ref.slice(-5));
+  });
+
+  it('nunca desce abaixo de Z-1 e não fura fora da peça', () => {
+    const r = generateSheetGcode(
+      {
+        marginMm: 10,
+        kerfMm: 6,
+        placements: [
+          piece({
+            label: 'P',
+            pieceLengthMm: 600,
+            pieceWidthMm: 400,
+            xMm: 10,
+            yMm: 10,
+            machining: { A: [{ t: 'F1', x: 5, y: 5, z: 2, d: 0.3 }, { t: 'F1', x: 45, y: 5, z: 0.2, d: 0.3 }, { t: 'F1', x: 5, y: 5, z: 0.2, d: 0.8 }] },
+          }),
+        ],
+      },
+      MACHINE,
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.lines).toContain('G1 Z-1.000 F3000.000');
+    expect(r.stats.holes).toBe(1);
+    expect(r.warnings.join('\n')).toMatch(/limitado a Z-1/);
+    expect(r.warnings.join('\n')).toMatch(/fora da peça/);
+    expect(r.warnings.join('\n')).toMatch(/nenhuma broca de 8 mm/);
+  });
+
+  it('peça virada (usinagem só na face B) espelha a largura; peça girada continua sem espelhar', () => {
+    const B = { B: [{ t: 'F2', x: 5, y: 10, z: 0.2, d: 0.3 }] };
+    const flip = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10, machining: B })] }, MACHINE);
+    // largura 400: x 50 vira 350 → X = 10 + 350; y 100 → Y = 10 + 100
+    expect(flip.lines).toContain('G0 X360.000 Y110.000 Z50.000');
+    const A = { A: [{ t: 'F1', x: 5, y: 10, z: 0.2, d: 0.3 }] };
+    const rot = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10, rotated: true, machining: A })] }, MACHINE);
+    // girada: comprimento em X. X = 10 + 600 − 100 = 510, Y = 10 + 50 = 60 (rotação, não espelho)
+    expect(rot.lines).toContain('G0 X510.000 Y60.000 Z50.000');
+  });
+
+  it('peça pequena como no Lacut: largura < 150 mm ou área < 90 mm²×1000', () => {
+    const count = (L: number, W: number, s = LACUT_DEFAULTS) =>
+      generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: L, pieceWidthMm: W, xMm: 10, yMm: 10 })] }, MACHINE, s).stats.smallPieces;
+    expect(count(2000, 149)).toBe(1);
+    expect(count(500, 160)).toBe(1); // 80.000 mm²
+    expect(count(600, 160)).toBe(0); // 96.000 mm²
+    expect(count(500, 160, { ...LACUT_DEFAULTS, smallMaxAreaM2: 0 })).toBe(0);
+  });
+
+  it('recusa quando o espaço entre peças é menor que a fresa', () => {
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 4, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10 })] }, MACHINE);
+    expect(r.errors.join(' ')).toMatch(/menor que a fresa/);
+  });
+});

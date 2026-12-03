@@ -413,3 +413,6 @@ button.big { padding: 10px 20px; font-size: 15px; }
 .tk-text { white-space: pre-wrap; margin-top: 2px; }
 .timeline li.tk-ev .tk-text { color: var(--muted); font-style: italic; }
 .sidebar nav a.active .nav-count { background: #fff; color: var(--accent); }
+
+.sheet-svg .pc.flip { fill: #fef3c7; }
+.sheet-svg .clickable:hover .pc.flip { fill: #fde68a; }

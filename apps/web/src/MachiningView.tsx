@@ -1,3 +1,4 @@
+import { faceUp } from './faceUp';
 import { useState } from 'react';
 import { fmtMm } from './api';
 
@@ -89,6 +90,12 @@ export default function MachiningView({ piece }: { piece: any }) {
         </div>
         {edges.length > 0 && <span className="muted small">Laterais: {edges.map(([f, n]) => `${f}: ${n}`).join(' · ')} (ver tabela)</span>}
       </div>
+      {faceUp(m) === 'B' && (
+        <div className="alert info small">Usinagem só na face B: no plano de corte esta peça vai <b>VIRADA</b> (face B para cima).</div>
+      )}
+      {Array.isArray(m.A) && m.A.length > 0 && Array.isArray(m.B) && m.B.length > 0 && (
+        <div className="alert warn small">Esta peça tem usinagem nas faces A e B. Na máquina vai a face A para cima; a face B não é feita pela CNC.</div>
+      )}
       {outCount > 0 && (
         <div className="alert err small">{outCount} usinagem(ns) cai(em) fora da peça. Confira esta peça antes de produzir.</div>
       )}

@@ -38,9 +38,9 @@ export default function LabelTemplates() {
         nav(`/etiquetas/${c.id}`);
         return;
       }
-      if (existing) await api.patch(`/label-templates/${existing.id}`, { isDefault: true });
+      if (existing) await api.patch(`/label-templates/${existing.id}`, { isDefault: true, elements });
       else await api.post('/label-templates', { type: p.type, name: p.name, widthMm: 100, heightMm: 50, elements, isDefault: true });
-      setOk(`"${p.name}" agora é o modelo padrão de ${p.type === 'PECA' ? 'peças' : 'retalhos'}.`);
+      setOk(`"${p.name}" ${existing ? 'foi atualizado e ' : ''}agora é o modelo padrão de ${p.type === 'PECA' ? 'peças' : 'retalhos'}.`);
       reload();
     } catch (e) {
       setErr((e as Error).message);
@@ -109,16 +109,19 @@ export default function LabelTemplates() {
             <div className="lt-grid">
               {(presets.data ?? []).filter((p) => p.type === type).map((p) => {
                 const inUse = (data ?? []).find((t) => t.type === type && t.name === p.name);
+                const outdated = !!inUse && sameShape(inUse.elements) !== sameShape(p.elements);
                 return (
                   <div key={p.key} className={`lt-card${inUse?.isDefault ? ' in-use' : ''}`}>
                     <div className="lt-prev">
                       <LabelSvg template={{ name: p.name, type, widthMm: 100, heightMm: 50, elements: withLogo(p.elements, LOGO_URL) }} item={SAMPLE_ITEMS[type]} />
                     </div>
-                    <b>{p.name}</b> {inUse?.isDefault && <span className="badge ok">padrão em uso</span>}
+                    <b>{p.name}</b> {inUse?.isDefault && <span className="badge ok">padrão em uso</span>} {outdated && <span className="badge warn">versão nova disponível</span>}
                     <div className="muted small" style={{ minHeight: 32 }}>{p.description}</div>
                     {edit && (
                       <div className="row" style={{ marginTop: 6 }}>
-                        {!inUse?.isDefault && <button className="primary" disabled={!!busy} onClick={() => usePreset(p, false)}>Usar como padrão</button>}
+                        {(!inUse?.isDefault || outdated) && (
+                          <button className="primary" disabled={!!busy} onClick={() => usePreset(p, false)}>{outdated ? 'Atualizar para a versão nova' : 'Usar como padrão'}</button>
+                        )}
                         <button disabled={!!busy} onClick={() => usePreset(p, true)}>Personalizar</button>
                       </div>
                     )}
@@ -162,4 +165,9 @@ export default function LabelTemplates() {
       ))}
     </div>
   );
+}
+
+/** Compara modelos sem a imagem da logo (a salva vai embutida, a da galeria vem por endereço). */
+function sameShape(els: LabelElement[]): string {
+  return JSON.stringify(els.map(({ src: _src, ...rest }) => Object.keys(rest).sort().map((k) => [k, (rest as Record<string, unknown>)[k]])));
 }

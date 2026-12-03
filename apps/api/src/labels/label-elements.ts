@@ -19,6 +19,7 @@ export interface LabelElement {
   text?: string; // text
   fontSize?: number; // pt
   bold?: boolean;
+  underline?: boolean; // texto sublinhado
   align?: 'left' | 'center' | 'right';
   invert?: boolean; // texto branco em fundo preto
   strokeMm?: number; // rect, edges
@@ -112,7 +113,7 @@ export function validateElements(raw: unknown, widthMm: number, heightMm: number
       if (!['left', 'center', 'right'].includes(e.align)) throw new BadRequestException(`Elemento ${n}: alinhamento inválido.`);
       el.align = e.align;
     }
-    for (const k of ['bold', 'invert', 'showValue'] as const) {
+    for (const k of ['bold', 'underline', 'invert', 'showValue'] as const) {
       if (e[k] !== undefined) {
         if (typeof e[k] !== 'boolean') throw new BadRequestException(`Elemento ${n}: "${k}" deve ser verdadeiro/falso.`);
         el[k] = e[k];
@@ -255,7 +256,39 @@ const RETALHO_GRANDE: LabelElement[] = [
   { id: 'bar', type: 'barcode', x: 2, y: 33.5, w: 96, h: 14.5, value: '{{CODIGO}}', showValue: true },
 ];
 
+
+/** Modelo pedido pelo Michael (03/12): fitas nos 4 lados, cabeçalho preto, linhas sublinhadas, desenho da peça com medidas e logo. */
+const PARACATU: LabelElement[] = [
+  T('fs', 4, 0.4, 70, 3, 'Fita superior: {{FITA_SUP}}', { fontSize: 7, bold: true }),
+  T('fe', 0.3, 3.5, 3.2, 43, 'Fita esquerda: {{FITA_ESQ}}', { fontSize: 6.5, bold: true, rotation: 90 }),
+  T('fd', 96.5, 3.5, 3.2, 43, 'Fita direita: {{FITA_DIR}}', { fontSize: 6.5, bold: true, rotation: 90 }),
+  { id: 'fitas', type: 'edges', x: 4, y: 3.8, w: 92, h: 42.4, strokeMm: 0.5 },
+  T('cli', 5.2, 5, 62, 4.4, '{{CLIENTE}}', { fontSize: 10.5, bold: true, invert: true }),
+  T('proj', 5.2, 9.4, 62, 4.2, '{{PROJETO_NOME}}', { fontSize: 10.5, bold: true, invert: true }),
+  { id: 'bar', type: 'barcode', x: 69, y: 5, w: 25.5, h: 8.4, value: '{{PECA_ID}}', showValue: true },
+  T('mod', 5.2, 14.2, 60, 3.2, 'Módulo: {{MODULO}} - {{PECA_CODIGO}}', { fontSize: 8, bold: true, underline: true }),
+  T('nome', 5.2, 17.4, 60, 3.2, 'Peça nome: {{PECA_NOME}}', { fontSize: 8, bold: true, underline: true }),
+  T('cod', 5.2, 20.6, 60, 3.2, 'Cod. peça: {{PECA_ID}}', { fontSize: 8, bold: true, underline: true }),
+  T('tam', 5.2, 23.8, 60, 3.2, 'Tamanho: L:{{COMPRIMENTO}} x A:{{LARGURA}}mm', { fontSize: 8, bold: true, underline: true }),
+  T('mat', 5.2, 27, 60, 3.2, 'Material: {{MATERIAL}}', { fontSize: 8, bold: true, underline: true }),
+  { id: 'qr', type: 'qrcode', x: 5.2, y: 30.6, w: 11.6, h: 11.6, value: '{{PECA_ID}}' },
+  T('amb-l', 19, 31.2, 24, 2.8, 'Ambiente:', { fontSize: 6.5, align: 'center' }),
+  { id: 'amb-box', type: 'rect', x: 19, y: 34.4, w: 24, h: 6, strokeMm: 0.4 },
+  T('amb', 19.3, 34.6, 23.4, 5.6, '{{AMBIENTE}}', { fontSize: 11, bold: true, align: 'center' }),
+  T('idx-l', 44, 33.4, 21, 3, 'Indice peça:', { fontSize: 8, align: 'center' }),
+  T('idx', 44, 36.4, 21, 5.4, '{{INDICE}}', { fontSize: 14, align: 'center' }),
+  { id: 'tbox', type: 'rect', x: 65, y: 14.4, w: 30, h: 26.6, strokeMm: 0.5 },
+  { id: 'tfitas', type: 'edges', x: 66.6, y: 16, w: 26.8, h: 23.4, strokeMm: 0.5 },
+  T('tl', 69, 16.6, 24, 2.8, 'Largura: {{COMPRIMENTO}}', { fontSize: 6.5 }),
+  T('ta', 67.6, 19.4, 2.8, 19, 'Altura: {{LARGURA}}', { fontSize: 6.5, rotation: 90 }),
+  { id: 'thumb', type: 'pieceThumb', x: 71, y: 19.6, w: 21.6, h: 18.6 },
+  T('obs', 5.2, 41.6, 83, 4, 'Obs: {{OBS}}', { fontSize: 8.5, bold: true, invert: true }),
+  { id: 'logo', type: 'image', x: 89.6, y: 41.4, w: 5.4, h: 4.6 },
+  T('fi', 4, 46.6, 70, 3, 'Fita inferior: {{FITA_INF}}', { fontSize: 7, bold: true }),
+];
+
 export const LABEL_PRESETS: LabelPreset[] = [
+  { key: 'peca-paracatu', type: 'PECA', name: 'Paracatu (modelo do Michael)', description: 'Fitas escritas nos 4 lados e marcadas na borda, cabeçalho preto, dados sublinhados, desenho da peça com medidas e logo.', elements: PARACATU },
   { key: 'peca-padrao', type: 'PECA', name: 'Completa (padrão)', description: 'Todos os dados da peça, fitas escritas nos lados e miniatura da peça.', elements: DEFAULT_PECA },
   { key: 'peca-leitura', type: 'PECA', name: 'Leitura rápida', description: 'Medida em letras grandes, código de barras largo e índice da chapa em destaque.', elements: LEITURA_RAPIDA },
   { key: 'peca-fitas', type: 'PECA', name: 'Fitas na borda', description: 'A borda da etiqueta mostra os lados com fita: traço grosso = tem fita.', elements: FITAS_NA_BORDA },

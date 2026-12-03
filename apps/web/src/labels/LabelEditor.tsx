@@ -323,6 +323,7 @@ export default function LabelEditor() {
                     </label>
                   </div>
                   <label className="small"><input type="checkbox" checked={!!el.bold} disabled={readOnly} onChange={(e) => setEl({ bold: e.target.checked })} /> Negrito</label>
+                  <label className="small"><input type="checkbox" checked={!!el.underline} disabled={readOnly} onChange={(e) => setEl({ underline: e.target.checked })} /> Sublinhado</label>
                   <label className="small"><input type="checkbox" checked={!!el.invert} disabled={readOnly} onChange={(e) => setEl({ invert: e.target.checked })} /> Branco no fundo preto</label>
                   <p className="muted small">Texto que não cabe na largura é comprimido para caber.</p>
                 </>

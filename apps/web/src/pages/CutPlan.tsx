@@ -37,6 +37,7 @@ export default function CutPlan() {
   const [selPl, setSelPl] = useState<string | null>(null);
   const [pendingSheet, setPendingSheet] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showLabels, setShowLabels] = useState(false);
 
   const p = plan.data as any;
   const sheets: any[] = useMemo(() => (p ? p.sheets.filter((s: any) => !material || s.material.id === material) : []), [p, material]);
@@ -101,6 +102,7 @@ export default function CutPlan() {
           )}
           {canGenerate && <button className="primary" onClick={() => setShowGenerate(true)}>⚡ Otimizar automaticamente</button>}
           {canApprove && <button onClick={() => setShowApprove(true)}>Aprovar plano</button>}
+          {p && <button onClick={() => setShowLabels(true)}>🏷 Etiquetas</button>}
           {p && <button onClick={() => window.print()}>Imprimir</button>}
           {p && <button onClick={() => exportCsv(l, p)}>Exportar</button>}
         </div>
@@ -256,6 +258,7 @@ export default function CutPlan() {
       {showGenerate && <GenerateModal lotId={id!} hasPlan={!!p} onClose={() => setShowGenerate(false)} onDone={(newId) => { setShowGenerate(false); setErr(null); afterChange(newId); }} />}
       {showApprove && p && <ApproveModal plan={p} onClose={() => setShowApprove(false)} onDone={() => { setShowApprove(false); afterChange(); }} />}
       {showSummary && p && <SummaryModal plan={p} onPiece={(pid) => { setShowSummary(false); setPiece(pid); }} onClose={() => setShowSummary(false)} />}
+      {showLabels && p && <LabelsModal plan={p} sheetIndex={sheet?.index} sheetCount={sheet?.placements.length ?? 0} onClose={() => setShowLabels(false)} />}
       {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} />}
     </div>
   );
@@ -450,6 +453,35 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
   );
 }
 
+function LabelsModal({ plan, sheetIndex, sheetCount, onClose }: { plan: any; sheetIndex?: number; sheetCount: number; onClose: () => void }) {
+  const total = plan.sheets.reduce((s: number, x: any) => s + x.placements.length, 0);
+  const offcuts = plan.sheets.reduce((s: number, x: any) => s + (x.offcuts?.length ?? 0), 0);
+  const open = (q: string) => {
+    window.open(`/etiquetas/imprimir?${q}`, '_blank');
+    onClose();
+  };
+  const approved = plan.status === 'APROVADO';
+  return (
+    <Modal title="Geração de etiquetas" onClose={onClose} actions={<><Link to="/etiquetas">Editar modelos</Link><button onClick={onClose}>Fechar</button></>}>
+      <div className="opt-list">
+        <button onClick={() => open(`tipo=PECA&plano=${plan.id}`)}>
+          <b>Etiquetas de peças</b><span className="muted small">Todas as {total} peças do plano, na ordem das chapas</span>
+        </button>
+        {sheetIndex && (
+          <button onClick={() => open(`tipo=PECA&plano=${plan.id}&chapa=${sheetIndex}`)}>
+            <b>Etiquetas de peças da chapa {sheetIndex}</b><span className="muted small">{sheetCount} peças da chapa que está na tela</span>
+          </button>
+        )}
+        <button disabled={!approved} onClick={() => open(`tipo=RETALHO&plano=${plan.id}`)}>
+          <b>Etiquetas de retalhos</b>
+          <span className="muted small">{approved ? `Retalhos que este plano gerou no estoque` : `${offcuts} sobra(s) aproveitável(is). Entram no estoque e ganham código quando o plano é aprovado.`}</span>
+        </button>
+      </div>
+      <p className="muted small">Abre numa aba nova, com uma etiqueta por página no tamanho do modelo (padrão 100 × 50 mm).</p>
+    </Modal>
+  );
+}
+
 function ApproveModal({ plan, onClose, onDone }: { plan: any; onClose: () => void; onDone: () => void }) {
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -471,6 +503,7 @@ function ApproveModal({ plan, onClose, onDone }: { plan: any; onClose: () => voi
       actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || (n > 0 && !accept)} onClick={run}>Aprovar</button></>}>
       <ErrorBox error={err} />
       <p>Depois de aprovado, o lote segue para <b>Aguardando liberação</b> e o plano não pode mais ser regerado sem voltar o lote.</p>
+      <p className="small">As sobras aproveitáveis do plano entram no estoque de <b>Retalhos</b>, cada uma com seu código.</p>
       {n > 0 && (
         <label className="small"><input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} /> As {n} peças fora do plano serão cortadas por fora (ex.: de retalho)</label>
       )}

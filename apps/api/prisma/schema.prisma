@@ -37,6 +37,7 @@ model User {
   lotEvents        LotEvent[]
   cutPlansCreated  CutPlan[]  @relation("CutPlanCreatedBy")
   cutPlansApproved CutPlan[]  @relation("CutPlanApprovedBy")
+  offcutsCreated   Offcut[]   @relation("OffcutCreatedBy")
 }
 
 model AuditLog {
@@ -84,6 +85,7 @@ model Material {
   aliases       MaterialAlias[]
   pieces        Piece[]
   cutPlanSheets CutPlanSheet[]
+  offcuts       Offcut[]
 }
 
 // Dimensões comerciais de chapa disponíveis para um material.
@@ -307,7 +309,8 @@ model CutPlan {
   approvedBy   User?         @relation("CutPlanApprovedBy", fields: [approvedById], references: [id])
   approvedAt   DateTime?
 
-  sheets CutPlanSheet[]
+  sheets  CutPlanSheet[]
+  offcuts Offcut[]
 
   @@unique([lotId, version])
 }
@@ -348,4 +351,60 @@ model CutPlanPlacement {
   rotated  Boolean
 
   @@index([pieceId])
+}
+
+// ---------- Sobras (retalhos) ----------
+
+enum OffcutStatus {
+  DISPONIVEL
+  RESERVADO
+  USADO
+  DESCARTADO
+}
+
+// Retalho físico em estoque. Entra ao aprovar um plano (sobras acima do mínimo) ou cadastrado à mão.
+model Offcut {
+  id            String       @id @default(uuid())
+  code          String       @unique // R-000001
+  materialId    String
+  material      Material     @relation(fields: [materialId], references: [id])
+  lengthMm      Decimal      @db.Decimal(10, 3)
+  widthMm       Decimal      @db.Decimal(10, 3)
+  status        OffcutStatus @default(DISPONIVEL)
+  location      String? // colmeia / prateleira
+  notes         String?
+  // Origem (quando veio de um plano de corte).
+  sourcePlanId  String?
+  sourcePlan    CutPlan?     @relation(fields: [sourcePlanId], references: [id])
+  sourceSheet   Int?
+  sourceLotCode String?
+  usedNote      String?
+  createdById   String
+  createdBy     User         @relation("OffcutCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([materialId, status])
+}
+
+// ---------- Etiquetas ----------
+
+enum LabelType {
+  PECA
+  RETALHO
+}
+
+// Modelo de etiqueta: tamanho em mm e elementos posicionados (texto com variáveis, código de barras, QR...).
+model LabelTemplate {
+  id        String    @id @default(uuid())
+  name      String
+  type      LabelType
+  widthMm   Decimal   @db.Decimal(8, 2)
+  heightMm  Decimal   @db.Decimal(8, 2)
+  elements  Json
+  isDefault Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([name, type])
 }

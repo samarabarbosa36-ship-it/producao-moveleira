@@ -5,6 +5,7 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser } from '../common/decorators';
 import { num, str } from '../common/http';
 import { LOT_STATUS_LABELS } from '../lots/lot-status';
+import { offcutsFromPlan } from '../offcuts/offcuts.service';
 import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, Rotation } from './optimizer';
 
 /** Status do lote em que um plano novo pode ser gerado. Depois de aprovado/liberado, o plano fica travado. */
@@ -234,8 +235,10 @@ export class CutPlansService {
         await tx.lotEvent.create({
           data: { lotId: plan.lotId, userId: me.id, type: 'plano', fromStatus: 'PLANO_GERADO', toStatus: 'AGUARDANDO_LIBERACAO', note: `Plano de corte v${plan.version} aprovado${unplaced ? ` com ${unplaced} peça(s) fora do plano` : ''}.` },
         });
-        await this.audit.log({ userId: me.id, action: 'aprovar_plano', entity: 'cut_plan', entityId: planId, details: { lotId: plan.lotId, version: plan.version, foraDoPlano: unplaced } }, tx);
-        return { ok: true };
+        // Sobras aproveitáveis do plano entram no estoque de retalhos.
+        const retalhos = await offcutsFromPlan(tx, planId, me.id);
+        await this.audit.log({ userId: me.id, action: 'aprovar_plano', entity: 'cut_plan', entityId: planId, details: { lotId: plan.lotId, version: plan.version, foraDoPlano: unplaced, retalhos } }, tx);
+        return { ok: true, offcuts: retalhos };
       },
       { isolationLevel: 'Serializable' },
     );

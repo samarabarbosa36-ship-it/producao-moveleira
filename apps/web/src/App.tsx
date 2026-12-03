@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -13,6 +13,10 @@ import ProjectDetail from './pages/ProjectDetail';
 import Materials from './pages/Materials';
 import Users from './pages/Users';
 import Audit from './pages/Audit';
+import Offcuts from './pages/Offcuts';
+import LabelTemplates from './labels/LabelTemplates';
+import LabelEditor from './labels/LabelEditor';
+import LabelPrint from './labels/LabelPrint';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor',
@@ -20,8 +24,11 @@ const ROLE_LABEL: Record<string, string> = {
 
 export default function App() {
   const { me, loading, logout, can } = useAuth();
+  const loc = useLocation();
   if (loading) return <p className="muted" style={{ padding: 24 }}>Carregando…</p>;
   if (!me) return <Login />;
+  // Impressão de etiquetas abre sem o menu, só com as etiquetas.
+  if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
 
   const links: [string, string, boolean][] = [
     ['/', 'Painel', can('lots.view')],
@@ -29,6 +36,8 @@ export default function App() {
     ['/importacoes', 'Importações', can('imports.manage')],
     ['/lotes', 'Lotes', can('lots.view')],
     ['/projetos', 'Projetos', can('projects.view')],
+    ['/retalhos', 'Retalhos', can('offcuts.view')],
+    ['/etiquetas', 'Etiquetas', can('lots.view')],
     ['/materiais', 'Materiais', can('materials.view')],
     ['/usuarios', 'Usuários', can('users.manage')],
     ['/auditoria', 'Auditoria', can('audit.view')],
@@ -60,6 +69,9 @@ export default function App() {
           <Route path="/lotes/:id/plano" element={<CutPlan />} />
           <Route path="/projetos" element={<Projects />} />
           <Route path="/projetos/:id" element={<ProjectDetail />} />
+          <Route path="/retalhos" element={<Offcuts />} />
+          <Route path="/etiquetas" element={<LabelTemplates />} />
+          <Route path="/etiquetas/:id" element={<LabelEditor />} />
           <Route path="/materiais" element={<Materials />} />
           <Route path="/usuarios" element={<Users />} />
           <Route path="/auditoria" element={<Audit />} />

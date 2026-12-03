@@ -276,5 +276,90 @@ describe('Fluxo de importação (banco real)', () => {
       expect(await prisma.auditLog.count({ where: { entity: 'cut_plan', action: { in: ['gerar_plano', 'aprovar_plano'] } } })).toBe(3);
       expect(await prisma.auditLog.count({ where: { entity: 'cut_plan', action: 'mover_peca' } })).toBeGreaterThanOrEqual(2);
     });
+
+    it('ao aprovar, as sobras aproveitáveis do plano entram no estoque de retalhos', async () => {
+      const plan = (await api().get(`/api/cut-plans/${planId}`).set(auth(admin)).expect(200)).body;
+      const expected = plan.sheets.flatMap((sh: any) => sh.offcuts.map((o: any) => [sh.index, o.length, o.width]));
+      expect(expected.length).toBeGreaterThan(0);
+      const list = (await api().get(`/api/offcuts?planId=${planId}`).set(auth(operador)).expect(200)).body;
+      expect(list).toHaveLength(expected.length);
+      const got = list.map((o: any) => [o.sourceSheet, Number(o.lengthMm), Number(o.widthMm)]);
+      expect(got.sort()).toEqual(expected.sort());
+      for (const o of list) {
+        expect(o).toMatchObject({ status: 'DISPONIVEL', sourceLotCode: '43' });
+        expect(o.code).toMatch(/^R-\d{6}$/);
+        expect(Number(o.lengthMm)).toBeGreaterThanOrEqual(500);
+        expect(Number(o.widthMm)).toBeGreaterThanOrEqual(500);
+      }
+      expect(new Set(list.map((o: any) => o.code)).size).toBe(list.length);
+    });
+  });
+
+  describe('Retalhos', () => {
+    it('cadastra à mão com código sequencial, filtra por medida e registra alterações', async () => {
+      const mat = await prisma.material.findFirstOrThrow({ where: { NOT: { name: { contains: 'etalho' } } } });
+      await api().post('/api/offcuts').set(auth(admin)).send({ materialId: mat.id, lengthMm: 0, widthMm: 600 }).expect(400);
+      const before = await prisma.offcut.count();
+      const last = (await prisma.offcut.findFirst({ orderBy: { code: 'desc' } }))?.code ?? 'R-000000';
+      const r = await api().post('/api/offcuts').set(auth(operador)).send({ materialId: mat.id, lengthMm: 1200, widthMm: 650.5, location: 'Colmeia A3', quantity: 2 }).expect(201);
+      expect(r.body).toHaveLength(2);
+      const n = Number(last.slice(2));
+      expect(r.body.map((o: any) => o.code)).toEqual([n + 1, n + 2].map((x) => `R-${String(x).padStart(6, '0')}`));
+      expect(await prisma.offcut.count()).toBe(before + 2);
+
+      // Busca por uma peça de 640 × 1100 (em qualquer orientação) encontra o retalho de 1200 × 650,5.
+      const found = (await api().get(`/api/offcuts?materialId=${mat.id}&minLength=640&minWidth=1100&status=DISPONIVEL`).set(auth(admin)).expect(200)).body;
+      expect(found.map((o: any) => o.id)).toEqual(expect.arrayContaining(r.body.map((o: any) => o.id)));
+      const tooBig = (await api().get(`/api/offcuts?materialId=${mat.id}&minLength=1300&minWidth=660`).set(auth(admin)).expect(200)).body;
+      expect(tooBig.map((o: any) => o.id)).not.toContain(r.body[0].id);
+
+      await api().patch(`/api/offcuts/${r.body[0].id}`).set(auth(admin)).send({ status: 'QUEBRADO' }).expect(400);
+      const u = await api().patch(`/api/offcuts/${r.body[0].id}`).set(auth(admin)).send({ status: 'USADO', usedNote: 'Lote 76, peça 222502' }).expect(200);
+      expect(u.body.status).toBe('USADO');
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'alterar_retalho', entityId: r.body[0].id } });
+      expect(log.details).toMatchObject({ status: { de: 'DISPONIVEL', para: 'USADO' } });
+    });
+  });
+
+  describe('Etiquetas', () => {
+    it('cria os modelos padrão 100 × 50 e valida elementos', async () => {
+      const list = (await api().get('/api/label-templates').set(auth(operador)).expect(200)).body;
+      expect(list.map((t: any) => [t.type, Number(t.widthMm), Number(t.heightMm), t.isDefault])).toEqual([
+        ['PECA', 100, 50, true],
+        ['RETALHO', 100, 50, true],
+      ]);
+      await api().post('/api/label-templates').set(auth(operador)).send({ name: 'x', type: 'PECA', widthMm: 100, heightMm: 50, elements: [] }).expect(403);
+      await api().post('/api/label-templates').set(auth(admin)).send({ name: 'x', type: 'PECA', widthMm: 100, heightMm: 50, elements: [{ type: 'foguete', x: 0, y: 0, w: 1, h: 1 }] }).expect(400);
+      const c = await api().post('/api/label-templates').set(auth(admin))
+        .send({ name: 'Pequena', type: 'PECA', widthMm: 60, heightMm: 40, isDefault: true, elements: [{ type: 'text', x: 1, y: 1, w: 50, h: 5, text: '{{PECA_ID}}' }] }).expect(201);
+      const after = (await api().get('/api/label-templates?type=PECA').set(auth(admin)).expect(200)).body;
+      expect(after.filter((t: any) => t.isDefault).map((t: any) => t.id)).toEqual([c.body.id]);
+      await api().post('/api/label-templates').set(auth(admin)).send({ name: 'Pequena', type: 'PECA', widthMm: 60, heightMm: 40, elements: [] }).expect(400);
+      await api().delete(`/api/label-templates/${c.body.id}`).set(auth(admin)).expect(200);
+      const back = (await api().get('/api/label-templates?type=PECA').set(auth(admin)).expect(200)).body;
+      expect(back).toHaveLength(1);
+      expect(back[0].isDefault).toBe(true);
+      await api().delete(`/api/label-templates/${back[0].id}`).set(auth(admin)).expect(400);
+    });
+
+    it('gera os dados das etiquetas de peças do plano com os valores do CSV', async () => {
+      const lot = await prisma.lot.findFirstOrThrow({ where: { code: '43' } });
+      const plan = await prisma.cutPlan.findFirstOrThrow({ where: { lotId: lot.id, status: 'APROVADO' }, include: { sheets: { include: { placements: true } } } });
+      const total = plan.sheets.reduce((s, sh) => s + sh.placements.length, 0);
+      const all = (await api().get(`/api/cut-plans/${plan.id}/labels`).set(auth(operador)).expect(200)).body;
+      expect(all.items).toHaveLength(total);
+      const one = (await api().get(`/api/cut-plans/${plan.id}/labels?sheet=1`).set(auth(operador)).expect(200)).body;
+      expect(one.items).toHaveLength(plan.sheets.find((s) => s.index === 1)!.placements.length);
+      expect(one.items[0].vars).toMatchObject({ LOTE: '43', CHAPA: '1', NUM: '1', INDICE: '1.1', TOTAL_CHAPAS: String(plan.sheets.length) });
+      const piece = await prisma.piece.findFirstOrThrow({ where: { lotId: lot.id, externalId: one.items[0].vars.PECA_ID } });
+      expect(one.items[0].vars.PECA_NOME).toBe(piece.name);
+      expect(one.items[0].vars.COMPRIMENTO).toBe(String(Number(piece.lengthMm)).replace('.', ','));
+      expect(one.items[0].vars.FITA_SUP).toBe(piece.edgeTop ?? '');
+
+      const off = (await api().get(`/api/offcut-labels?planId=${plan.id}`).set(auth(operador)).expect(200)).body;
+      expect(off.items.length).toBe(await prisma.offcut.count({ where: { sourcePlanId: plan.id } }));
+      expect(off.items[0].vars.CODIGO).toMatch(/^R-/);
+      expect(off.items[0].vars.LOTE).toBe('43');
+    });
   });
 });

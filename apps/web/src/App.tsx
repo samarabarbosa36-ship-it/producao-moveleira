@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { api } from './api';
 import { useAuth } from './auth';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -20,6 +22,9 @@ import { Icon } from './icons';
 import LabelTemplates from './labels/LabelTemplates';
 import LabelEditor from './labels/LabelEditor';
 import LabelPrint from './labels/LabelPrint';
+import Tickets from './tickets/Tickets';
+import TicketNew from './tickets/TicketNew';
+import TicketDetail from './tickets/TicketDetail';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor',
@@ -28,6 +33,17 @@ const ROLE_LABEL: Record<string, string> = {
 export default function App() {
   const { me, loading, logout, can } = useAuth();
   const loc = useLocation();
+  const [mine, setMine] = useState(0);
+  const seeTickets = can('tickets.create') || can('tickets.handle');
+  // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
+  useEffect(() => {
+    if (!me || !can('tickets.handle')) return;
+    const load = () => api.get<{ assignedOpen: number }>('/tickets/summary').then((r) => setMine(r.assignedOpen)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, loc.pathname]);
   if (loading) return <p className="muted" style={{ padding: 24 }}>Carregando…</p>;
   if (!me) return <Login />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
@@ -41,6 +57,7 @@ export default function App() {
       ['/lotes', 'Lotes', 'lotes', can('lots.view')],
       ['/projetos', 'Projetos', 'projetos', can('projects.view')],
       ['/avarias', 'Avarias', 'avarias', can('lots.view')],
+      ['/chamados', 'Chamados', 'chamados', seeTickets],
     ]],
     ['Estoque', [
       ['/retalhos', 'Retalhos', 'retalhos', can('offcuts.view')],
@@ -66,7 +83,7 @@ export default function App() {
               <div key={g} style={{ display: 'contents' }}>
                 <div className="group">{g}</div>
                 {ok.map(([to, label, icon]) => (
-                  <NavLink key={to} to={to} end={to === '/'}><Icon name={icon} />{label}</NavLink>
+                  <NavLink key={to} to={to} end={to === '/'}><Icon name={icon} />{label}{to === '/chamados' && mine > 0 && <span className="nav-count">{mine}</span>}</NavLink>
                 ))}
               </div>
             );
@@ -92,6 +109,9 @@ export default function App() {
           <Route path="/retalhos" element={<Offcuts />} />
           <Route path="/configuracoes" element={<MachineSettings />} />
           <Route path="/avarias" element={<Damages />} />
+          <Route path="/chamados" element={<Tickets />} />
+          <Route path="/chamados/novo" element={<TicketNew />} />
+          <Route path="/chamados/:id" element={<TicketDetail />} />
           <Route path="/etiquetas" element={<LabelTemplates />} />
           <Route path="/etiquetas/:id" element={<LabelEditor />} />
           <Route path="/materiais" element={<Materials />} />

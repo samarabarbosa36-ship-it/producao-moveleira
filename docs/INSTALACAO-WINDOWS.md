@@ -86,6 +86,22 @@ Se não abrir de outro computador:
   confira se a rede do servidor está como **Privada** ou **Domínio** (não "Pública");
 - se não abrir nem no servidor, veja o log em `C:\ProducaoMoveleira\logs\sistema.log`.
 
+### Gravar áudio nos chamados (liberar o microfone)
+
+Chrome e Edge só deixam um site usar o microfone quando ele está em HTTPS. Como o sistema roda em
+`http://SRV-ZYPHER:3000` (rede interna), o botão **Gravar áudio** dos chamados fica bloqueado até liberar.
+
+- **Computadores (Windows):** em cada computador que vai gravar áudio, copie `scripts\windows\liberar-microfone.ps1`
+  (ou abra a pasta do sistema pela rede), abra o PowerShell **como Administrador** e rode:
+  `powershell -ExecutionPolicy Bypass -File .\liberar-microfone.ps1`.
+  Depois feche todas as janelas do Chrome/Edge e abra de novo. Se o pessoal acessa pelo IP, passe os dois endereços:
+  `-Enderecos 'http://SRV-ZYPHER:3000','http://192.168.0.10:3000'`. Para desfazer: `-Remover`.
+  O script grava a política `OverrideSecurityRestrictionsOnInsecureOrigin` só para o endereço do sistema.
+- **Celular Android:** o botão **Gravar áudio** abre o gravador do próprio celular e o áudio volta anexado.
+  Para gravar direto na página, no Chrome do celular abra `chrome://flags`, procure
+  *Insecure origins treated as secure*, coloque `http://SRV-ZYPHER:3000`, ative e reinicie o Chrome.
+- **Sem liberar nada:** dá para anexar um áudio já gravado (ex.: áudio do WhatsApp) pelo botão **Arquivo**.
+
 ## Backup
 
 - Automático todo dia às 23h em `C:\ProducaoMoveleira\backups` (mantém 30 dias).

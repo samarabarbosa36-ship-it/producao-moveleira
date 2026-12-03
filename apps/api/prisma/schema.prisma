@@ -35,10 +35,14 @@ model User {
   auditLogs        AuditLog[]
   imports          Import[]
   lotEvents        LotEvent[]
-  cutPlansCreated  CutPlan[]  @relation("CutPlanCreatedBy")
-  cutPlansApproved CutPlan[]  @relation("CutPlanApprovedBy")
-  offcutsCreated   Offcut[]   @relation("OffcutCreatedBy")
+  cutPlansCreated  CutPlan[]          @relation("CutPlanCreatedBy")
+  cutPlansApproved CutPlan[]          @relation("CutPlanApprovedBy")
+  offcutsCreated   Offcut[]           @relation("OffcutCreatedBy")
   damagesReported  Damage[]
+  ticketsRequested Ticket[]           @relation("TicketRequestedBy")
+  ticketsAssigned  Ticket[]           @relation("TicketAssignee")
+  ticketFiles      TicketAttachment[]
+  ticketComments   TicketComment[]
 }
 
 model AuditLog {
@@ -524,4 +528,84 @@ model Damage {
   createdAt        DateTime     @default(now())
 
   @@index([status, lotId])
+}
+
+// ---------- Chamados para projetistas ----------
+
+enum TicketStatus {
+  ABERTO // aguardando o projetista começar
+  EM_ANDAMENTO
+  CONCLUIDO
+  CANCELADO
+}
+
+enum TicketPriority {
+  NORMAL
+  URGENTE
+}
+
+// Pedido de peça/desenho para um projetista (ex.: peça orgânica no Aspire), com fotos e áudios.
+model Ticket {
+  id            String         @id @default(uuid())
+  number        Int            @unique @default(autoincrement()) // #1, #2... mostrado na tela
+  clientName    String
+  projectName   String
+  material      String
+  thicknessMm   Decimal        @db.Decimal(8, 3)
+  description   String?
+  quantity      Int?
+  dueDate       DateTime?      @db.Date
+  priority      TicketPriority @default(NORMAL)
+  status        TicketStatus   @default(ABERTO)
+  requestedById String
+  requestedBy   User           @relation("TicketRequestedBy", fields: [requestedById], references: [id])
+  assigneeId    String
+  assignee      User           @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  attachments TicketAttachment[]
+  comments    TicketComment[]
+
+  @@index([assigneeId, status])
+  @@index([status])
+}
+
+enum TicketAttachmentKind {
+  FOTO
+  AUDIO
+  ARQUIVO
+}
+
+// Arquivo do chamado, guardado no banco (entra no backup junto com o resto).
+model TicketAttachment {
+  id          String               @id @default(uuid())
+  ticketId    String
+  ticket      Ticket               @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  kind        TicketAttachmentKind
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  content     Bytes
+  createdById String
+  createdBy   User                 @relation(fields: [createdById], references: [id])
+  createdAt   DateTime             @default(now())
+
+  @@index([ticketId])
+}
+
+// Conversa do chamado. Mudanças de status também entram aqui (type = "status").
+model TicketComment {
+  id        String   @id @default(uuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String   @default("comentario")
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([ticketId])
 }

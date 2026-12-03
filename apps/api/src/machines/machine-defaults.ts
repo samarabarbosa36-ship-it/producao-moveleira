@@ -3,7 +3,7 @@ import { ToolType } from '@prisma/client';
 /**
  * Configuração inicial da máquina, copiada das telas de configuração da ALCA no Dinabox que o Michael
  * enviou em 2026-12-03, e dos valores de corte informados por ele em 2026-12-02 (chapa 2750 × 1840,
- * refilo 10, fresa 7, sobra mínima 500 × 500). Criada só quando ainda não existe nenhuma máquina.
+ * refilo 10, sobra mínima 500 × 500; fresa de 6 mm corrigida por ele em 2026-12-03). Criada só quando ainda não existe nenhuma máquina.
  */
 export const DEFAULT_MACHINE = {
   name: 'ALCA',
@@ -14,7 +14,7 @@ export const DEFAULT_MACHINE = {
   sheetLengthMm: 2750,
   sheetWidthMm: 1840,
   marginMm: 10,
-  kerfMm: 7,
+  kerfMm: 6,
   useOffcuts: true,
   minOffcutLengthMm: 500,
   minOffcutWidthMm: 500,

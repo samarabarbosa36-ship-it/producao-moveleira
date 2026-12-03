@@ -135,7 +135,31 @@ export class MachinesController {
   @RequirePermissions('machines.manage')
   async update(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
     if (!(await this.prisma.machine.findUnique({ where: { id } }))) throw new NotFoundException('Máquina não encontrada.');
-    return this.save(id, machineData(body, true), me);
+    const m = await this.save(id, machineData(body, true), me);
+    if (body?.applyToMaterials === true) return { ...m, materialsUpdated: await this.applyToMaterials(m, me) };
+    return m;
+  }
+
+  /**
+   * Copia refilo e fresa da máquina para todos os materiais ativos, e a chapa para os que já têm chapa
+   * cadastrada (materiais sem chapa, como "Retalho", continuam sem). Fica na auditoria.
+   */
+  private async applyToMaterials(m: { id: string; name: string; marginMm: Prisma.Decimal; kerfMm: Prisma.Decimal; sheetLengthMm: Prisma.Decimal; sheetWidthMm: Prisma.Decimal }, me: AuthUser) {
+    return this.prisma.$transaction(async (tx) => {
+      const mats = await tx.material.findMany({ where: { active: true }, include: { sheetFormats: true } });
+      for (const mat of mats) {
+        await tx.material.update({ where: { id: mat.id }, data: { marginMm: m.marginMm, kerfMm: m.kerfMm } });
+        if (mat.sheetFormats.length) {
+          await tx.sheetFormat.deleteMany({ where: { materialId: mat.id } });
+          await tx.sheetFormat.create({ data: { materialId: mat.id, lengthMm: m.sheetLengthMm, widthMm: m.sheetWidthMm } });
+        }
+      }
+      await this.audit.log({
+        userId: me.id, action: 'aplicar_padroes_materiais', entity: 'machine', entityId: m.id,
+        details: { maquina: m.name, materiais: mats.length, refilo: Number(m.marginMm), fresa: Number(m.kerfMm), chapa: `${Number(m.sheetLengthMm)}x${Number(m.sheetWidthMm)}` },
+      }, tx);
+      return mats.length;
+    });
   }
 
   private async save(id: string | null, data: Record<string, unknown>, me: AuthUser) {

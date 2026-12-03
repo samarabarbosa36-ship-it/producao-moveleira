@@ -356,3 +356,23 @@ export function checkLayout(placements: Rect[], sheet: OptSheet): string[] {
   });
   return problems;
 }
+
+/** Monta a chapa (MaxRects) com as peças já posicionadas, para achar espaços livres. */
+function binFrom(placements: Rect[], sheet: OptSheet): Bin {
+  const { length: L, width: Wd, margin, kerf } = sheet;
+  const bin = new Bin(L - 2 * margin + kerf, Wd - 2 * margin + kerf);
+  placements.forEach((p, i) => bin.place(String(i), p.x - margin, p.y - margin, p.length + kerf, p.width + kerf, false));
+  return bin;
+}
+
+/** Recalcula as sobras aproveitáveis de uma chapa depois de mudanças manuais. */
+export function layoutOffcuts(placements: Rect[], sheet: OptSheet, opts: OptOptions = {}): Rect[] {
+  return offcuts(binFrom(placements, sheet).free, sheet.margin, sheet.kerf, opts.minOffcutLength ?? Infinity, opts.minOffcutWidth ?? Infinity);
+}
+
+/** Acha um lugar livre para a peça numa chapa que já tem outras peças (melhor encaixe). */
+export function findSpot(placements: Rect[], sheet: OptSheet, item: OptItem): { x: number; y: number; rotated: boolean } | null {
+  const bin = binFrom(placements, sheet);
+  const c = bestIn(bin, item, sheet.kerf, 'bssf', null);
+  return c ? { x: round(c.x + sheet.margin), y: round(c.y + sheet.margin), rotated: c.rotated } : null;
+}

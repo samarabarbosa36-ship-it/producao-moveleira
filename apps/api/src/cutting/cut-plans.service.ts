@@ -5,7 +5,8 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser } from '../common/decorators';
 import { num, str } from '../common/http';
 import { LOT_STATUS_LABELS } from '../lots/lot-status';
-import { checkLayout, optimize, OptItem, Rotation } from './optimizer';
+import { offcutsFromPlan } from '../offcuts/offcuts.service';
+import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, Rotation } from './optimizer';
 
 /** Status do lote em que um plano novo pode ser gerado. Depois de aprovado/liberado, o plano fica travado. */
 export const CAN_GENERATE: LotStatus[] = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
@@ -234,8 +235,133 @@ export class CutPlansService {
         await tx.lotEvent.create({
           data: { lotId: plan.lotId, userId: me.id, type: 'plano', fromStatus: 'PLANO_GERADO', toStatus: 'AGUARDANDO_LIBERACAO', note: `Plano de corte v${plan.version} aprovado${unplaced ? ` com ${unplaced} peça(s) fora do plano` : ''}.` },
         });
-        await this.audit.log({ userId: me.id, action: 'aprovar_plano', entity: 'cut_plan', entityId: planId, details: { lotId: plan.lotId, version: plan.version, foraDoPlano: unplaced } }, tx);
-        return { ok: true };
+        // Sobras aproveitáveis do plano entram no estoque de retalhos.
+        const retalhos = await offcutsFromPlan(tx, planId, me.id);
+        await this.audit.log({ userId: me.id, action: 'aprovar_plano', entity: 'cut_plan', entityId: planId, details: { lotId: plan.lotId, version: plan.version, foraDoPlano: unplaced, retalhos } }, tx);
+        return { ok: true, offcuts: retalhos };
+      },
+      { isolationLevel: 'Serializable' },
+    );
+  }
+
+  /**
+   * Ajuste manual de uma peça num plano ainda não aprovado: mover (x, y), girar 90° e/ou trocar de chapa
+   * (sheetId de outra chapa do mesmo material, ou "new" para uma chapa nova). Sem x/y, o sistema procura
+   * um lugar livre. Recusa sobreposição, distância menor que a fresa, fora do refilo e rotação contra o veio.
+   */
+  async movePlacement(planId: string, placementId: string, body: any, me: AuthUser) {
+    const targetRaw = body?.sheetId as string | undefined;
+    const wantRotated = typeof body?.rotated === 'boolean' ? (body.rotated as boolean) : undefined;
+    const x = num(body, 'xMm', { min: 0 });
+    const y = num(body, 'yMm', { min: 0 });
+    if ((x === null) !== (y === null)) throw new BadRequestException('Informe x e y juntos, ou nenhum dos dois.');
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        const plan = await tx.cutPlan.findUnique({ where: { id: planId }, include: { lot: true } });
+        if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
+        if (plan.status !== 'RASCUNHO' || plan.lot.status !== 'PLANO_GERADO') {
+          throw new BadRequestException('Só é possível mover peças em um plano aguardando aprovação, com o lote em "Plano de corte gerado".');
+        }
+        const pl = await tx.cutPlanPlacement.findUnique({
+          where: { id: placementId },
+          include: { sheet: { include: { material: true } }, piece: { select: { lengthMm: true, widthMm: true, rotation90: true, externalId: true } } },
+        });
+        if (!pl || pl.sheet.planId !== planId) throw new NotFoundException('Peça não encontrada neste plano.');
+        const from = pl.sheet;
+        const sheet = { length: Number(from.lengthMm), width: Number(from.widthMm), margin: Number(from.marginMm), kerf: Number(from.kerfMm) };
+
+        // Chapa de destino.
+        let target = from;
+        let created = false;
+        if (targetRaw === 'new') {
+          const last = await tx.cutPlanSheet.findFirst({ where: { planId }, orderBy: { index: 'desc' } });
+          target = await tx.cutPlanSheet.create({
+            data: {
+              planId, index: (last?.index ?? 0) + 1, materialId: from.materialId,
+              lengthMm: from.lengthMm, widthMm: from.widthMm, marginMm: from.marginMm, kerfMm: from.kerfMm, usedAreaMm2: 0, offcuts: [],
+            },
+            include: { material: true },
+          });
+          created = true;
+        } else if (targetRaw && targetRaw !== from.id) {
+          const t = await tx.cutPlanSheet.findUnique({ where: { id: targetRaw }, include: { material: true } });
+          if (!t || t.planId !== planId) throw new BadRequestException('Chapa de destino não pertence a este plano.');
+          if (t.materialId !== from.materialId) throw new BadRequestException('A chapa de destino é de outro material.');
+          if (Number(t.lengthMm) !== sheet.length || Number(t.widthMm) !== sheet.width) throw new BadRequestException('A chapa de destino tem outro tamanho.');
+          target = t;
+        }
+
+        // Rotação permitida pelo veio do material e pelo CSV.
+        const rule = rotationFor(from.material.grain, pl.piece.rotation90);
+        const rotated = wantRotated ?? pl.rotated;
+        if (rule === 'none' && rotated) throw new BadRequestException('Esta peça não pode girar (veio do material ou CSV).');
+        if (rule === 'forced' && !rotated) throw new BadRequestException('Esta peça precisa ficar girada (veio na largura).');
+        const pieceL = Number(pl.piece.lengthMm);
+        const pieceW = Number(pl.piece.widthMm);
+        const dims = rotated ? { length: pieceW, width: pieceL } : { length: pieceL, width: pieceW };
+
+        const others = (await tx.cutPlanPlacement.findMany({ where: { sheetId: target.id, id: { not: pl.id } } })).map((o) => ({
+          x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm),
+        }));
+        let pos: { x: number; y: number };
+        if (x !== null && y !== null) {
+          pos = { x, y };
+        } else {
+          const spot = findSpot(others, sheet, { key: pl.id, length: dims.length, width: dims.width, rotation: 'none' });
+          if (!spot) throw new BadRequestException('Não há espaço livre para esta peça na chapa escolhida.');
+          pos = spot;
+        }
+        const problems = checkLayout([...others, { ...pos, ...dims }], sheet);
+        if (problems.length) {
+          throw new BadRequestException('Posição inválida: a peça sairia da área útil ou ficaria encostada/sobre outra peça (respeite a fresa e o refilo).');
+        }
+
+        await tx.cutPlanPlacement.update({
+          where: { id: pl.id },
+          data: { sheetId: target.id, xMm: pos.x, yMm: pos.y, lengthMm: dims.length, widthMm: dims.width, rotated },
+        });
+
+        // Recalcula aproveitamento e sobras das chapas afetadas; remove a chapa de origem se ficou vazia.
+        const params = (plan.params ?? {}) as { minOffcutLengthMm?: number; minOffcutWidthMm?: number };
+        const opts = { minOffcutLength: params.minOffcutLengthMm || Infinity, minOffcutWidth: params.minOffcutWidthMm || Infinity };
+        let removedIndex: number | null = null;
+        for (const sid of new Set([from.id, target.id])) {
+          const list = (await tx.cutPlanPlacement.findMany({ where: { sheetId: sid } })).map((o) => ({
+            x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm),
+          }));
+          if (!list.length && sid === from.id) {
+            removedIndex = from.index;
+            await tx.cutPlanSheet.delete({ where: { id: sid } });
+            continue;
+          }
+          await tx.cutPlanSheet.update({
+            where: { id: sid },
+            data: {
+              usedAreaMm2: list.reduce((s, r) => s + r.length * r.width, 0),
+              offcuts: layoutOffcuts(list, sheet, opts) as unknown as Prisma.InputJsonValue,
+            },
+          });
+        }
+        if (removedIndex !== null) {
+          // Renumera as chapas seguintes (em duas etapas por causa do índice único).
+          const after = await tx.cutPlanSheet.findMany({ where: { planId, index: { gt: removedIndex } }, orderBy: { index: 'asc' } });
+          for (const s of after) await tx.cutPlanSheet.update({ where: { id: s.id }, data: { index: -s.index } });
+          for (const s of after) await tx.cutPlanSheet.update({ where: { id: s.id }, data: { index: s.index - 1 } });
+        }
+
+        await this.audit.log(
+          {
+            userId: me.id, action: 'mover_peca', entity: 'cut_plan', entityId: planId,
+            details: {
+              peca: pl.piece.externalId,
+              de: { chapa: from.index, x: Number(pl.xMm), y: Number(pl.yMm), girada: pl.rotated },
+              para: { chapa: created ? 'nova' : target.index, ...pos, girada: rotated },
+            },
+          },
+          tx,
+        );
+        return { ok: true, sheetId: removedIndex !== null && target.id === from.id ? null : target.id, ...pos, rotated };
       },
       { isolationLevel: 'Serializable' },
     );

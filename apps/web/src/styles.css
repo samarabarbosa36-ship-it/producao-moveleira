@@ -173,3 +173,59 @@ a.button:hover { text-decoration: none; filter: brightness(0.97); }
 }
 @page { size: A4 landscape; margin: 10mm; }
 tr.sel td { background: var(--accent-soft); }
+.cp-edit { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: #fffbeb; border: 1px solid #fcd34d; border-radius: var(--radius); padding: 6px 10px; margin-bottom: 8px; }
+.sheet-svg.editing .clickable { cursor: grab; }
+.sheet-svg.editing .dragging .pc { opacity: .35; }
+.sheet-svg .selected .pc { fill: #fde68a; stroke: #b45309; stroke-width: 2.5; }
+.sheet-svg .ghost { stroke-width: 2.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sheet-svg .ghost.ok { fill: rgba(34, 197, 94, .35); stroke: #15803d; }
+.sheet-svg .ghost.bad { fill: rgba(239, 68, 68, .35); stroke: #b91c1c; }
+.sheet-svg.editing { touch-action: none; }
+
+/* ---------- Retalhos / etiquetas ---------- */
+a.btn { display: inline-block; font: inherit; padding: 6px 14px; border-radius: var(--radius); border: 1px solid #d1d5db; background: #fff; color: var(--text); }
+a.btn:hover { background: #f9fafb; text-decoration: none; }
+.err-text { color: var(--err) !important; }
+.opt-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.opt-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px 14px; }
+
+.lt-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.lt-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
+.lt-prev { background: #e5e7eb; padding: 10px; border-radius: 4px; margin-bottom: 8px; display: flex; justify-content: center; }
+.lt-prev svg { width: 100%; height: auto; max-width: 340px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+
+.le-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.le-head h1 { margin: 0; flex: 1; }
+.le-body { display: grid; grid-template-columns: 250px 1fr 280px; gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .le-body { grid-template-columns: 1fr; } }
+.le-left, .le-right { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; max-height: calc(100vh - 120px); overflow: auto; }
+.le-right label.f { margin-bottom: 8px; }
+.le-right label.small { display: block; margin-bottom: 6px; }
+.le-add { display: flex; flex-direction: column; gap: 4px; }
+.le-add button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; }
+.le-ico { width: 26px; text-align: center; font-weight: 700; }
+.le-plus { margin-left: auto; color: var(--muted); }
+.le-vars { display: flex; flex-direction: column; gap: 2px; }
+.le-vars button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 4px 8px; border-color: transparent; }
+.le-vars button:hover:not(:disabled) { border-color: var(--border); }
+.le-vars code { font-size: 11px; color: var(--accent); }
+.le-center { min-width: 0; }
+.le-canvas { background: #e5e7eb; background-image: radial-gradient(#cbd5e1 1px, transparent 1px); background-size: 12px 12px; border-radius: var(--radius); padding: 40px; overflow: auto; display: flex; justify-content: center; align-items: center; min-height: 420px; }
+.le-svg { background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); flex-shrink: 0; touch-action: none; }
+.le-hit { stroke: transparent; }
+.le-hit:hover { stroke: #93c5fd; stroke-width: 0.25; }
+.le-sel { stroke: var(--accent); stroke-width: 0.3; stroke-dasharray: 1 0.6; }
+.le-handle { fill: var(--accent); cursor: nwse-resize; }
+.le-zoom { display: flex; gap: 6px; justify-content: center; align-items: center; margin: 8px 0; }
+
+.lp { background: #e5e7eb; min-height: 100vh; }
+.lp-bar { position: sticky; top: 0; z-index: 2; background: #fff; border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; }
+.lp-list { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 16px 24px; }
+.lp-page { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: hidden; }
+.lp-page svg { display: block; }
+@media print {
+  .lp { background: none; min-height: 0; }
+  .lp-list { display: block; padding: 0; gap: 0; }
+  .lp-page { box-shadow: none; break-after: page; page-break-after: always; }
+  .lp-page:last-child { break-after: auto; page-break-after: auto; }
+}

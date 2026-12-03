@@ -1,0 +1,226 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { LabelType, Prisma } from '@prisma/client';
+import { PrismaService } from '../common/prisma.service';
+import { AuditService } from '../common/audit.service';
+import { AuthUser } from '../common/decorators';
+import { bool, num, str } from '../common/http';
+import { DEFAULT_PECA, DEFAULT_RETALHO, LABEL_VARIABLES, validateElements } from './label-elements';
+
+const TYPES = Object.values(LabelType);
+
+/** 584 → "584"; 584.5 → "584,5". */
+export function fmtMm(v: Prisma.Decimal | number | null | undefined): string {
+  if (v === null || v === undefined) return '';
+  const n = Math.round(Number(v) * 10) / 10;
+  return String(n).replace('.', ',');
+}
+
+const today = () => new Date().toLocaleDateString('pt-BR');
+
+@Injectable()
+export class LabelsService {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+
+  variables() {
+    return Object.fromEntries(Object.entries(LABEL_VARIABLES).map(([t, list]) => [t, list.map(([key, label]) => ({ key, label }))]));
+  }
+
+  /** Cria os modelos padrão de 100 × 50 mm quando ainda não há nenhum modelo do tipo. */
+  private async ensureDefaults() {
+    const defaults: [LabelType, string, unknown][] = [
+      ['PECA', 'Peça 100×50 (padrão)', DEFAULT_PECA],
+      ['RETALHO', 'Retalho 100×50 (padrão)', DEFAULT_RETALHO],
+    ];
+    for (const [type, name, elements] of defaults) {
+      if ((await this.prisma.labelTemplate.count({ where: { type } })) === 0) {
+        await this.prisma.labelTemplate
+          .create({ data: { type, name, widthMm: 100, heightMm: 50, elements: elements as Prisma.InputJsonValue, isDefault: true } })
+          .catch(() => undefined); // outro acesso simultâneo já criou
+      }
+    }
+  }
+
+  async listTemplates(type?: string) {
+    await this.ensureDefaults();
+    return this.prisma.labelTemplate.findMany({
+      where: type && TYPES.includes(type as LabelType) ? { type: type as LabelType } : {},
+      orderBy: [{ type: 'asc' }, { isDefault: 'desc' }, { name: 'asc' }],
+    });
+  }
+
+  async getTemplate(id: string) {
+    const t = await this.prisma.labelTemplate.findUnique({ where: { id } });
+    if (!t) throw new NotFoundException('Modelo de etiqueta não encontrado.');
+    return t;
+  }
+
+  private parse(body: any, partial: boolean, current?: { widthMm: number; heightMm: number }) {
+    const data: Prisma.LabelTemplateUncheckedUpdateInput = {};
+    const name = str(body, 'name', { required: !partial, max: 120 });
+    if (name) data.name = name;
+    if (body?.type !== undefined || !partial) {
+      if (!TYPES.includes(body?.type)) throw new BadRequestException('Tipo de etiqueta inválido (PECA ou RETALHO).');
+      data.type = body.type;
+    }
+    const w = num(body, 'widthMm', { required: !partial, min: 10 });
+    const h = num(body, 'heightMm', { required: !partial, min: 10 });
+    if ((w ?? 0) > 300 || (h ?? 0) > 300) throw new BadRequestException('Etiqueta de no máximo 300 × 300 mm.');
+    if (w !== null) data.widthMm = w;
+    if (h !== null) data.heightMm = h;
+    if (body?.elements !== undefined || !partial) {
+      data.elements = validateElements(body?.elements ?? [], w ?? current!.widthMm, h ?? current!.heightMm) as unknown as Prisma.InputJsonValue;
+    }
+    const d = bool(body, 'isDefault');
+    if (d !== null) data.isDefault = d;
+    return data;
+  }
+
+  private async save(id: string | null, data: Prisma.LabelTemplateUncheckedUpdateInput, me: AuthUser) {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const t = id
+          ? await tx.labelTemplate.update({ where: { id }, data })
+          : await tx.labelTemplate.create({ data: data as Prisma.LabelTemplateUncheckedCreateInput });
+        if (t.isDefault) await tx.labelTemplate.updateMany({ where: { type: t.type, id: { not: t.id } }, data: { isDefault: false } });
+        await this.audit.log({ userId: me.id, action: id ? 'alterar_modelo_etiqueta' : 'criar_modelo_etiqueta', entity: 'label_template', entityId: t.id, details: { name: t.name, type: t.type } }, tx);
+        return t;
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new BadRequestException('Já existe um modelo com esse nome para este tipo.');
+      throw e;
+    }
+  }
+
+  createTemplate(body: any, me: AuthUser) {
+    return this.save(null, this.parse(body, false), me);
+  }
+
+  async updateTemplate(id: string, body: any, me: AuthUser) {
+    const cur = await this.getTemplate(id);
+    return this.save(id, this.parse(body, true, { widthMm: Number(cur.widthMm), heightMm: Number(cur.heightMm) }), me);
+  }
+
+  async deleteTemplate(id: string, me: AuthUser) {
+    const t = await this.getTemplate(id);
+    if ((await this.prisma.labelTemplate.count({ where: { type: t.type } })) <= 1) {
+      throw new BadRequestException('Este é o único modelo deste tipo. Crie outro antes de excluir.');
+    }
+    await this.prisma.labelTemplate.delete({ where: { id } });
+    if (t.isDefault) {
+      const next = await this.prisma.labelTemplate.findFirst({ where: { type: t.type }, orderBy: { name: 'asc' } });
+      if (next) await this.prisma.labelTemplate.update({ where: { id: next.id }, data: { isDefault: true } });
+    }
+    await this.audit.log({ userId: me.id, action: 'excluir_modelo_etiqueta', entity: 'label_template', entityId: id, details: { name: t.name, type: t.type } });
+    return { ok: true };
+  }
+
+  /**
+   * Dados das etiquetas de peças de um plano: uma etiqueta por peça colocada (cópias separadas),
+   * na ordem das chapas e da numeração do desenho (de cima para baixo, da esquerda para a direita).
+   */
+  async pieceLabels(planId: string, sheetIndex?: number) {
+    const plan = await this.prisma.cutPlan.findUnique({
+      where: { id: planId },
+      include: {
+        lot: { select: { code: true, client: true, project: { select: { code: true, name: true } } } },
+        sheets: {
+          orderBy: { index: 'asc' },
+          include: {
+            material: { select: { code: true, name: true, thicknessMm: true } },
+            placements: { orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }], include: { piece: true } },
+          },
+        },
+      },
+    });
+    if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
+    const date = today();
+    const sheets = plan.sheets
+      .filter((s) => !sheetIndex || s.index === sheetIndex)
+      .map((s) => ({
+        index: s.index,
+        lengthMm: Number(s.lengthMm),
+        widthMm: Number(s.widthMm),
+        placements: s.placements.map((p) => ({ x: Number(p.xMm), y: Number(p.yMm), l: Number(p.lengthMm), w: Number(p.widthMm) })),
+      }));
+    const items: { key: string; vars: Record<string, string>; piece: unknown; sheet: { index: number; placement: number } }[] = [];
+    for (const s of plan.sheets) {
+      if (sheetIndex && s.index !== sheetIndex) continue;
+      s.placements.forEach((pl, i) => {
+        const p = pl.piece;
+        const vars: Record<string, string> = {
+          CLIENTE: p.client ?? plan.lot.client ?? '',
+          PROJETO_CODIGO: plan.lot.project.code,
+          PROJETO_NOME: plan.lot.project.name,
+          LOTE: plan.lot.code,
+          MODULO: p.moduleCode ?? '',
+          MOVEL: p.furnitureName ?? '',
+          NUM_MOVEL: p.furnitureNumber ?? '',
+          AMBIENTE: p.environment ?? '',
+          PECA_ID: p.externalId,
+          PECA_CODIGO: p.pieceCode ?? '',
+          PECA_NOME: p.name,
+          COMPRIMENTO: fmtMm(p.lengthMm),
+          LARGURA: fmtMm(p.widthMm),
+          ESPESSURA: fmtMm(p.thicknessMm),
+          MATERIAL: s.material.name,
+          MATERIAL_CODIGO: s.material.code,
+          OBS: p.notes ?? '',
+          FITA_SUP: p.edgeTop ?? '',
+          FITA_INF: p.edgeBottom ?? '',
+          FITA_ESQ: p.edgeLeft ?? '',
+          FITA_DIR: p.edgeRight ?? '',
+          QRCODE: p.qrcode ?? '',
+          CHAPA: String(s.index),
+          NUM: String(i + 1),
+          INDICE: `${s.index}.${i + 1}`,
+          TOTAL_CHAPAS: String(plan.sheets.length),
+          COPIA: p.quantity > 1 ? `${pl.copy}/${p.quantity}` : '1/1',
+          PLANO_VERSAO: String(plan.version),
+          DATA: date,
+        };
+        items.push({
+          key: pl.id,
+          vars,
+          piece: {
+            lengthMm: Number(p.lengthMm),
+            widthMm: Number(p.widthMm),
+            edges: { top: !!p.edgeTop, bottom: !!p.edgeBottom, left: !!p.edgeLeft, right: !!p.edgeRight },
+          },
+          sheet: { index: s.index, placement: i },
+        });
+      });
+    }
+    return { plan: { id: plan.id, version: plan.version, status: plan.status, lotCode: plan.lot.code }, sheets, items };
+  }
+
+  /** Dados das etiquetas de retalhos (por lista de ids ou por plano de origem). */
+  async offcutLabels(q: { ids?: string; planId?: string }) {
+    const ids = (q.ids ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (!ids.length && !q.planId) throw new BadRequestException('Informe os retalhos (ids) ou o plano de origem.');
+    const list = await this.prisma.offcut.findMany({
+      where: ids.length ? { id: { in: ids } } : { sourcePlanId: q.planId },
+      include: { material: { select: { code: true, name: true, thicknessMm: true } } },
+      orderBy: { code: 'asc' },
+    });
+    const date = today();
+    return {
+      items: list.map((o) => ({
+        key: o.id,
+        vars: {
+          CODIGO: o.code,
+          MATERIAL: o.material.name,
+          MATERIAL_CODIGO: o.material.code,
+          ESPESSURA: fmtMm(o.material.thicknessMm),
+          COMPRIMENTO: fmtMm(o.lengthMm),
+          LARGURA: fmtMm(o.widthMm),
+          LOTE: o.sourceLotCode ?? '',
+          CHAPA: o.sourceSheet ? String(o.sourceSheet) : '',
+          LOCAL: o.location ?? '',
+          OBS: o.notes ?? '',
+          DATA: date,
+        },
+        piece: { lengthMm: Number(o.lengthMm), widthMm: Number(o.widthMm), edges: { top: false, bottom: false, left: false, right: false } },
+      })),
+    };
+  }
+}

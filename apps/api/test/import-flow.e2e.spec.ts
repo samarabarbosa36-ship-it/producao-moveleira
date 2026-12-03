@@ -368,6 +368,13 @@ describe('Fluxo de importação (banco real)', () => {
       const plan = await prisma.cutPlan.findFirstOrThrow({ where: { lotId: lot.id, status: 'APROVADO' }, include: { sheets: { include: { placements: true } } } });
       const total = plan.sheets.reduce((s, sh) => s + sh.placements.length, 0);
       const all = (await api().get(`/api/cut-plans/${plan.id}/labels`).set(auth(operador)).expect(200)).body;
+      // Peça com usinagem só na face B vai virada; o aviso sai na etiqueta.
+      const pieces = await prisma.piece.findMany({ where: { lotId: lot.id }, select: { externalId: true, machining: true } });
+      const onlyB = new Set(pieces.filter((p: any) => !(p.machining?.A?.length) && p.machining?.B?.length).map((p) => p.externalId));
+      for (const it of all.items) {
+        expect(it.vars.FACE_CIMA).toBe(onlyB.has(it.vars.PECA_ID) ? 'B' : 'A');
+        expect(it.vars.VIRADA !== '').toBe(onlyB.has(it.vars.PECA_ID));
+      }
       expect(all.items).toHaveLength(total);
       const one = (await api().get(`/api/cut-plans/${plan.id}/labels?sheet=1`).set(auth(operador)).expect(200)).body;
       expect(one.items).toHaveLength(plan.sheets.find((s) => s.index === 1)!.placements.length);

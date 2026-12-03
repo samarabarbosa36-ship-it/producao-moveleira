@@ -6,6 +6,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal, StatusBadge } from '../ui';
 import { PieceModal } from './LotDetail';
 import { MachiningShapes } from '../MachiningView';
+import { faceUp } from '../faceUp';
 
 const CAN_GENERATE = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
 const PLAN_STATUS: Record<string, [string, string]> = {
@@ -39,7 +40,7 @@ export default function CutPlan() {
   const [pendingSheet, setPendingSheet] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
-  const [machFace, setMachFace] = useState<'' | 'A' | 'B'>('');
+  const [machFace, setMachFace] = useState<'' | 'UP' | 'A' | 'B'>('UP');
 
   const p = plan.data as any;
   const sheets: any[] = useMemo(() => (p ? p.sheets.filter((s: any) => !material || s.material.id === material) : []), [p, material]);
@@ -151,7 +152,8 @@ export default function CutPlan() {
                 </div>
                 <div className="seg mini" role="group" aria-label="Usinagens">
                   <button className={machFace === '' ? 'on' : ''} onClick={() => setMachFace('')}>Sem usinagens</button>
-                  <button className={machFace === 'A' ? 'on' : ''} onClick={() => setMachFace('A')}>Usinagens face A</button>
+                  <button className={machFace === 'UP' ? 'on' : ''} onClick={() => setMachFace('UP')} title="Usinagens que ficam para cima na máquina (peças com usinagem só na face B vão viradas)">Como vai na máquina</button>
+                  <button className={machFace === 'A' ? 'on' : ''} onClick={() => setMachFace('A')}>Face A</button>
                   <button className={machFace === 'B' ? 'on' : ''} onClick={() => setMachFace('B')}>Face B</button>
                 </div>
                 {canEdit && (
@@ -207,8 +209,9 @@ export default function CutPlan() {
                     <span><i style={{ background: '#e8eefc', borderColor: '#2b3fd1' }} />Peça (clique para detalhes e usinagens)</span>
                     <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho aproveitável</span>
                     <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Lado com fita</span>
+                    <span><i style={{ background: '#fef3c7', borderColor: '#b45309' }} />Peça virada (usinagem da face B)</span>
                     {machFace && <><span><i className="lg-hole" />Furo</span><span><i className="lg-groove" />Rasgo</span><span><i className="lg-contour" />Contorno</span><span><i style={{ background: '#d92d20', borderColor: '#d92d20' }} />Fora da peça</span></>}
-                    <span>Em cada peça: número, código, nome e comprimento × largura (mm){machFace && `. Usinagens da face ${machFace}${machFace === 'A' ? ' (de cima)' : ' (de baixo, sem espelhar)'}, giradas junto com a peça`}</span>
+                    <span>Em cada peça: número, código, nome e comprimento × largura (mm){machFace === 'UP' && '. Usinagens do lado que fica para cima na máquina: peça com usinagem só na face B vai VIRADA (fundo amarelo), com a largura espelhada e as fitas de cima e de baixo trocadas'}{(machFace === 'A' || machFace === 'B') && `. Usinagens da face ${machFace}, desenhadas como no projeto (sem virar a peça)`}</span>
                   </div>
                 </>
               ) : (
@@ -314,7 +317,7 @@ function snap(v: number, size: number, edges: number[], tol: number) {
   return Math.round(best * 10) / 10;
 }
 
-function SheetSvg({ sheet, detailed, onPiece, edit, machFace }: { sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps; machFace?: 'A' | 'B' }) {
+function SheetSvg({ sheet, detailed, onPiece, edit, machFace }: { sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps; machFace?: 'UP' | 'A' | 'B' }) {
   const L = Number(sheet.lengthMm);
   const W = Number(sheet.widthMm);
   const m = Number(sheet.marginMm);
@@ -386,7 +389,9 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace }: { sheet: any; de
         // Se não couber em 4 linhas legíveis, vai tudo numa linha só.
         const pc = pl.piece;
         const name = pc.name.length > 30 ? `${pc.name.slice(0, 29)}…` : pc.name;
+        const flipped = faceUp(pc.machining) === 'B';
         const lines = [num, `${pc.externalId}${pc.pieceCode ? ` · ${pc.pieceCode}` : ''}`, name, `${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)}`];
+        if (flipped) lines.push('VIRADA');
         const widest = Math.max(...lines.map((t) => t.length));
         const fsBlock = Math.min(font, (short * 0.85) / (lines.length * 1.25), (long * 0.92) / (widest * 0.56));
         const joined = lines.join(' · ');
@@ -396,14 +401,16 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace }: { sheet: any; de
           <g key={pl.id} onClick={!edit && onPiece ? () => onPiece(pl.piece.id) : undefined}
             onPointerDown={edit ? (e) => startDrag(e, pl) : undefined}
             className={`${onPiece || edit ? 'clickable' : ''}${edit?.selectedId === pl.id ? ' selected' : ''}${drag?.pl.id === pl.id ? ' dragging' : ''}`}>
-            <rect x={x} y={y} width={w} height={h} className="pc">
+            <rect x={x} y={y} width={w} height={h} className={`pc${flipped ? ' flip' : ''}`}>
               {detailed && <title>{`${num} · ${pc.externalId} · ${pc.pieceCode ?? ''} ${pc.name}\n${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pc.furnitureName ?? ''} ${pc.moduleCode ?? ''}`}</title>}
             </rect>
-            {detailed && <Edges pl={pl} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />}
+            {detailed && <Edges pl={pl} flipped={flipped} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />}
             {detailed && machFace && (
               // Sistema da peça (X = comprimento, Y = largura). Girada: mesmo giro usado nas fitas (direita vai para cima).
               <g transform={pl.rotated ? `translate(${x} ${y + h}) rotate(-90)` : `translate(${x} ${y})`} className="mach">
-                <MachiningShapes machining={pc.machining} face={machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 220} />
+                <g transform={machFace === 'UP' && flipped ? `matrix(1 0 0 -1 0 ${Number(pc.widthMm)})` : undefined}>
+                  <MachiningShapes machining={pc.machining} face={machFace === 'UP' ? (flipped ? 'B' : 'A') : machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 220} />
+                </g>
               </g>
             )}
             {detailed && block && (
@@ -432,8 +439,10 @@ const hasEdge = (v?: string | null) => !!v && v.trim() !== '';
  * Lados com fita. Sem rotação: Top = lado de cima, Bottom = de baixo (ao longo do comprimento),
  * Left/Right = laterais. Com a peça girada 90°, os lados giram junto.
  */
-function Edges({ pl, x, y, w, h, t }: { pl: any; x: number; y: number; w: number; h: number; t: number }) {
-  const pc = pl.piece;
+function Edges({ pl, flipped, x, y, w, h, t }: { pl: any; flipped?: boolean; x: number; y: number; w: number; h: number; t: number }) {
+  const p0 = pl.piece;
+  // Peça virada (em torno do comprimento): as fitas de cima e de baixo trocam.
+  const pc = flipped ? { ...p0, edgeTop: p0.edgeBottom, edgeBottom: p0.edgeTop } : p0;
   const side = pl.rotated
     ? { top: pc.edgeRight, right: pc.edgeBottom, bottom: pc.edgeLeft, left: pc.edgeTop }
     : { top: pc.edgeTop, right: pc.edgeRight, bottom: pc.edgeBottom, left: pc.edgeLeft };
@@ -603,7 +612,7 @@ function summarize(sheets: any[]) {
 
 /** Planilha do plano (uma linha por peça posicionada), separador ";" para abrir no Excel. */
 function exportCsv(lot: any, plan: any) {
-  const head = ['Lote', 'Versao', 'Chapa', 'Numero', 'Material', 'Codigo', 'IdPeca', 'Peca', 'Modulo', 'Comprimento', 'Largura', 'X', 'Y', 'Girada'];
+  const head = ['Lote', 'Versao', 'Chapa', 'Numero', 'Material', 'Codigo', 'IdPeca', 'Peca', 'Modulo', 'Comprimento', 'Largura', 'X', 'Y', 'Girada', 'Virada'];
   const lines = [head.join(';')];
   const num = (v: unknown) => String(Number(v)).replace('.', ',');
   const txt = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -611,7 +620,7 @@ function exportCsv(lot: any, plan: any) {
     s.placements.forEach((pl: any, i: number) => {
       lines.push([
         lot.code, plan.version, s.index, `${s.index}.${i + 1}`, txt(s.material.name), pl.piece.externalId, txt(pl.piece.pieceCode),
-        txt(pl.piece.name), txt(pl.piece.moduleCode), num(pl.piece.lengthMm), num(pl.piece.widthMm), num(pl.xMm), num(pl.yMm), pl.rotated ? 'sim' : 'nao',
+        txt(pl.piece.name), txt(pl.piece.moduleCode), num(pl.piece.lengthMm), num(pl.piece.widthMm), num(pl.xMm), num(pl.yMm), pl.rotated ? 'sim' : 'nao', faceUp(pl.piece.machining) === 'B' ? 'sim' : 'nao',
       ].join(';'));
     });
   }

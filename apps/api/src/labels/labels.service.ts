@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser } from '../common/decorators';
 import { bool, num, str } from '../common/http';
+import { faceUp } from '../cutting/face-up';
 import { DEFAULT_PECA, DEFAULT_RETALHO, LABEL_VARIABLES, validateElements } from './label-elements';
 
 const TYPES = Object.values(LabelType);
@@ -147,6 +148,7 @@ export class LabelsService {
       if (sheetIndex && s.index !== sheetIndex) continue;
       s.placements.forEach((pl, i) => {
         const p = pl.piece;
+        const up = faceUp(p.machining);
         const vars: Record<string, string> = {
           CLIENTE: p.client ?? plan.lot.client ?? '',
           PROJETO_CODIGO: plan.lot.project.code,
@@ -177,6 +179,8 @@ export class LabelsService {
           COPIA: p.quantity > 1 ? `${pl.copy}/${p.quantity}` : '1/1',
           PLANO_VERSAO: String(plan.version),
           DATA: date,
+          FACE_CIMA: up,
+          VIRADA: up === 'B' ? 'VIRADA (face B p/ cima)' : '',
         };
         items.push({
           key: pl.id,

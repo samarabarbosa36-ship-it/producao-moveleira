@@ -423,6 +423,10 @@ function Edges({ pl, x, y, w, h, t }: { pl: any; x: number; y: number; w: number
 function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; hasPlan: boolean; onClose: () => void; onDone: (id: string) => void }) {
   const [minL, setMinL] = useState('500');
   const [minW, setMinW] = useState('500');
+  // Sobra mínima padrão vem da máquina (Configurações).
+  useEffect(() => {
+    api.get<any>('/machines/default').then((m) => { setMinL(String(Number(m.minOffcutLengthMm))); setMinW(String(Number(m.minOffcutWidthMm))); }).catch(() => undefined);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const run = async () => {

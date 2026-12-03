@@ -408,3 +408,84 @@ model LabelTemplate {
 
   @@unique([name, type])
 }
+
+// ---------- Máquina e ferramentas ----------
+
+enum OriginCorner {
+  INFERIOR_ESQUERDO
+  INFERIOR_DIREITO
+  SUPERIOR_ESQUERDO
+  SUPERIOR_DIREITO
+}
+
+enum ToolAlignment {
+  INTERNO
+  CENTRO
+  EXTERNO
+}
+
+enum ToolType {
+  FURO
+  BROCA
+  RASGO
+  CORTE
+  CONTORNO
+}
+
+// Máquina CNC e os parâmetros padrão de corte. Materiais novos copiam chapa, refilo e fresa daqui.
+model Machine {
+  id                String       @id @default(uuid())
+  name              String       @unique
+  manufacturer      String?
+  model             String?
+  axisXMm           Decimal?     @db.Decimal(10, 3)
+  axisYMm           Decimal?     @db.Decimal(10, 3)
+  axisZMm           Decimal?     @db.Decimal(10, 3)
+  notes             String?
+  isDefault         Boolean      @default(false)
+  // Otimização (padrões da fábrica)
+  sheetLengthMm     Decimal      @db.Decimal(10, 3)
+  sheetWidthMm      Decimal      @db.Decimal(10, 3)
+  marginMm          Decimal      @db.Decimal(8, 3)
+  kerfMm            Decimal      @db.Decimal(8, 3)
+  useOffcuts        Boolean      @default(true)
+  minOffcutLengthMm Decimal      @default(500) @db.Decimal(10, 3)
+  minOffcutWidthMm  Decimal      @default(500) @db.Decimal(10, 3)
+  originCorner      OriginCorner @default(INFERIOR_ESQUERDO)
+  // Configurações de usinagem guardadas para a futura exportação para a CNC (ainda não usadas pelo sistema).
+  machining         Json         @default("{}")
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  tools Tool[]
+}
+
+model Tool {
+  id                String        @id @default(uuid())
+  machineId         String
+  machine           Machine       @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  name              String
+  type              ToolType
+  // Posição no magazine (#1, #9...). Várias ferramentas podem usar a mesma posição.
+  position          Int?
+  diameterMm        Decimal       @db.Decimal(8, 3)
+  code              String? // código da ferramenta na máquina
+  rpm               Int? // velocidade de rotação
+  rapid             Int? // velocidade de deslocamento (mm/min), movimento rápido sem corte
+  plunge            Int? // velocidade de mergulho (mm/min)
+  feed              Int? // velocidade de ataque / avanço (mm/min), corte durante a usinagem
+  alignment         ToolAlignment @default(CENTRO)
+  alignmentOffsetMm Decimal       @default(0) @db.Decimal(8, 3) // negativo = para dentro
+  passes            Int           @default(1) // etapas até a profundidade total
+  zEndMm            Decimal       @default(0) @db.Decimal(8, 3) // término do eixo Z
+  condition         String? // condição de ativação (ex.: di == 10), guardada como texto
+  // Ferramenta padrão para um tipo de operação (furo, rasgo, corte, contorno): no máximo uma por tipo.
+  defaultFor        ToolType?
+  notes             String?
+  active            Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@unique([machineId, defaultFor])
+  @@index([machineId])
+}

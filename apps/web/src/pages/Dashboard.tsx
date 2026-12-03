@@ -9,8 +9,18 @@ export default function Dashboard() {
   const by = (k: string) => s?.lotsByStatus?.[k] ?? 0;
   return (
     <>
-      <h1>Painel</h1>
-      <p className="muted small">Indicadores da Fase 1. Consumo de chapas, sobras e avarias entram nas próximas fases.</p>
+      <div className="page-head">
+        <div>
+          <h1>Painel</h1>
+          <p className="muted">Do arquivo do Speedy até a etiqueta, em quatro passos.</p>
+        </div>
+      </div>
+      <div className="steps">
+        <Link className="step" to="/importar"><span className="n">1</span><div><b>Importar o CSV</b><span>Arquivo de corte gerado pelo Speedy</span></div></Link>
+        <Link className="step" to="/importacoes"><span className="n">2</span><div><b>Conferir e confirmar</b><span>Materiais novos: só escolher o veio</span></div></Link>
+        <Link className="step" to="/lotes"><span className="n">3</span><div><b>Plano de corte</b><span>No lote, ⚡ Otimizar automaticamente e aprovar</span></div></Link>
+        <Link className="step" to="/lotes"><span className="n">4</span><div><b>Etiquetas</b><span>No plano, botão 🏷 Etiquetas</span></div></Link>
+      </div>
       <ErrorBox error={error} />
       <Loading show={loading} />
       {s && (

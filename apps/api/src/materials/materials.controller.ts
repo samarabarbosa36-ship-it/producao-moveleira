@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { bool, num, str } from '../common/http';
+import { defaultMachine } from '../machines/machines.controller';
 
 const GRAINS = Object.values(GrainDirection);
 
@@ -83,11 +84,60 @@ export class MaterialsController {
     return m;
   }
 
+  /**
+   * Cadastro em lote dos materiais que apareceram no CSV: só o veio precisa ser escolhido.
+   * Chapa, refilo e fresa vêm da máquina padrão (Configurações > Máquina).
+   */
+  @Post('bulk')
+  @RequirePermissions('materials.manage')
+  async bulk(@Body() body: any, @CurrentUser() me: AuthUser) {
+    const list = body?.materials;
+    if (!Array.isArray(list) || !list.length || list.length > 200) throw new BadRequestException('Informe de 1 a 200 materiais.');
+    const machine = await defaultMachine(this.prisma);
+    const rows = list.map((m: any, i: number) => {
+      const name = str(m, 'name', { required: true, max: 120 })!;
+      const alias = str(m, 'alias', { max: 200 }) ?? name;
+      if (!GRAINS.includes(m?.grain)) throw new BadRequestException(`Escolha o veio de "${name}".`);
+      const code = str(m, 'code', { max: 60 }) ?? (name.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '') || `MAT-${i + 1}`);
+      return { code, name, alias, grain: m.grain as GrainDirection, thicknessMm: num(m, 'thicknessMm', { required: true, min: 0.1 })! };
+    });
+    await this.ensureAliasesFree(rows.map((r) => r.alias));
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const created = [];
+        for (const r of rows) {
+          const m = await tx.material.create({
+            data: {
+              code: r.code, name: r.name, thicknessMm: r.thicknessMm, grain: r.grain,
+              marginMm: machine.marginMm, kerfMm: machine.kerfMm,
+              sheetFormats: { create: [{ lengthMm: machine.sheetLengthMm, widthMm: machine.sheetWidthMm }] },
+              aliases: { create: [{ alias: r.alias }] },
+            },
+          });
+          await this.audit.log({ userId: me.id, action: 'criar', entity: 'material', entityId: m.id, details: { ...r, padraoDaMaquina: machine.name } }, tx);
+          created.push(m);
+        }
+        return created;
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new BadRequestException('Já existe um material com um destes códigos ou nomes no CSV. Ajuste o código.');
+      }
+      throw e;
+    }
+  }
+
   @Post()
   @RequirePermissions('materials.manage')
   async create(@Body() body: any, @CurrentUser() me: AuthUser) {
-    const data = materialData(body, false) as Prisma.MaterialCreateInput;
-    const formats = sheetFormats(body) ?? [];
+    if (!GRAINS.includes(body?.grain)) throw new BadRequestException('Escolha o sentido do veio do material.');
+    // Sem chapa/refilo/fresa informados, usa os padrões da máquina.
+    const machine = await defaultMachine(this.prisma);
+    const data = materialData(
+      { marginMm: Number(machine.marginMm), kerfMm: Number(machine.kerfMm), ...body },
+      false,
+    ) as Prisma.MaterialCreateInput;
+    const formats = sheetFormats(body) ?? [{ lengthMm: Number(machine.sheetLengthMm), widthMm: Number(machine.sheetWidthMm) }];
     const al = aliases(body) ?? [];
     await this.ensureAliasesFree(al);
     try {

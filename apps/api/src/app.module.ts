@@ -18,6 +18,7 @@ import { OffcutsController } from './offcuts/offcuts.controller';
 import { OffcutsService } from './offcuts/offcuts.service';
 import { LabelsController } from './labels/labels.controller';
 import { LabelsService } from './labels/labels.service';
+import { MachinesController } from './machines/machines.controller';
 
 const secret = process.env.JWT_SECRET;
 if (!secret) throw new Error('Defina a variável JWT_SECRET.');
@@ -27,7 +28,7 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
   controllers: [
     AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, CutPlansController,
-    OffcutsController, LabelsController,
+    OffcutsController, LabelsController, MachinesController,
   ],
   providers: [PrismaService, AuditService, ImportsService, CutPlansService, OffcutsService, LabelsService, { provide: APP_GUARD, useClass: AuthGuard }],
 })

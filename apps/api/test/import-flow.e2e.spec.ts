@@ -89,7 +89,7 @@ describe('Fluxo de importação (banco real)', () => {
   it('cadastra materiais, corrige uma linha e confirma criando lote e peças', async () => {
     for (const [code, name, t] of [['POE15', 'Poente 15mm', 15], ['POE6', 'Poente 6mm', 6], ['NOG15', 'Nogueira Caiapo 15mm', 15]] as const) {
       await api().post('/api/materials').set(auth(admin))
-        .send({ code, name, thicknessMm: t, sheetFormats: [{ lengthMm: 2750, widthMm: 1850 }], aliases: [name] }).expect(201);
+        .send({ code, name, thicknessMm: t, grain: 'NONE', sheetFormats: [{ lengthMm: 2750, widthMm: 1850 }], aliases: [name] }).expect(201);
     }
     const p = await api().get(`/api/imports/${importId}`).set(auth(admin)).expect(200);
     expect(p.body.summary.canConfirm).toBe(true);
@@ -145,7 +145,7 @@ describe('Fluxo de importação (banco real)', () => {
     let p = await api().get(`/api/imports/${up.body.id}`).set(auth(admin)).expect(200);
     for (const name of p.body.summary.unknownMaterials as string[]) {
       const t = Number(/(\d+)mm/.exec(name)![1]);
-      await api().post('/api/materials').set(auth(admin)).send({ code: name.toUpperCase().replace(/\W+/g, '-'), name, thicknessMm: t, aliases: [name] }).expect(201);
+      await api().post('/api/materials').set(auth(admin)).send({ code: name.toUpperCase().replace(/\W+/g, '-'), name, thicknessMm: t, grain: 'NONE', sheetFormats: [], marginMm: 0, kerfMm: 0, aliases: [name] }).expect(201);
     }
     // Desmapear uma coluna opcional e conferir que a prévia reflete.
     const mapping = { ...p.body.import.mapping, notes: null };
@@ -360,6 +360,48 @@ describe('Fluxo de importação (banco real)', () => {
       expect(off.items.length).toBe(await prisma.offcut.count({ where: { sourcePlanId: plan.id } }));
       expect(off.items[0].vars.CODIGO).toMatch(/^R-/);
       expect(off.items[0].vars.LOTE).toBe('43');
+    });
+  });
+
+  describe('Máquina, ferramentas e cadastro automático de materiais', () => {
+    it('cria a ALCA com os padrões da fábrica e as ferramentas, e permite alterar', async () => {
+      const list = (await api().get('/api/machines').set(auth(operador)).expect(200)).body;
+      expect(list).toHaveLength(1);
+      const m = (await api().get(`/api/machines/${list[0].id}`).set(auth(operador)).expect(200)).body;
+      expect(m).toMatchObject({ name: 'ALCA', isDefault: true });
+      expect([Number(m.sheetLengthMm), Number(m.sheetWidthMm), Number(m.marginMm), Number(m.kerfMm)]).toEqual([2750, 1840, 10, 7]);
+      expect(m.tools.filter((t: any) => t.defaultFor).map((t: any) => t.defaultFor).sort()).toEqual(['CONTORNO', 'CORTE', 'FURO', 'RASGO']);
+      expect(m.tools.length).toBe(19);
+      expect(m.tools.filter((t: any) => t.name === '6mm externo').map((t: any) => t.alignment)).toEqual(['EXTERNO', 'EXTERNO']);
+
+      await api().patch(`/api/machines/${m.id}`).set(auth(operador)).send({ kerfMm: 8 }).expect(403);
+      await api().patch(`/api/machines/${m.id}`).set(auth(admin)).send({ originCorner: 'MEIO' }).expect(400);
+      // Nova ferramenta padrão de rasgo tira a marca da anterior.
+      const t = await api().post(`/api/machines/${m.id}/tools`).set(auth(admin)).send({ name: 'Rasgo 8mm', type: 'RASGO', diameterMm: 8, position: 10, rpm: 18000, rapid: 1000, plunge: 500, feed: 2000, alignment: 'INTERNO', alignmentOffsetMm: -0.5, passes: 2, zEndMm: 0, condition: 'di == 8', defaultFor: 'RASGO' }).expect(201);
+      expect(t.body).toMatchObject({ alignment: 'INTERNO', passes: 2, condition: 'di == 8', rapid: 1000 });
+      await api().patch(`/api/machines/${m.id}/tools/${t.body.id}`).set(auth(admin)).send({ passes: 0 }).expect(400);
+      const m2 = (await api().get(`/api/machines/${m.id}`).set(auth(admin)).expect(200)).body;
+      expect(m2.tools.filter((x: any) => x.defaultFor === 'RASGO').map((x: any) => x.id)).toEqual([t.body.id]);
+      await api().delete(`/api/machines/${m.id}/tools/${t.body.id}`).set(auth(admin)).expect(200);
+    });
+
+    it('cadastra vários materiais de uma vez com a chapa, o refilo e a fresa da máquina, exigindo o veio', async () => {
+      await api().post('/api/materials/bulk').set(auth(admin)).send({ materials: [{ name: 'Teste Lote A 18mm', thicknessMm: 18 }] }).expect(400);
+      await api().post('/api/materials').set(auth(admin)).send({ code: 'SEM-VEIO', name: 'x', thicknessMm: 15 }).expect(400);
+      const r = await api().post('/api/materials/bulk').set(auth(admin)).send({
+        materials: [
+          { name: 'Teste Lote A 18mm', alias: 'Teste Lote A 18mm', thicknessMm: 18, grain: 'LENGTH' },
+          { name: 'Teste Lote B 6mm', thicknessMm: 6, grain: 'NONE' },
+        ],
+      }).expect(201);
+      expect(r.body.map((m: any) => m.code)).toEqual(['TESTE-LOTE-A-18MM', 'TESTE-LOTE-B-6MM']);
+      const a = (await api().get(`/api/materials/${r.body[0].id}`).set(auth(admin)).expect(200)).body;
+      expect(a.grain).toBe('LENGTH');
+      expect([Number(a.marginMm), Number(a.kerfMm)]).toEqual([10, 7]);
+      expect(a.sheetFormats.map((f: any) => [Number(f.lengthMm), Number(f.widthMm)])).toEqual([[2750, 1840]]);
+      expect(a.aliases.map((x: any) => x.alias)).toEqual(['Teste Lote A 18mm']);
+      // O mesmo nome do CSV não pode ir para dois materiais.
+      await api().post('/api/materials/bulk').set(auth(admin)).send({ materials: [{ name: 'Outro', alias: 'Teste Lote A 18mm', thicknessMm: 18, grain: 'NONE' }] }).expect(400);
     });
   });
 });

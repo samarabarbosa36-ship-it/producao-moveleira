@@ -162,82 +162,94 @@ function MappingPanel({ imp, fields, busy, run, onMapped }: { imp: any; fields: 
   );
 }
 
+export const GRAIN_OPTIONS: [string, string][] = [
+  ['NONE', 'Sem veio (pode girar)'],
+  ['LENGTH', 'Veio no comprimento'],
+  ['WIDTH', 'Veio na largura'],
+];
+
+const codeOf = (n: string) => n.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '');
+const thicknessOf = (n: string) => /(\d+(?:[.,]\d+)?)\s*mm/i.exec(n)?.[1]?.replace(',', '.') ?? '';
+
+/**
+ * Materiais do CSV que ainda não existem: cadastra todos de uma vez. Chapa, refilo e fresa vêm da máquina;
+ * só o veio precisa ser escolhido (não vem marcado, para não salvar sem querer errado).
+ */
 function UnknownMaterials({ names, onDone }: { names: string[]; onDone: () => void }) {
   const materials = useLoad(() => api.get<any[]>('/materials'), []);
-  const [creating, setCreating] = useState<string | null>(null);
-  const [link, setLink] = useState<Record<string, string>>({});
+  const machine = useLoad(() => api.get<any>('/machines/default'), []);
+  const [rows, setRows] = useState(() => names.map((n) => ({ alias: n, name: n, code: codeOf(n), thicknessMm: thicknessOf(n), grain: '', link: '' })));
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const toCreate = rows.filter((r) => !r.link);
+  const missingGrain = toCreate.filter((r) => !r.grain).length;
+  const allGrain = (g: string) => setRows(rows.map((r) => (r.link ? r : { ...r, grain: g })));
 
-  const doLink = async (alias: string) => {
+  const save = async () => {
     setError(null);
+    setBusy(true);
     try {
-      await api.post(`/materials/${link[alias]}/aliases`, { alias });
+      for (const r of rows.filter((x) => x.link)) await api.post(`/materials/${r.link}/aliases`, { alias: r.alias });
+      if (toCreate.length) await api.post('/materials/bulk', { materials: toCreate.map(({ link, ...r }) => r) });
       onDone();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
+  const m = machine.data;
   return (
     <div className="panel">
-      <h2>Materiais não cadastrados ({names.length})</h2>
-      <p className="muted small">Cadastre o material ou vincule o nome do CSV a um material já cadastrado. O vínculo fica salvo para as próximas importações.</p>
+      <div className="spread" style={{ marginBottom: 8 }}>
+        <div>
+          <h2 style={{ margin: 0 }}>Materiais novos neste arquivo ({names.length})</h2>
+          <p className="muted small" style={{ margin: '4px 0 0' }}>
+            Confira e escolha o <b>veio</b> de cada um. {m && <>Chapa {fmtMm(m.sheetLengthMm)} × {fmtMm(m.sheetWidthMm)} mm, refilo {fmtMm(m.marginMm)} mm e fresa {fmtMm(m.kerfMm)} mm vêm da máquina {m.name} (<Link to="/configuracoes">mudar</Link>).</>}
+          </p>
+        </div>
+        <div className="row" style={{ alignItems: 'center' }}>
+          <span className="muted small">Marcar todos:</span>
+          {GRAIN_OPTIONS.map(([k, l]) => <button key={k} className="chip" onClick={() => allGrain(k)}>{l}</button>)}
+        </div>
+      </div>
       <ErrorBox error={error} />
-      <table>
-        <tbody>
-          {names.map((n) => (
-            <tr key={n}>
-              <td><b>{n}</b></td>
-              <td><button onClick={() => setCreating(n)}>Cadastrar material</button></td>
-              <td>
-                <div className="row">
-                  <select value={link[n] ?? ''} onChange={(e) => setLink({ ...link, [n]: e.target.value })}>
-                    <option value="">Vincular a material existente…</option>
-                    {materials.data?.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name} ({fmtMm(m.thicknessMm)} mm)</option>)}
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table>
+          <thead><tr><th>Nome no CSV</th><th>Código</th><th>Nome</th><th>Espessura (mm)</th><th>Veio</th><th>Ou usar material já cadastrado</th></tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.alias} className={!r.link && !r.grain ? 'need' : ''}>
+                <td><b>{r.alias}</b></td>
+                <td><input value={r.code} disabled={!!r.link} onChange={(e) => set(i, { code: e.target.value })} style={{ width: 150 }} /></td>
+                <td><input value={r.name} disabled={!!r.link} onChange={(e) => set(i, { name: e.target.value })} style={{ width: 190 }} /></td>
+                <td><input value={r.thicknessMm} disabled={!!r.link} inputMode="decimal" onChange={(e) => set(i, { thicknessMm: e.target.value })} style={{ width: 70 }} /></td>
+                <td>
+                  <select value={r.grain} disabled={!!r.link} onChange={(e) => set(i, { grain: e.target.value })} aria-label={`Veio de ${r.alias}`} className={!r.link && !r.grain ? 'need-select' : ''}>
+                    <option value="">Escolha o veio…</option>
+                    {GRAIN_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </select>
-                  <button disabled={!link[n]} onClick={() => doLink(n)}>Vincular</button>
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {creating && <QuickMaterial alias={creating} onClose={() => setCreating(null)} onSaved={() => { setCreating(null); onDone(); }} />}
+                </td>
+                <td>
+                  <select value={r.link} onChange={(e) => set(i, { link: e.target.value })} aria-label={`Vincular ${r.alias}`}>
+                    <option value="">— cadastrar como novo —</option>
+                    {materials.data?.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="row" style={{ marginTop: 12, alignItems: 'center' }}>
+        <button className="primary" disabled={busy || missingGrain > 0} onClick={save}>
+          {busy ? 'Salvando…' : `Salvar ${rows.length} material(is)`}
+        </button>
+        {missingGrain > 0 && <span className="warn-text small">Falta escolher o veio de {missingGrain} material(is).</span>}
+      </div>
     </div>
-  );
-}
-
-function QuickMaterial({ alias, onClose, onSaved }: { alias: string; onClose: () => void; onSaved: () => void }) {
-  const t = /(\d+(?:[.,]\d+)?)\s*mm/i.exec(alias)?.[1]?.replace(',', '.') ?? '';
-  const [f, setF] = useState({ code: alias.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, ''), name: alias, thicknessMm: t, lengthMm: '', widthMm: '' });
-  const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    setError(null);
-    try {
-      await api.post('/materials', {
-        code: f.code, name: f.name, thicknessMm: f.thicknessMm, aliases: [alias],
-        sheetFormats: f.lengthMm && f.widthMm ? [{ lengthMm: f.lengthMm, widthMm: f.widthMm }] : [],
-      });
-      onSaved();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
-  return (
-    <Modal title={`Cadastrar material "${alias}"`} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
-      <ErrorBox error={error} />
-      <p className="muted small">Os demais dados (fabricante, custo, veio, kerf) podem ser completados depois em Materiais.</p>
-      <div className="row">
-        <label className="f">Código<input value={f.code} onChange={set('code')} /></label>
-        <label className="f" style={{ flex: 1 }}>Nome<input value={f.name} onChange={set('name')} /></label>
-        <label className="f">Espessura (mm)<input value={f.thicknessMm} onChange={set('thicknessMm')} inputMode="decimal" /></label>
-      </div>
-      <div className="row" style={{ marginTop: 8 }}>
-        <label className="f">Chapa: comprimento (mm)<input value={f.lengthMm} onChange={set('lengthMm')} inputMode="decimal" /></label>
-        <label className="f">Chapa: largura (mm)<input value={f.widthMm} onChange={set('widthMm')} inputMode="decimal" /></label>
-      </div>
-    </Modal>
   );
 }
 

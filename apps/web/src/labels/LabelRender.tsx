@@ -94,9 +94,19 @@ const qrCache = new Map<string, { size: number; path: string } | null>();
 function qrPath(v: string) {
   if (!qrCache.has(v)) {
     try {
-      const m = QRCode.create(v, { errorCorrectionLevel: 'M' }).modules;
+      // Link longo: correção L (menos módulos, cada um maior). Código curto: M.
+      const m = QRCode.create(v, { errorCorrectionLevel: v.length > 40 ? 'L' : 'M' }).modules;
       let d = '';
-      for (let r = 0; r < m.size; r++) for (let c = 0; c < m.size; c++) if (m.data[r * m.size + c]) d += `M${c} ${r}h1v1h-1z`;
+      // Módulos escuros vizinhos na mesma linha viram um retângulo só (sem frestas brancas entre eles na impressão).
+      for (let r = 0; r < m.size; r++) {
+        for (let c = 0; c < m.size; ) {
+          if (!m.data[r * m.size + c]) { c++; continue; }
+          let e = c;
+          while (e < m.size && m.data[r * m.size + e]) e++;
+          d += `M${c} ${r}h${e - c}v1h${c - e}z`;
+          c = e;
+        }
+      }
       qrCache.set(v, { size: m.size, path: d });
     } catch {
       qrCache.set(v, null);
@@ -166,9 +176,17 @@ function Barcode({ el, w, h, vars }: { el: LabelElement; w: number; h: number; v
 function Qr({ w, h, value }: { w: number; h: number; value: string }) {
   const q = value ? qrPath(value) : null;
   if (!q) return <rect width={w} height={h} fill="none" stroke="#999" strokeDasharray="1 1" strokeWidth={0.2} />;
+  // Margem branca de 2 módulos em volta (zona de silêncio), dentro da caixa do elemento: sem ela o leitor
+  // confunde o QR com linhas e textos encostados.
+  const quiet = 2;
   const s = Math.min(w, h);
-  const k = s / q.size;
-  return <path d={q.path} transform={`translate(${(w - s) / 2} ${(h - s) / 2}) scale(${k})`} fill="#000" />;
+  const k = s / (q.size + 2 * quiet);
+  return (
+    <>
+      <rect x={(w - s) / 2} y={(h - s) / 2} width={s} height={s} fill="#fff" />
+      <path d={q.path} transform={`translate(${(w - s) / 2 + quiet * k} ${(h - s) / 2 + quiet * k}) scale(${k})`} fill="#000" shapeRendering="crispEdges" />
+    </>
+  );
 }
 
 /** Peça proporcional, com as fitas (comprimento = lados de cima/baixo) em traço grosso. */

@@ -92,3 +92,21 @@ describe('Otimizador de corte', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 });
+
+describe('retalho do estoque (fillOne)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { fillOne } = require('./cut-plans.service');
+  it('coloca no retalho só as peças que cabem, respeitando refilo e fresa', () => {
+    const sheet = { length: 800, width: 600, margin: 10, kerf: 6 };
+    const items = [
+      { key: 'a', length: 700, width: 300, rotation: 'none' as const },
+      { key: 'b', length: 700, width: 270, rotation: 'none' as const },
+      { key: 'c', length: 900, width: 100, rotation: 'free' as const },
+      { key: 'd', length: 500, width: 700, rotation: 'none' as const },
+    ];
+    const r = fillOne(items, sheet, {});
+    expect(r.placements.map((p: any) => p.key).sort()).toEqual(['a', 'b']);
+    expect(checkLayout(r.placements, sheet)).toEqual([]);
+    expect(fillOne([items[2]], sheet, {})).toBeNull();
+  });
+});

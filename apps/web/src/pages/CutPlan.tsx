@@ -233,6 +233,7 @@ export default function CutPlan() {
                   <button key={s.id} className={`cp-thumb ${s === sheet ? 'on' : ''}`} onClick={() => setSheetIdx(i)}>
                     <span className="n">Nº {s.index}</span>
                     <b>{s.material.name}</b>
+                    {s.offcut && <span className="badge ok small">Retalho {s.offcut.code}</span>}
                     <SheetSvg sheet={s} />
                     <span className="small">{fmtMm(s.lengthMm)} × {fmtMm(s.widthMm)} mm · {s.placements.length} peças</span>
                     <span className="small">Aproveitamento {pct(Number(s.usedAreaMm2) / (Number(s.lengthMm) * Number(s.widthMm)))}</span>
@@ -508,8 +509,8 @@ function InfoBoxes({ lot, plan, sheet }: { lot: any; plan: any; sheet: any }) {
         <div>{GRAIN[sheet.material.grain] ?? ''}</div>
       </div>
       <div>
-        <h4>Chapa {sheet.index} de {plan.sheets.length}</h4>
-        <div>{fmtMm(sheet.widthMm)} × {fmtMm(sheet.lengthMm)} mm</div>
+        <h4>Chapa {sheet.index} de {plan.sheets.length}{sheet.offcut ? <span className="badge ok" style={{ marginLeft: 6 }}>Retalho {sheet.offcut.code}</span> : null}</h4>
+        <div>{fmtMm(sheet.widthMm)} × {fmtMm(sheet.lengthMm)} mm{sheet.offcut ? ` · retalho do estoque${sheet.offcut.location ? ` (${sheet.offcut.location})` : ''}` : ''}</div>
         <div>Aproveitamento: <b>{pct(Number(sheet.usedAreaMm2) / area)}</b></div>
         <div>{sheet.placements.length} peças · {(sheet.offcuts ?? []).length} retalho(s)</div>
       </div>
@@ -543,9 +544,12 @@ function Edges({ pl, flipped, x, y, w, h, t }: { pl: any; flipped?: boolean; x: 
 function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; hasPlan: boolean; onClose: () => void; onDone: (id: string) => void }) {
   const [minL, setMinL] = useState('500');
   const [minW, setMinW] = useState('500');
-  // Sobra mínima padrão vem da máquina (Configurações).
+  const [useStock, setUseStock] = useState(true);
+  const [stock, setStock] = useState<number | null>(null);
+  // Sobra mínima padrão e "trabalhar com retalhos" vêm da máquina (Configurações).
   useEffect(() => {
-    api.get<any>('/machines/default').then((m) => { setMinL(String(Number(m.minOffcutLengthMm))); setMinW(String(Number(m.minOffcutWidthMm))); }).catch(() => undefined);
+    api.get<any>('/machines/default').then((m) => { setMinL(String(Number(m.minOffcutLengthMm))); setMinW(String(Number(m.minOffcutWidthMm))); setUseStock(m.useOffcuts !== false); }).catch(() => undefined);
+    api.get<any>('/offcuts?status=DISPONIVEL').then((r) => setStock((Array.isArray(r) ? r : r.items ?? []).length)).catch(() => undefined);
   }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -553,7 +557,7 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
     setBusy(true);
     setErr(null);
     try {
-      const r = await api.post(`/lots/${lotId}/cut-plans`, { minOffcutLengthMm: minL, minOffcutWidthMm: minW });
+      const r = await api.post(`/lots/${lotId}/cut-plans`, { minOffcutLengthMm: minL, minOffcutWidthMm: minW, useOffcuts: useStock });
       onDone(r.id);
     } catch (e) {
       setErr((e as Error).message);
@@ -569,6 +573,13 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
         Usa, de cada material, o tamanho da chapa, a margem (refilo), o kerf (fresa) e o veio. Para mudar esses valores, edite o material em <Link to="/materiais">Materiais</Link>.
         {hasPlan && ' A versão atual fica guardada no histórico.'}
       </p>
+      <label className="switch" style={{ margin: '8px 0 12px', display: 'block' }}>
+        <input type="checkbox" checked={useStock} onChange={(e) => setUseStock(e.target.checked)} /> <b>Usar retalhos do estoque</b>
+        <span className="muted small" style={{ display: 'block', marginLeft: 24 }}>
+          Antes de abrir chapa nova, o sistema tenta encaixar peças nos retalhos disponíveis do mesmo material (do menor para o maior){stock !== null ? ` · ${stock} retalho(s) disponível(is) agora` : ''}.
+          O retalho usado sai do estoque quando o plano é aprovado.
+        </span>
+      </label>
       <div className="row">
         <label className="f">Retalho mínimo: comprimento (mm)<input value={minL} onChange={(e) => setMinL(e.target.value)} inputMode="decimal" style={{ width: 140 }} /></label>
         <label className="f">largura (mm)<input value={minW} onChange={(e) => setMinW(e.target.value)} inputMode="decimal" style={{ width: 140 }} /></label>

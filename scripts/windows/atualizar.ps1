@@ -1,6 +1,7 @@
 ﻿<#
   Atualiza o sistema para uma nova versão, mantendo banco, senhas e configurações.
-  Antes de rodar, substitua os arquivos do sistema pela nova versão (git pull ou novo ZIP),
+  Se o sistema foi instalado com git, o script baixa a versão nova sozinho (git pull).
+  Se foi instalado por ZIP, antes de rodar substitua os arquivos pela nova versão,
   SEM apagar o arquivo apps\api\.env.
 
   Uso (PowerShell como Administrador, na pasta raiz do sistema):
@@ -11,6 +12,14 @@ $ErrorActionPreference = 'Stop'
 $Raiz = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Api = Join-Path $Raiz 'apps\api'
 if (-not (Test-Path (Join-Path $Api '.env'))) { throw 'apps\api\.env não encontrado. Copie o .env da instalação anterior antes de atualizar.' }
+
+# Instalado com git: baixa a versão nova sozinho. Instalado por ZIP: os arquivos já devem ter sido trocados.
+if ((Test-Path (Join-Path $Raiz '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+  Write-Host '==> Baixando a versão nova (git pull)' -ForegroundColor Cyan
+  & git -C $Raiz pull --ff-only; if ($LASTEXITCODE -ne 0) { throw 'git pull falhou. Veja a mensagem acima.' }
+} else {
+  Write-Host 'Instalação sem git: confirme que você já copiou os arquivos da versão nova para esta pasta.' -ForegroundColor Yellow
+}
 
 Write-Host '==> Backup de segurança antes de atualizar' -ForegroundColor Cyan
 & (Join-Path $PSScriptRoot 'backup.ps1') -PgBin $PgBin -Destino $PastaBackup

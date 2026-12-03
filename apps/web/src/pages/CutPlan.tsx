@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
-import { ErrorBox, Loading, StatusBadge } from '../ui';
+import { ErrorBox, Loading, Modal, StatusBadge } from '../ui';
 import { PieceModal } from './LotDetail';
 
 const CAN_GENERATE = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
@@ -12,7 +12,9 @@ const PLAN_STATUS: Record<string, [string, string]> = {
   APROVADO: ['Aprovado', 'ok'],
   SUBSTITUIDO: ['Substituído', ''],
 };
+const GRAIN: Record<string, string> = { NONE: 'Material sem veio', LENGTH: 'Veio no comprimento', WIDTH: 'Veio na largura' };
 const pct = (n: number) => `${(n * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 export default function CutPlan() {
   const { id } = useParams();
@@ -22,182 +24,369 @@ export default function CutPlan() {
   const [selected, setSelected] = useState<string | null>(null);
   const planId = selected ?? versions.data?.[0]?.id ?? null;
   const plan = useLoad(() => (planId ? api.get(`/cut-plans/${planId}`) : Promise.resolve(null)), [planId]);
-  const [minL, setMinL] = useState('500');
-  const [minW, setMinW] = useState('500');
-  const [busy, setBusy] = useState(false);
+  const [material, setMaterial] = useState('');
+  const [sheetIdx, setSheetIdx] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [tab, setTab] = useState<'chapas' | 'retalhos'>('chapas');
+  const [showGenerate, setShowGenerate] = useState(false);
+  const [showApprove, setShowApprove] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [piece, setPiece] = useState<string | null>(null);
-  const [acceptUnplaced, setAcceptUnplaced] = useState(false);
+
+  const p = plan.data as any;
+  const sheets: any[] = useMemo(() => (p ? p.sheets.filter((s: any) => !material || s.material.id === material) : []), [p, material]);
+  useEffect(() => setSheetIdx(0), [planId, material]);
+  const sheet = sheets[Math.min(sheetIdx, sheets.length - 1)];
 
   if ((lot.loading && !lot.data) || (versions.loading && !versions.data)) return <Loading show />;
   if (lot.error || versions.error) return <ErrorBox error={lot.error ?? versions.error} />;
   const l = lot.data as any;
-  const p = plan.data as any;
-
-  const generate = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      const r = await api.post(`/lots/${id}/cut-plans`, { minOffcutLengthMm: minL, minOffcutWidthMm: minW });
-      setSelected(r.id);
-      await Promise.all([versions.reload(), lot.reload()]);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const approve = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      await api.post(`/cut-plans/${planId}/approve`, { acceptUnplaced });
-      await Promise.all([versions.reload(), lot.reload(), plan.reload()]);
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const canGenerate = can('cutplans.manage') && CAN_GENERATE.includes(l.status);
-  const materials = p ? summarize(p.sheets) : [];
+  const canApprove = p?.status === 'RASCUNHO' && can('cutplans.approve') && l.status === 'PLANO_GERADO';
+  const materials: any[] = p ? [...new Map(p.sheets.map((s: any) => [s.material.id, s.material])).values()] : [];
+  const offcuts: { sheet: any; o: any; n: number }[] = sheets.flatMap((s) => (s.offcuts ?? []).map((o: any, i: number) => ({ sheet: s, o, n: i + 1 })));
+
+  const afterChange = async (newPlan?: string) => {
+    if (newPlan) setSelected(newPlan);
+    await Promise.all([versions.reload(), lot.reload(), plan.reload()]);
+  };
 
   return (
-    <>
-      <div className="spread">
+    <div className="cp">
+      <div className="cp-head no-print">
         <div>
-          <h1 style={{ marginBottom: 4 }}>Plano de corte · Lote {l.code} <StatusBadge status={l.status} /></h1>
-          <div className="muted">
-            <Link to={`/lotes/${id}`}>Voltar ao lote</Link> · {l.project.code} · {l.project.name}{l.client ? ` · ${l.client}` : ''}
+          <div className="cp-title">
+            Lote <b>{l.code}</b> · Plano de corte <StatusBadge status={l.status} />
+          </div>
+          <div className="muted small">
+            <Link to={`/lotes/${id}`}>← Voltar ao lote</Link> · {l.project.code} · {l.project.name}{l.client ? ` · ${l.client}` : ''}
           </div>
         </div>
-        {p && <button className="no-print" onClick={() => window.print()}>Imprimir</button>}
+        <div className="row">
+          {versions.data && versions.data.length > 0 && (
+            <select value={planId ?? ''} onChange={(e) => setSelected(e.target.value)} aria-label="Versão do plano">
+              {versions.data.map((v) => (
+                <option key={v.id} value={v.id}>v{v.version} · {PLAN_STATUS[v.status][0]} · {v.sheetCount} chapas · {pct(v.utilization)}</option>
+              ))}
+            </select>
+          )}
+          {canGenerate && <button className={p ? '' : 'primary'} onClick={() => setShowGenerate(true)}>{p ? 'Gerar nova versão' : 'Gerar plano'}</button>}
+          {canApprove && <button className="primary" onClick={() => setShowApprove(true)}>Aprovar plano</button>}
+          {p && <button onClick={() => window.print()}>Imprimir</button>}
+          {p && <button onClick={() => exportCsv(l, p)}>Exportar</button>}
+        </div>
       </div>
-      <ErrorBox error={err} />
+      <ErrorBox error={err ?? plan.error} />
 
-      <div className="row no-print" style={{ alignItems: 'stretch', marginBottom: 16 }}>
-        {canGenerate && (
-          <div className="panel" style={{ flex: '1 1 300px', marginBottom: 0 }}>
-            <h2>Gerar nova versão</h2>
-            <p className="muted small">
-              Usa o tamanho de chapa, o refilo (margem), a fresa (kerf) e o veio cadastrados em cada material.
-              Cada geração cria uma versão nova; as anteriores ficam no histórico.
-            </p>
-            <div className="row">
-              <label className="f">Retalho mínimo: comprimento (mm)<input value={minL} onChange={(e) => setMinL(e.target.value)} inputMode="decimal" style={{ width: 120 }} /></label>
-              <label className="f">largura (mm)<input value={minW} onChange={(e) => setMinW(e.target.value)} inputMode="decimal" style={{ width: 120 }} /></label>
-              <button className="primary" disabled={busy} onClick={generate} style={{ alignSelf: 'flex-end' }}>
-                {busy ? 'Calculando…' : 'Gerar plano'}
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="panel" style={{ flex: '1 1 380px', marginBottom: 0 }}>
-          <h2>Versões</h2>
-          {!versions.data?.length ? (
-            <p className="muted">Nenhum plano gerado ainda.</p>
+      {!p && !plan.loading && (
+        <div className="panel no-print">
+          <h2>Nenhum plano gerado</h2>
+          {canGenerate ? (
+            <p>Clique em <b>Gerar plano</b>. O sistema usa o tamanho de chapa, a margem (refilo), o kerf (fresa) e o veio cadastrados em cada material.</p>
           ) : (
-            <div className="table-wrap" style={{ maxHeight: 200 }}>
-              <table>
-                <thead><tr><th>Versão</th><th>Situação</th><th className="num">Chapas</th><th className="num">Aproveit.</th><th>Gerado</th><th /></tr></thead>
-                <tbody>
-                  {versions.data.map((v) => (
-                    <tr key={v.id} className={v.id === planId ? 'sel' : ''}>
-                      <td>v{v.version}</td>
-                      <td><span className={`badge ${PLAN_STATUS[v.status][1]}`}>{PLAN_STATUS[v.status][0]}</span></td>
-                      <td className="num">{v.sheetCount}</td>
-                      <td className="num">{pct(v.utilization)}</td>
-                      <td className="small">{v.createdBy.name}, {fmtDate(v.createdAt)}</td>
-                      <td>{v.id !== planId && <button className="link" onClick={() => setSelected(v.id)}>ver</button>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <p className="muted">Você não tem permissão para gerar o plano, ou o lote está em uma etapa em que o plano não pode ser gerado.</p>
           )}
         </div>
-      </div>
+      )}
 
-      <ErrorBox error={plan.error} />
       {p && (
         <>
-          <div className="panel">
-            <div className="spread">
-              <h2 style={{ margin: 0 }}>
-                Versão {p.version} <span className={`badge ${PLAN_STATUS[p.status][1]}`}>{PLAN_STATUS[p.status][0]}</span>
-              </h2>
-              {p.status === 'RASCUNHO' && can('cutplans.approve') && l.status === 'PLANO_GERADO' && (
-                <div className="row no-print">
-                  {p.unplaced.length > 0 && (
-                    <label className="small"><input type="checkbox" checked={acceptUnplaced} onChange={(e) => setAcceptUnplaced(e.target.checked)} /> As {p.unplaced.length} peças fora do plano serão cortadas por fora (ex.: retalho)</label>
-                  )}
-                  <button className="primary" disabled={busy || (p.unplaced.length > 0 && !acceptUnplaced)} onClick={approve}>Aprovar plano</button>
-                </div>
-              )}
-            </div>
-            <p className="muted small">
-              Gerado por {p.createdBy.name} em {fmtDate(p.createdAt)}
-              {p.approvedBy && ` · aprovado por ${p.approvedBy.name} em ${fmtDate(p.approvedAt)}`}
-            </p>
-            <div className="table-wrap">
-              <table>
-                <thead><tr><th>Material</th><th className="num">Chapas</th><th className="num">Peças</th><th>Chapa</th><th className="num">Refilo</th><th className="num">Fresa</th><th className="num">Aproveitamento</th><th className="num">Retalhos</th></tr></thead>
-                <tbody>
-                  {materials.map((m) => (
-                    <tr key={m.id}>
-                      <td>{m.code} · {m.name}</td>
-                      <td className="num">{m.sheets}</td>
-                      <td className="num">{m.pieces}</td>
-                      <td>{fmtMm(m.length)} × {fmtMm(m.width)}</td>
-                      <td className="num">{fmtMm(m.margin)}</td>
-                      <td className="num">{fmtMm(m.kerf)}</td>
-                      <td className="num">{pct(m.used / m.area)}</td>
-                      <td className="num">{m.offcuts}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="small" style={{ marginBottom: 0 }}>
-              Total: <b>{p.sheets.length}</b> chapa(s), aproveitamento <b>{pct(p.utilization)}</b>. O aproveitamento conta a chapa inteira, incluindo refilo e fresa.
-            </p>
+          <div className="cp-info no-print">
+            <span className={`badge ${PLAN_STATUS[p.status][1]}`}>v{p.version} · {PLAN_STATUS[p.status][0]}</span>
+            <span><b>{p.sheets.length}</b> chapas</span>
+            <span>aproveitamento <b>{pct(p.utilization)}</b></span>
+            <span>{p.sheets.reduce((s: number, x: any) => s + x.placements.length, 0)} peças no plano</span>
+            {p.unplaced.length > 0 && <button className="link warn-text" onClick={() => setShowSummary(true)}>{p.unplaced.length} fora do plano</button>}
+            <span className="muted small">gerado por {p.createdBy.name} em {fmtDate(p.createdAt)}{p.approvedBy && ` · aprovado por ${p.approvedBy.name}`}</span>
+            <button className="link" onClick={() => setShowSummary(true)}>Resumo por material</button>
           </div>
 
-          {p.unplaced.length > 0 && (
-            <div className="panel">
-              <h2>Fora do plano ({p.unplaced.length})</h2>
-              <p className="muted small">Peças de retalho ficam aqui de propósito (o material de retalho não tem tamanho de chapa). Se for outro motivo, corrija o cadastro e gere uma nova versão. Para aprovar com peças aqui, é preciso confirmar.</p>
-              <div className="table-wrap" style={{ maxHeight: 240 }}>
-                <table>
-                  <thead><tr><th>Peça</th><th>Nome</th><th>Material</th><th className="num">C × L</th><th>Motivo</th></tr></thead>
+          <div className="cp-body no-print">
+            <div className="cp-main">
+              <div className="cp-tools">
+                <select value={material} onChange={(e) => setMaterial(e.target.value)} aria-label="Material">
+                  <option value="">Todos os materiais</option>
+                  {materials.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+                <div className="zoom">
+                  <button aria-label="Diminuir zoom" onClick={() => setZoom(ZOOMS[Math.max(0, ZOOMS.indexOf(zoom) - 1)])}>−</button>
+                  <span>{Math.round(zoom * 100)}%</span>
+                  <button aria-label="Aumentar zoom" onClick={() => setZoom(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoom) + 1)])}>+</button>
+                </div>
+                {sheet && (
+                  <div className="row" style={{ marginLeft: 'auto' }}>
+                    <button disabled={sheetIdx <= 0} onClick={() => setSheetIdx(sheetIdx - 1)} aria-label="Chapa anterior">‹</button>
+                    <span className="small">Chapa <b>{sheet.index}</b> de {p.sheets.length}</span>
+                    <button disabled={sheetIdx >= sheets.length - 1} onClick={() => setSheetIdx(sheetIdx + 1)} aria-label="Próxima chapa">›</button>
+                  </div>
+                )}
+              </div>
+              {sheet ? (
+                <>
+                  <div className="cp-sheet-title">
+                    <b>{sheet.material.name}</b>
+                    <span className="muted small">
+                      {fmtMm(sheet.lengthMm)} × {fmtMm(sheet.widthMm)} mm · {sheet.placements.length} peças · aproveitamento {pct(Number(sheet.usedAreaMm2) / (Number(sheet.lengthMm) * Number(sheet.widthMm)))}
+                    </span>
+                  </div>
+                  <div className="cp-canvas">
+                    <div style={{ width: `${zoom * 100}%`, minWidth: zoom > 1 ? undefined : 0 }}>
+                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed />
+                    </div>
+                  </div>
+                  <div className="legend">
+                    <span><i style={{ background: '#e8eefc', borderColor: '#2b3fd1' }} />Peça (clique para detalhes e usinagens)</span>
+                    <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho aproveitável</span>
+                    <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Lado com fita</span>
+                    <span>Medidas em mm: comprimento em cima, largura na lateral</span>
+                  </div>
+                </>
+              ) : (
+                <p className="muted">Nenhuma chapa para este material.</p>
+              )}
+            </div>
+
+            <aside className="cp-side">
+              <div className="tabs">
+                <button className={tab === 'chapas' ? 'on' : ''} onClick={() => setTab('chapas')}>Chapas ({sheets.length})</button>
+                <button className={tab === 'retalhos' ? 'on' : ''} onClick={() => setTab('retalhos')}>Retalhos ({offcuts.length})</button>
+              </div>
+              <div className="cp-list">
+                {tab === 'chapas' && sheets.map((s, i) => (
+                  <button key={s.id} className={`cp-thumb ${s === sheet ? 'on' : ''}`} onClick={() => setSheetIdx(i)}>
+                    <span className="n">Nº {s.index}</span>
+                    <b>{s.material.name}</b>
+                    <SheetSvg sheet={s} />
+                    <span className="small">{fmtMm(s.lengthMm)} × {fmtMm(s.widthMm)} mm · {s.placements.length} peças</span>
+                    <span className="small">Aproveitamento {pct(Number(s.usedAreaMm2) / (Number(s.lengthMm) * Number(s.widthMm)))}</span>
+                    <span className="small muted">{GRAIN[s.material.grain] ?? ''}</span>
+                  </button>
+                ))}
+                {tab === 'retalhos' && (offcuts.length ? offcuts.map(({ sheet: s, o, n }) => (
+                  <button key={`${s.id}-${n}`} className={`cp-thumb ${s === sheet ? 'on' : ''}`} onClick={() => setSheetIdx(sheets.indexOf(s))}>
+                    <span className="n">R {s.index}.{n}</span>
+                    <b>{fmtMm(o.length)} × {fmtMm(o.width)} mm</b>
+                    <span className="small">{s.material.name} · da chapa {s.index}</span>
+                  </button>
+                )) : <p className="muted small">Nenhuma sobra acima do tamanho mínimo informado na geração.</p>)}
+              </div>
+            </aside>
+          </div>
+
+          {/* Impressão: todas as chapas, uma por página. */}
+          <div className="print-only">
+            {p.sheets.map((s: any) => (
+              <div key={s.id} className="print-sheet">
+                <div className="spread">
+                  <b>Lote {l.code} · Chapa {s.index} de {p.sheets.length} · {s.material.name}</b>
+                  <span>{fmtMm(s.lengthMm)} × {fmtMm(s.widthMm)} mm · {s.placements.length} peças · plano v{p.version}</span>
+                </div>
+                <SheetSvg sheet={s} detailed />
+                <table className="print-table">
+                  <thead><tr><th>Nº</th><th>Código</th><th>Peça</th><th>Módulo</th><th>C × L</th></tr></thead>
                   <tbody>
-                    {p.unplaced.map((u: any, i: number) => (
-                      <tr key={i}>
-                        <td><button className="link" onClick={() => setPiece(u.pieceId)}>{u.piece?.externalId}</button></td>
-                        <td>{u.piece?.name}</td>
-                        <td>{u.piece?.materialRaw}</td>
-                        <td className="num">{fmtMm(u.piece?.lengthMm)} × {fmtMm(u.piece?.widthMm)}</td>
-                        <td>{u.reason}</td>
-                      </tr>
+                    {s.placements.map((pl: any, i: number) => (
+                      <tr key={pl.id}><td>{s.index}.{i + 1}</td><td>{pl.piece.externalId}</td><td>{pl.piece.pieceCode ? `${pl.piece.pieceCode} - ` : ''}{pl.piece.name}</td><td>{pl.piece.moduleCode}</td><td>{fmtMm(pl.piece.lengthMm)} × {fmtMm(pl.piece.widthMm)}</td></tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </div>
-          )}
-
-          <div className="legend no-print" style={{ marginBottom: 8 }}>
-            <span><i style={{ background: '#dbeafe', borderColor: '#1d4ed8' }} />Peça (clique para ver detalhes e usinagens)</span>
-            <span><i style={{ background: '#dcfce7', borderColor: '#15803d' }} />Retalho aproveitável</span>
-            <span><i style={{ background: '#efe6d2', borderColor: '#57534e' }} />Sobra / refilo</span>
-            <span>↻ = peça girada 90°</span>
+            ))}
           </div>
-          {p.sheets.map((s: any) => <Sheet key={s.id} sheet={s} lot={l} total={p.sheets.length} onPiece={setPiece} />)}
         </>
       )}
+
+      {showGenerate && <GenerateModal lotId={id!} hasPlan={!!p} onClose={() => setShowGenerate(false)} onDone={(newId) => { setShowGenerate(false); setErr(null); afterChange(newId); }} />}
+      {showApprove && p && <ApproveModal plan={p} onClose={() => setShowApprove(false)} onDone={() => { setShowApprove(false); afterChange(); }} />}
+      {showSummary && p && <SummaryModal plan={p} onPiece={(pid) => { setShowSummary(false); setPiece(pid); }} onClose={() => setShowSummary(false)} />}
       {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} />}
+    </div>
+  );
+}
+
+/**
+ * Desenho de uma chapa. x = comprimento da chapa (horizontal), y = largura (vertical).
+ * No modo detalhado mostra o número da peça (chapa.ordem), as medidas nas bordas e os lados com fita.
+ */
+function SheetSvg({ sheet, detailed, onPiece }: { sheet: any; detailed?: boolean; onPiece?: (id: string) => void }) {
+  const L = Number(sheet.lengthMm);
+  const W = Number(sheet.widthMm);
+  const m = Number(sheet.marginMm);
+  const font = Math.max(L, W) / 60;
+  return (
+    <svg viewBox={`0 0 ${L} ${W}`} className={detailed ? 'sheet-svg' : 'sheet-svg mini'} role="img" aria-label={`Chapa ${sheet.index}`}>
+      <rect x={0} y={0} width={L} height={W} className="sheet" />
+      {m > 0 && <rect x={m} y={m} width={L - 2 * m} height={W - 2 * m} className="trim" />}
+      {(sheet.offcuts ?? []).map((o: any, i: number) => (
+        <g key={`o${i}`}>
+          <rect x={o.x} y={o.y} width={o.length} height={o.width} className="off" />
+          {detailed && (
+            <text x={o.x + o.length / 2} y={o.y + o.width / 2} fontSize={font} textAnchor="middle" dominantBaseline="middle" className="off-t">
+              R {sheet.index}.{i + 1} · {fmtMm(o.length)} × {fmtMm(o.width)}
+            </text>
+          )}
+        </g>
+      ))}
+      {sheet.placements.map((pl: any, i: number) => {
+        const x = Number(pl.xMm), y = Number(pl.yMm), w = Number(pl.lengthMm), h = Number(pl.widthMm);
+        const num = `${sheet.index}.${i + 1}`;
+        const vertical = h > w;
+        const long = vertical ? h : w;
+        const short = vertical ? w : h;
+        const cx = x + w / 2, cy = y + h / 2;
+        const rot = vertical ? `rotate(90 ${cx} ${cy})` : undefined;
+        // Peça estreita: número e medidas numa linha só, ao longo do lado maior.
+        const thin = short < font * 3;
+        const oneLine = `${num} · ${fmtMm(pl.piece.lengthMm)} × ${fmtMm(pl.piece.widthMm)}`;
+        const fsThin = Math.min(short * 0.6, long / (oneLine.length * 0.6), font);
+        const fs = Math.min(font * 1.3, short / 3, long / 4);
+        const dim = Math.min(font * 0.9, short / 5);
+        return (
+          <g key={pl.id} onClick={onPiece ? () => onPiece(pl.piece.id) : undefined} className={onPiece ? 'clickable' : ''}>
+            <rect x={x} y={y} width={w} height={h} className="pc">
+              {detailed && <title>{`${num} · ${pl.piece.externalId} · ${pl.piece.pieceCode ?? ''} ${pl.piece.name}\n${fmtMm(pl.piece.lengthMm)} × ${fmtMm(pl.piece.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pl.piece.furnitureName ?? ''} ${pl.piece.moduleCode ?? ''}`}</title>}
+            </rect>
+            {detailed && <Edges pl={pl} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />}
+            {detailed && thin && fsThin > font * 0.25 && (
+              <text x={cx} y={cy} fontSize={fsThin} textAnchor="middle" dominantBaseline="middle" transform={rot}>{oneLine}</text>
+            )}
+            {detailed && !thin && (
+              <>
+                <text x={cx} y={cy} fontSize={fs} fontWeight={600} textAnchor="middle" dominantBaseline="middle" transform={rot}>{num}</text>
+                <text x={cx} y={y + dim * 1.4} fontSize={dim} textAnchor="middle" dominantBaseline="middle" className="dim">{fmtMm(w)}</text>
+                <text x={x + w - dim * 1.4} y={cy} fontSize={dim} textAnchor="middle" dominantBaseline="middle" className="dim"
+                  transform={`rotate(90 ${x + w - dim * 1.4} ${cy})`}>{fmtMm(h)}</text>
+              </>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+const hasEdge = (v?: string | null) => !!v && v.trim() !== '';
+
+/**
+ * Lados com fita. Sem rotação: Top = lado de cima, Bottom = de baixo (ao longo do comprimento),
+ * Left/Right = laterais. Com a peça girada 90°, os lados giram junto.
+ */
+function Edges({ pl, x, y, w, h, t }: { pl: any; x: number; y: number; w: number; h: number; t: number }) {
+  const pc = pl.piece;
+  const side = pl.rotated
+    ? { top: pc.edgeRight, right: pc.edgeBottom, bottom: pc.edgeLeft, left: pc.edgeTop }
+    : { top: pc.edgeTop, right: pc.edgeRight, bottom: pc.edgeBottom, left: pc.edgeLeft };
+  return (
+    <>
+      {hasEdge(side.top) && <rect x={x} y={y} width={w} height={t} className="edge" />}
+      {hasEdge(side.bottom) && <rect x={x} y={y + h - t} width={w} height={t} className="edge" />}
+      {hasEdge(side.left) && <rect x={x} y={y} width={t} height={h} className="edge" />}
+      {hasEdge(side.right) && <rect x={x + w - t} y={y} width={t} height={h} className="edge" />}
     </>
+  );
+}
+
+function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; hasPlan: boolean; onClose: () => void; onDone: (id: string) => void }) {
+  const [minL, setMinL] = useState('500');
+  const [minW, setMinW] = useState('500');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.post(`/lots/${lotId}/cut-plans`, { minOffcutLengthMm: minL, minOffcutWidthMm: minW });
+      onDone(r.id);
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={hasPlan ? 'Gerar nova versão do plano' : 'Gerar plano de corte'} onClose={onClose}
+      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={run}>{busy ? 'Calculando…' : 'Gerar'}</button></>}>
+      <ErrorBox error={err} />
+      <p className="small">
+        O sistema usa, de cada material, o tamanho da chapa, a margem (refilo), o kerf (fresa) e o veio. Para mudar esses valores, edite o material em <Link to="/materiais">Materiais</Link>.
+        {hasPlan && ' A versão atual fica guardada no histórico.'}
+      </p>
+      <div className="row">
+        <label className="f">Retalho mínimo: comprimento (mm)<input value={minL} onChange={(e) => setMinL(e.target.value)} inputMode="decimal" style={{ width: 140 }} /></label>
+        <label className="f">largura (mm)<input value={minW} onChange={(e) => setMinW(e.target.value)} inputMode="decimal" style={{ width: 140 }} /></label>
+      </div>
+    </Modal>
+  );
+}
+
+function ApproveModal({ plan, onClose, onDone }: { plan: any; onClose: () => void; onDone: () => void }) {
+  const [accept, setAccept] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const n = plan.unplaced.length;
+  const run = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post(`/cut-plans/${plan.id}/approve`, { acceptUnplaced: accept });
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Aprovar plano v${plan.version}`} onClose={onClose}
+      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || (n > 0 && !accept)} onClick={run}>Aprovar</button></>}>
+      <ErrorBox error={err} />
+      <p>Depois de aprovado, o lote segue para <b>Aguardando liberação</b> e o plano não pode mais ser regerado sem voltar o lote.</p>
+      {n > 0 && (
+        <label className="small"><input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} /> As {n} peças fora do plano serão cortadas por fora (ex.: de retalho)</label>
+      )}
+    </Modal>
+  );
+}
+
+function SummaryModal({ plan, onPiece, onClose }: { plan: any; onPiece: (id: string) => void; onClose: () => void }) {
+  const rows = summarize(plan.sheets);
+  return (
+    <Modal title={`Resumo do plano v${plan.version}`} onClose={onClose} actions={<button onClick={onClose}>Fechar</button>}>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Material</th><th className="num">Chapas</th><th className="num">Peças</th><th>Chapa</th><th className="num">Margem</th><th className="num">Kerf</th><th className="num">Aproveit.</th></tr></thead>
+          <tbody>
+            {rows.map((m) => (
+              <tr key={m.id}>
+                <td>{m.name}</td><td className="num">{m.sheets}</td><td className="num">{m.pieces}</td>
+                <td>{fmtMm(m.length)} × {fmtMm(m.width)}</td><td className="num">{fmtMm(m.margin)}</td><td className="num">{fmtMm(m.kerf)}</td>
+                <td className="num">{pct(m.used / m.area)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">O aproveitamento conta a chapa inteira, incluindo margem e fresa.</p>
+      {plan.unplaced.length > 0 && (
+        <>
+          <h3>Fora do plano ({plan.unplaced.length})</h3>
+          <p className="muted small">Peças de retalho ficam aqui de propósito (o material de retalho não tem tamanho de chapa). Se for outro motivo, corrija o cadastro e gere uma nova versão.</p>
+          <div className="table-wrap" style={{ maxHeight: 260 }}>
+            <table>
+              <thead><tr><th>Peça</th><th>Nome</th><th>Material</th><th className="num">C × L</th><th>Motivo</th></tr></thead>
+              <tbody>
+                {plan.unplaced.map((u: any, i: number) => (
+                  <tr key={i}>
+                    <td><button className="link" onClick={() => onPiece(u.pieceId)}>{u.piece?.externalId}</button></td>
+                    <td>{u.piece?.name}</td><td>{u.piece?.materialRaw}</td>
+                    <td className="num">{fmtMm(u.piece?.lengthMm)} × {fmtMm(u.piece?.widthMm)}</td><td>{u.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -205,65 +394,36 @@ function summarize(sheets: any[]) {
   const map = new Map<string, any>();
   for (const s of sheets) {
     const m = map.get(s.material.id) ?? {
-      id: s.material.id, code: s.material.code, name: s.material.name, sheets: 0, pieces: 0, used: 0, area: 0, offcuts: 0,
+      id: s.material.id, name: s.material.name, sheets: 0, pieces: 0, used: 0, area: 0,
       length: s.lengthMm, width: s.widthMm, margin: s.marginMm, kerf: s.kerfMm,
     };
     m.sheets++;
     m.pieces += s.placements.length;
     m.used += Number(s.usedAreaMm2);
     m.area += Number(s.lengthMm) * Number(s.widthMm);
-    m.offcuts += (s.offcuts ?? []).length;
     map.set(s.material.id, m);
   }
   return [...map.values()];
 }
 
-function Sheet({ sheet, lot, total, onPiece }: { sheet: any; lot: any; total: number; onPiece: (id: string) => void }) {
-  const L = Number(sheet.lengthMm);
-  const W = Number(sheet.widthMm);
-  const m = Number(sheet.marginMm);
-  const used = Number(sheet.usedAreaMm2) / (L * W);
-  const font = Math.max(L, W) / 70;
-  return (
-    <div className="panel sheet-card">
-      <div className="spread" style={{ marginBottom: 6 }}>
-        <b>Chapa {sheet.index} de {total} · {sheet.material.code} · {sheet.material.name}</b>
-        <span className="muted small">
-          Lote {lot.code} · {fmtMm(L)} × {fmtMm(W)} mm · {sheet.placements.length} peças · aproveitamento {pct(used)}
-        </span>
-      </div>
-      <svg viewBox={`0 0 ${L} ${W}`} className="sheet-svg" role="img" aria-label={`Chapa ${sheet.index}`}>
-        <rect x={0} y={0} width={L} height={W} className="sheet" />
-        {m > 0 && <rect x={m} y={m} width={L - 2 * m} height={W - 2 * m} className="trim" />}
-        {(sheet.offcuts ?? []).map((o: any, i: number) => (
-          <g key={`o${i}`}>
-            <rect x={o.x} y={o.y} width={o.length} height={o.width} className="off" />
-            <text x={o.x + o.length / 2} y={o.y + o.width / 2} fontSize={font} textAnchor="middle" dominantBaseline="middle" className="off-t">
-              Retalho {fmtMm(o.length)} × {fmtMm(o.width)}
-            </text>
-          </g>
-        ))}
-        {sheet.placements.map((pl: any) => {
-          const x = Number(pl.xMm), y = Number(pl.yMm), w = Number(pl.lengthMm), h = Number(pl.widthMm);
-          const label = pl.piece.pieceCode ? `${pl.piece.externalId} · ${pl.piece.pieceCode}` : pl.piece.externalId;
-          const fs = Math.min(font, h / 3, w / Math.max(label.length * 0.62, 1));
-          return (
-            <g key={pl.id} onClick={() => onPiece(pl.piece.id)}>
-              <rect x={x} y={y} width={w} height={h} className="pc">
-                <title>{`${pl.piece.externalId} · ${pl.piece.name}\n${fmtMm(pl.piece.lengthMm)} × ${fmtMm(pl.piece.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pl.piece.furnitureName ?? ''} ${pl.piece.moduleCode ?? ''}`}</title>
-              </rect>
-              {fs >= font * 0.35 && (
-                <>
-                  <text x={x + w / 2} y={y + h / 2 - fs * 0.6} fontSize={fs} textAnchor="middle" dominantBaseline="middle">{label}</text>
-                  <text x={x + w / 2} y={y + h / 2 + fs * 0.6} fontSize={fs * 0.85} textAnchor="middle" dominantBaseline="middle">
-                    {fmtMm(pl.piece.lengthMm)} × {fmtMm(pl.piece.widthMm)}{pl.rotated ? ' ↻' : ''}
-                  </text>
-                </>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
+/** Planilha do plano (uma linha por peça posicionada), separador ";" para abrir no Excel. */
+function exportCsv(lot: any, plan: any) {
+  const head = ['Lote', 'Versao', 'Chapa', 'Numero', 'Material', 'Codigo', 'IdPeca', 'Peca', 'Modulo', 'Comprimento', 'Largura', 'X', 'Y', 'Girada'];
+  const lines = [head.join(';')];
+  const num = (v: unknown) => String(Number(v)).replace('.', ',');
+  const txt = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  for (const s of plan.sheets) {
+    s.placements.forEach((pl: any, i: number) => {
+      lines.push([
+        lot.code, plan.version, s.index, `${s.index}.${i + 1}`, txt(s.material.name), pl.piece.externalId, txt(pl.piece.pieceCode),
+        txt(pl.piece.name), txt(pl.piece.moduleCode), num(pl.piece.lengthMm), num(pl.piece.widthMm), num(pl.xMm), num(pl.yMm), pl.rotated ? 'sim' : 'nao',
+      ].join(';'));
+    });
+  }
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `plano-corte-lote-${lot.code}-v${plan.version}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
 }

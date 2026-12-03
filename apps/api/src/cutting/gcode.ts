@@ -24,11 +24,11 @@
 export type Pt = [number, number];
 
 export interface GcodeSettings {
-  safeZ: number; // altura segura (Lacut: 50)
-  approachAboveMm: number; // aproximação acima da chapa (Lacut: espessura + 1)
+  safeZ: number; // altura segura (Lacut: "Z Seguro" 50)
+  approachAboveMm: number; // aproximação acima da chapa (Lacut: "Z Rápido" 1, Z = espessura + 1)
   cutZ: number; // Z do corte passante (Lacut: -0.2)
   skinZ: number; // Z da 1ª passada das peças pequenas (Lacut: 1.0, deixa 1 mm de pele)
-  minZ: number; // Z mais baixo permitido para furos (Lacut: -1, furo passante)
+  minZ: number; // Z mais baixo permitido para furos (Lacut: "Max Z Menos" -1, furo passante)
   drillFeed: number; // Lacut: 3000
   rampFeed: number; // Lacut: 4000
   cutFeed: number; // Lacut: 10000
@@ -38,8 +38,9 @@ export interface GcodeSettings {
   rampLengthMm: number; // Lacut: 50
   grooveRampLengthMm: number; // Lacut: 40
   grooveOvershootMm: number; // Lacut: 1
-  // Peça pequena (corte em duas passadas). O Lacut tratou como pequenas 40×1740, 40×1392 e 121,5×450 e como
-  // grandes 274×732 e maiores; o limite exato do Lacut não é conhecido (a confirmar com o Michael).
+  // Peça pequena (corte em duas passadas, para a peça não se mexer). Configuração do Lacut na fábrica
+  // (print do Michael em 03/12): "Usar Largura" 150 mm e "Usar Área" 90 mm²×1000 (= 0,09 m²).
+  // Pequena se o lado menor for menor que a largura OU a área for menor que a área. 0 desliga o critério.
   smallMaxSideMm: number;
   smallMaxAreaM2: number;
   parkX: number; // Lacut: 0
@@ -61,8 +62,8 @@ export const LACUT_DEFAULTS: GcodeSettings = {
   rampLengthMm: 50,
   grooveRampLengthMm: 40,
   grooveOvershootMm: 1,
-  smallMaxSideMm: 200,
-  smallMaxAreaM2: 0.1,
+  smallMaxSideMm: 150,
+  smallMaxAreaM2: 0.09,
   parkX: 0,
   parkY: 2750,
 };
@@ -323,7 +324,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     };
     const px1 = X0 + (pl.rotated ? L : W);
     const py1 = Y0 + (pl.rotated ? W : L);
-    const small = Math.min(L, W) < s.smallMaxSideMm || (L * W) / 1e6 < s.smallMaxAreaM2;
+    const small = (s.smallMaxSideMm > 0 && Math.min(L, W) < s.smallMaxSideMm) || (s.smallMaxAreaM2 > 0 && (L * W) / 1e6 < s.smallMaxAreaM2);
     rects.push({ x0: X0, y0: Y0, x1: px1, y1: py1, small, label: pl.label });
     stats.pieces++;
     if (small) stats.smallPieces++;

@@ -39,6 +39,24 @@ const MACHINING: [string, string, 'text' | 'bool' | string[]][] = [
 
 type Tab = 'info' | 'otimizacao' | 'usinagem' | 'ferramentas';
 
+// Mesmos padrões de apps/api/src/cutting/gcode.ts (LACUT_DEFAULTS), conferidos na configuração da CNC no Lacut.
+const GCODE: [string, string, number][] = [
+  ['smallMaxSideMm', 'Peça pequena: largura menor que (mm, 0 = não usar)', 150],
+  ['smallMaxAreaM2', 'Peça pequena: área menor que (m², 0 = não usar)', 0.09],
+  ['safeZ', 'Z seguro', 50],
+  ['approachAboveMm', 'Z rápido (acima da chapa)', 1],
+  ['minZ', 'Max Z menos (furo passante)', -1],
+  ['cutZ', 'Z do corte passante', -0.2],
+  ['skinZ', 'Pele da peça pequena na 1ª passada (Z)', 1],
+  ['drillFeed', 'Avanço da furação', 3000],
+  ['rampFeed', 'Avanço da rampa', 4000],
+  ['cutFeed', 'Avanço do corte', 10000],
+  ['smallSkinFeed', 'Avanço da 1ª passada (peça pequena)', 12000],
+  ['smallCutFeed', 'Avanço do acabamento (peça pequena)', 8000],
+  ['grooveFeed', 'Avanço do rasgo', 12000],
+  ['rampLengthMm', 'Comprimento da rampa (mm)', 50],
+];
+
 export default function MachineSettings() {
   const { can } = useAuth();
   const edit = can('machines.manage');
@@ -148,9 +166,20 @@ export default function MachineSettings() {
       {tab === 'usinagem' && (
         <div className="card">
           <h2>Configurações de usinagem</h2>
-          <div className="alert warn small">
-            Estes campos ficam guardados para quando o sistema gerar o arquivo da CNC. Isso ainda não existe: hoje o arquivo continua saindo do Lacut.
+          <h3>G-code (botão ⚙ G-code no plano de corte)</h3>
+          <p className="muted small">Valores iguais aos da configuração da CNC no Lacut. Mude só se mudar lá também.</p>
+          <div className="form-grid">
+            {GCODE.map(([k, label, def]) => {
+              const g = m.machining?.gcode ?? {};
+              return (
+                <label key={k} className="f">{label}
+                  <input type="number" step="any" value={g[k] ?? def} disabled={!edit}
+                    onChange={(e) => setMach('gcode', { ...g, [k]: e.target.value === '' ? def : Number(e.target.value) })} />
+                </label>
+              );
+            })}
           </div>
+          <h3>Outros campos (copiados do Dinabox, ainda não usados)</h3>
           <div className="form-grid">
             {MACHINING.map(([k, label, kind]) => {
               const v = m.machining?.[k];

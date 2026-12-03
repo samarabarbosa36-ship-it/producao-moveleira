@@ -133,6 +133,15 @@ describe('G-code no padrão do Lacut', () => {
     expect(rot.lines).toContain('G0 X510.000 Y60.000 Z50.000');
   });
 
+  it('peça pequena como no Lacut: largura < 150 mm ou área < 90 mm²×1000', () => {
+    const count = (L: number, W: number, s = LACUT_DEFAULTS) =>
+      generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: L, pieceWidthMm: W, xMm: 10, yMm: 10 })] }, MACHINE, s).stats.smallPieces;
+    expect(count(2000, 149)).toBe(1);
+    expect(count(500, 160)).toBe(1); // 80.000 mm²
+    expect(count(600, 160)).toBe(0); // 96.000 mm²
+    expect(count(500, 160, { ...LACUT_DEFAULTS, smallMaxAreaM2: 0 })).toBe(0);
+  });
+
   it('recusa quando o espaço entre peças é menor que a fresa', () => {
     const r = generateSheetGcode({ marginMm: 10, kerfMm: 4, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10 })] }, MACHINE);
     expect(r.errors.join(' ')).toMatch(/menor que a fresa/);

@@ -325,6 +325,7 @@ export class CutPlansService {
     const asTool = (t: { position: number | null; name: string; diameterMm: Prisma.Decimal; rpm: number | null }): GcodeTool | null =>
       t.position ? { number: t.position, name: t.name, diameterMm: Number(t.diameterMm), rpm: t.rpm ?? 0 } : null;
     const routerRow = machine.tools.find((t) => t.defaultFor === 'CORTE');
+    const contourRow = machine.tools.find((t) => t.defaultFor === 'CONTORNO');
     const drills = machine.tools
       .filter((t) => t.type === 'BROCA')
       .map(asTool)
@@ -351,6 +352,7 @@ export class CutPlansService {
         axisYMm: Number(machine.axisYMm ?? machine.sheetLengthMm),
         drills,
         router: routerRow ? asTool(routerRow) : null,
+        contourTool: contourRow ? asTool(contourRow) : null,
       },
       settings,
     );

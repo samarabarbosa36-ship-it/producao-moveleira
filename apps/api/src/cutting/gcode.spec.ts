@@ -142,6 +142,53 @@ describe('G-code no padrão do Lacut', () => {
     expect(count(500, 160, { ...LACUT_DEFAULTS, smallMaxAreaM2: 0 })).toBe(0);
   });
 
+  it('chapa 0007 (portas com contornos C1): "Usinagem linha" igual ao Lacut', () => {
+    // O CSV dessa chapa não veio; os contornos são tirados do próprio arquivo do Lacut (centro da fresa = pontos
+    // do Speedy) e postos numa peça de 6 mm que ocupa a chapa (início X10 Y10). Confere ordem, rampa, repasse,
+    // alturas, avanços e o cabeçalho da fresa de 7 mm.
+    const ref = lacut('lacut-0007-contornos.nc');
+    const section = ref.slice(0, ref.indexOf('(#### Corte Small P1 ####)'));
+    const C1: { t: string; z: number; d: number; steps: { x: number; y: number }[] }[] = [];
+    let x = 0, y = 0, p0: [number, number] | null = null, pts: [number, number][] = [];
+    for (const l of section) {
+      const g = (a: string) => { const m = new RegExp(`${a}(-?[0-9.]+)`).exec(l); return m ? Number(m[1]) : undefined; };
+      if (!/^G[01] /.test(l)) continue;
+      x = g('X') ?? x;
+      y = g('Y') ?? y;
+      if (/Z-0.200/.test(l)) { p0 = [x, y]; pts = [p0]; }
+      else if (/F5000/.test(l) && p0) {
+        pts.pop(); // o último ponto do corpo é o começo da rampa, não um canto
+        pts.push(p0);
+        C1.push({ t: 'C1', z: 0.62, d: 0.7, steps: pts.map(([a, b]) => ({ x: (a - 10) / 10, y: (b - 10) / 10 })) });
+        p0 = null;
+      } else if (p0 && l.startsWith('G1')) pts.push([x, y]);
+    }
+    expect(C1.length).toBe(16);
+    const r = generateSheetGcode(
+      { marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 2730, pieceWidthMm: 1820, thicknessMm: 6, xMm: 10, yMm: 10, machining: { A: C1 } })] },
+      { ...MACHINE, contourTool: { number: 9, name: 'Fresa 7x26mm', diameterMm: 7, rpm: 20000 } },
+      LACUT_DEFAULTS,
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect(r.stats.contours).toBe(16);
+    const ours = r.lines.slice(0, r.lines.indexOf('(#### Corte ####)'));
+    expect(ours).toEqual(section);
+  });
+
+  it('contorno aberto ou de rebaixo não sai no arquivo e vira aviso', () => {
+    const A = [
+      { t: 'C1', z: 1.52, d: 0.6, steps: [{ x: 10, y: 0 }, { x: 10, y: 20 }, { x: 5, y: 20 }, { x: 5, y: 0 }] },
+      { t: 'C2', z: 0.75, d: 0.6, fillable: true, steps: [{ x: 5, y: 5 }, { x: 10, y: 5 }, { x: 10, y: 10 }, { x: 5, y: 5 }] },
+    ];
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10, machining: { A } })] }, MACHINE);
+    expect(r.errors).toEqual([]);
+    expect(r.stats.contours).toBe(0);
+    expect(r.lines).not.toContain('(#### Usinagem linha ####)');
+    expect(r.warnings.join('\n')).toMatch(/C1 aberto/);
+    expect(r.warnings.join('\n')).toMatch(/C2 de rebaixo/);
+  });
+
   it('recusa quando o espaço entre peças é menor que a fresa', () => {
     const r = generateSheetGcode({ marginMm: 10, kerfMm: 4, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10 })] }, MACHINE);
     expect(r.errors.join(' ')).toMatch(/menor que a fresa/);

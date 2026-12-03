@@ -42,6 +42,8 @@ export default function CutPlan() {
   const [saving, setSaving] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
   const [showGcode, setShowGcode] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [hover, setHover] = useState<string | null>(null);
   const [machFace, setMachFace] = useState<'' | 'UP' | 'A' | 'B'>('UP');
 
   const p = plan.data as any;
@@ -107,10 +109,9 @@ export default function CutPlan() {
           )}
           {canGenerate && <button className="primary" onClick={() => setShowGenerate(true)}>⚡ Otimizar automaticamente</button>}
           {canApprove && <button onClick={() => setShowApprove(true)}>Aprovar plano</button>}
-          {p && <button onClick={() => setShowLabels(true)}>🏷 Etiquetas</button>}
-          {p && sheet && <button onClick={() => setShowGcode(true)}>⚙ G-code</button>}
-          {p && <button onClick={() => window.print()}>Imprimir</button>}
-          {p && <button onClick={() => exportCsv(l, p)}>Exportar</button>}
+          {p && <button onClick={() => window.print()}>🖨 Imprimir</button>}
+          {p && <button onClick={() => setShowLabels(true)}>🏷 Etiqueta</button>}
+          {p && <button onClick={() => setShowExport(true)}>⇪ Exportar</button>}
         </div>
       </div>
       <ErrorBox error={err ?? plan.error} />
@@ -196,15 +197,14 @@ export default function CutPlan() {
               )}
               {sheet ? (
                 <>
-                  <div className="cp-sheet-title">
-                    <b>{sheet.material.name}</b>
-                    <span className="muted small">
-                      {fmtMm(sheet.lengthMm)} × {fmtMm(sheet.widthMm)} mm · {sheet.placements.length} peças · aproveitamento {pct(Number(sheet.usedAreaMm2) / (Number(sheet.lengthMm) * Number(sheet.widthMm)))}
-                    </span>
-                  </div>
-                  <div className="cp-canvas">
-                    <div style={{ width: `${zoom * 65}%`, margin: '0 auto' }}>
-                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed machFace={machFace || undefined}
+                  <InfoBoxes lot={l} plan={p} sheet={sheet} />
+                  <div className="cp-work">
+                    <div className="cp-pieces">
+                      <h4>Lista de peças · chapa {sheet.index}</h4>
+                      <PieceTable sheet={sheet} hoverId={hover} onHover={setHover} onPiece={editMode ? undefined : setPiece} />
+                    </div>
+                    <div className="cp-canvas">
+                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed machFace={machFace || undefined} hoverId={hover} onHover={setHover} height={`${Math.round(zoom * 74)}vh`}
                         edit={editMode ? { selectedId: selPl, onSelect: (pl) => setSelPl(pl.id), onDrop: (pl, x, y) => move(pl, { xMm: x, yMm: y }) } : undefined} />
                     </div>
                   </div>
@@ -213,8 +213,9 @@ export default function CutPlan() {
                     <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho aproveitável</span>
                     <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Lado com fita</span>
                     <span><i style={{ background: '#fef3c7', borderColor: '#b45309' }} />Peça virada (usinagem da face B)</span>
+                    <span><i style={{ background: '#2563eb', borderColor: '#2563eb', borderRadius: '50%' }} />Origem X0 Y0 da máquina</span>
                     {machFace && <><span><i className="lg-hole" />Furo</span><span><i className="lg-groove" />Rasgo</span><span><i className="lg-contour" />Contorno</span><span><i style={{ background: '#d92d20', borderColor: '#d92d20' }} />Fora da peça</span></>}
-                    <span>Em cada peça: número, código, nome e comprimento × largura (mm){machFace === 'UP' && '. Usinagens do lado que fica para cima na máquina: peça com usinagem só na face B vai VIRADA (fundo amarelo), com a largura espelhada e as fitas de cima e de baixo trocadas'}{(machFace === 'A' || machFace === 'B') && `. Usinagens da face ${machFace}, desenhadas como no projeto (sem virar a peça)`}</span>
+                    <span>Chapa em pé, como fica na máquina: largura na horizontal, comprimento na vertical, origem embaixo à esquerda (igual ao G-code). Em cada peça: número, código e nome; medidas nas bordas{machFace === 'UP' && '. Usinagens do lado que fica para cima: peça com usinagem só na face B vai VIRADA (fundo amarelo)'}{(machFace === 'A' || machFace === 'B') && `. Usinagens da face ${machFace}, como no projeto (sem virar a peça)`}.</span>
                   </div>
                 </>
               ) : (
@@ -249,7 +250,7 @@ export default function CutPlan() {
             </aside>
           </div>
 
-          {/* Impressão: todas as chapas, uma por página. */}
+          {/* Impressão: uma chapa por página A4 em pé, no estilo do Dinabox. */}
           <div className="print-only">
             {p.sheets.map((s: any) => (
               <div key={s.id} className="print-sheet">
@@ -257,25 +258,14 @@ export default function CutPlan() {
                   <img src="/logo.png" alt="" />
                   <div>
                     <b>Paracatu Madeiras Production · Plano de corte</b>
-                    <div className="small">
-                      Lote {l.code} · {l.project.name}{l.client ? ` · ${l.client}` : ''} · plano v{p.version}<br />
-                      Gerado por {p.createdBy.name} em {fmtDate(p.createdAt)} · {p.approvedBy ? <>Aprovado por <b>{p.approvedBy.name}</b> em {fmtDate(p.approvedAt)}</> : <b>NÃO APROVADO</b>}
-                    </div>
+                    <div className="small">Gerado por {p.createdBy.name} em {fmtDate(p.createdAt)} · {p.approvedBy ? <>Aprovado por <b>{p.approvedBy.name}</b> em {fmtDate(p.approvedAt)}</> : <b>NÃO APROVADO</b>}</div>
                   </div>
                 </div>
-                <div className="spread">
-                  <b>Lote {l.code} · Chapa {s.index} de {p.sheets.length} · {s.material.name}</b>
-                  <span>{fmtMm(s.lengthMm)} × {fmtMm(s.widthMm)} mm · {s.placements.length} peças · plano v{p.version}</span>
+                <InfoBoxes lot={l} plan={p} sheet={s} />
+                <div className="print-work">
+                  <div><PieceTable sheet={s} /></div>
+                  <div className="print-draw"><SheetSvg sheet={s} detailed machFace={machFace || undefined} /></div>
                 </div>
-                <SheetSvg sheet={s} detailed machFace={machFace || undefined} />
-                <table className="print-table">
-                  <thead><tr><th>Nº</th><th>Código</th><th>Peça</th><th>Módulo</th><th>C × L</th></tr></thead>
-                  <tbody>
-                    {s.placements.map((pl: any, i: number) => (
-                      <tr key={pl.id}><td>{s.index}.{i + 1}</td><td>{pl.piece.externalId}</td><td>{pl.piece.pieceCode ? `${pl.piece.pieceCode} - ` : ''}{pl.piece.name}</td><td>{pl.piece.moduleCode}</td><td>{fmtMm(pl.piece.lengthMm)} × {fmtMm(pl.piece.widthMm)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
               </div>
             ))}
           </div>
@@ -286,6 +276,14 @@ export default function CutPlan() {
       {showApprove && p && <ApproveModal plan={p} onClose={() => setShowApprove(false)} onDone={() => { setShowApprove(false); afterChange(); }} />}
       {showSummary && p && <SummaryModal plan={p} onPiece={(pid) => { setShowSummary(false); setPiece(pid); }} onClose={() => setShowSummary(false)} />}
       {showLabels && p && <LabelsModal plan={p} sheetIndex={sheet?.index} sheetCount={sheet?.placements.length ?? 0} onClose={() => setShowLabels(false)} />}
+      {showExport && p && (
+        <ExportModal sheetIndex={sheet?.index} onClose={() => setShowExport(false)}
+          onPrint={() => { setShowExport(false); setTimeout(() => window.print(), 100); }}
+          onLabels={() => { setShowExport(false); setShowLabels(true); }}
+          onCam={() => { setShowExport(false); setShowGcode(true); }}
+          onZip={() => api.download(`/cut-plans/${p.id}/gcode.zip`, `Lote ${l.code} - G-code.zip`).catch((e) => setErr((e as Error).message))}
+          onCsv={() => { setShowExport(false); exportCsv(l, p); }} />
+      )}
       {showGcode && p && sheet && <GcodeModal plan={p} sheetIndex={sheet.index} onClose={() => setShowGcode(false)} />}
       {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} />}
     </div>
@@ -293,7 +291,7 @@ export default function CutPlan() {
 }
 
 /**
- * Desenho de uma chapa. x = comprimento da chapa (horizontal), y = largura (vertical).
+ * Desenho de uma chapa em retrato (como a máquina vê). No plano guardado, x = comprimento e y = largura.
  * No modo detalhado mostra o número da peça (chapa.ordem), as medidas nas bordas e os lados com fita.
  */
 interface EditProps {
@@ -321,13 +319,20 @@ function snap(v: number, size: number, edges: number[], tol: number) {
   return Math.round(best * 10) / 10;
 }
 
-function SheetSvg({ sheet, detailed, onPiece, edit, machFace }: { sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps; machFace?: 'UP' | 'A' | 'B' }) {
+function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, height }: {
+  sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps; machFace?: 'UP' | 'A' | 'B';
+  hoverId?: string | null; onHover?: (id: string | null) => void; height?: string;
+}) {
+  // Em retrato, como a máquina vê a chapa: largura na horizontal (X da CNC), comprimento na vertical (Y da CNC, para cima),
+  // origem no canto de baixo à esquerda. O plano continua guardado com x = comprimento e y = largura;
+  // o grupo de baixo gira esse sistema: (x, y) → (y, L − x). É o mesmo posicionamento do G-code.
   const L = Number(sheet.lengthMm);
   const W = Number(sheet.widthMm);
   const m = Number(sheet.marginMm);
   const k = Number(sheet.kerfMm);
   const font = Math.max(L, W) / 60;
   const svgRef = useRef<SVGSVGElement>(null);
+  const planRef = useRef<SVGGElement>(null);
   const [drag, setDrag] = useState<{ pl: any; ox: number; oy: number; x: number; y: number; moved: boolean } | null>(null);
 
   const toMm = (e: RPointerEvent) => {
@@ -335,7 +340,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace }: { sheet: any; de
     const pt = svg.createSVGPoint();
     pt.x = e.clientX;
     pt.y = e.clientY;
-    return pt.matrixTransform(svg.getScreenCTM()!.inverse());
+    return pt.matrixTransform(planRef.current!.getScreenCTM()!.inverse());
   };
   const startDrag = (e: RPointerEvent, pl: any) => {
     if (!edit) return;
@@ -365,75 +370,150 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace }: { sheet: any; de
   };
   const ghost = drag && { x: drag.x, y: drag.y, length: Number(drag.pl.lengthMm), width: Number(drag.pl.widthMm) };
   const ghostOk = ghost ? fits(ghost, others, sheet) : false;
+  // Retângulo do plano (x, y, comprimento, largura) na tela em retrato.
+  const scr = (x: number, y: number, w: number, h: number) => ({ sx: y, sy: L - x - w, sw: h, sh: w });
 
   return (
-    <svg ref={svgRef} viewBox={`0 0 ${L} ${W}`} className={`${detailed ? 'sheet-svg' : 'sheet-svg mini'}${edit ? ' editing' : ''}`} role="img" aria-label={`Chapa ${sheet.index}`}
+    <svg ref={svgRef} viewBox={`0 0 ${W} ${L}`} className={`${detailed ? 'sheet-svg' : 'sheet-svg mini'}${edit ? ' editing' : ''}`} role="img" aria-label={`Chapa ${sheet.index}`} preserveAspectRatio="xMidYMin meet"
+      style={height ? { height, width: 'auto' } : undefined}
       onPointerMove={edit ? moveDrag : undefined} onPointerUp={edit ? endDrag : undefined} onPointerCancel={() => setDrag(null)}>
-      <rect x={0} y={0} width={L} height={W} className="sheet" />
-      {m > 0 && <rect x={m} y={m} width={L - 2 * m} height={W - 2 * m} className="trim" />}
-      {(sheet.offcuts ?? []).map((o: any, i: number) => (
-        <g key={`o${i}`}>
-          <rect x={o.x} y={o.y} width={o.length} height={o.width} className="off" />
-          {detailed && (
-            <text x={o.x + o.length / 2} y={o.y + o.width / 2} fontSize={font} textAnchor="middle" dominantBaseline="middle" className="off-t">
-              R {sheet.index}.{i + 1} · {fmtMm(o.length)} × {fmtMm(o.width)}
-            </text>
-          )}
-        </g>
-      ))}
-      {sheet.placements.map((pl: any, i: number) => {
-        const x = Number(pl.xMm), y = Number(pl.yMm), w = Number(pl.lengthMm), h = Number(pl.widthMm);
-        const num = `${sheet.index}.${i + 1}`;
-        const vertical = h > w;
-        const long = vertical ? h : w;
-        const short = vertical ? w : h;
-        const cx = x + w / 2, cy = y + h / 2;
-        const rot = vertical ? `rotate(90 ${cx} ${cy})` : undefined;
-        // Texto de toda peça: número, código, nome e medidas, ao longo do lado maior.
-        // Se não couber em 4 linhas legíveis, vai tudo numa linha só.
-        const pc = pl.piece;
-        const name = pc.name.length > 30 ? `${pc.name.slice(0, 29)}…` : pc.name;
-        const flipped = faceUp(pc.machining) === 'B';
-        const lines = [num, `${pc.externalId}${pc.pieceCode ? ` · ${pc.pieceCode}` : ''}`, name, `${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)}`];
-        if (flipped) lines.push('VIRADA');
-        const widest = Math.max(...lines.map((t) => t.length));
-        const fsBlock = Math.min(font, (short * 0.85) / (lines.length * 1.25), (long * 0.92) / (widest * 0.56));
-        const joined = lines.join(' · ');
-        const fsLine = Math.min(font, short * 0.62, (long * 0.94) / (joined.length * 0.56));
-        const block = fsBlock >= fsLine * 0.8;
-        return (
-          <g key={pl.id} onClick={!edit && onPiece ? () => onPiece(pl.piece.id) : undefined}
-            onPointerDown={edit ? (e) => startDrag(e, pl) : undefined}
-            className={`${onPiece || edit ? 'clickable' : ''}${edit?.selectedId === pl.id ? ' selected' : ''}${drag?.pl.id === pl.id ? ' dragging' : ''}`}>
-            <rect x={x} y={y} width={w} height={h} className={`pc${flipped ? ' flip' : ''}`}>
-              {detailed && <title>{`${num} · ${pc.externalId} · ${pc.pieceCode ?? ''} ${pc.name}\n${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pc.furnitureName ?? ''} ${pc.moduleCode ?? ''}`}</title>}
-            </rect>
-            {detailed && <Edges pl={pl} flipped={flipped} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />}
-            {detailed && machFace && (
-              // Sistema da peça (X = comprimento, Y = largura). Girada: mesmo giro usado nas fitas (direita vai para cima).
-              <g transform={pl.rotated ? `translate(${x} ${y + h}) rotate(-90)` : `translate(${x} ${y})`} className="mach">
-                <g transform={machFace === 'UP' && flipped ? `matrix(1 0 0 -1 0 ${Number(pc.widthMm)})` : undefined}>
-                  <MachiningShapes machining={pc.machining} face={machFace === 'UP' ? (flipped ? 'B' : 'A') : machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 220} />
+      <g ref={planRef} transform={`matrix(0 -1 1 0 0 ${L})`}>
+        <rect x={0} y={0} width={L} height={W} className="sheet" />
+        {m > 0 && <rect x={m} y={m} width={L - 2 * m} height={W - 2 * m} className="trim" />}
+        {(sheet.offcuts ?? []).map((o: any, i: number) => <rect key={`o${i}`} x={o.x} y={o.y} width={o.length} height={o.width} className="off" />)}
+        {sheet.placements.map((pl: any) => {
+          const x = Number(pl.xMm), y = Number(pl.yMm), w = Number(pl.lengthMm), h = Number(pl.widthMm);
+          const pc = pl.piece;
+          const flipped = faceUp(pc.machining) === 'B';
+          const short = Math.min(w, h);
+          return (
+            <g key={pl.id} onClick={!edit && onPiece ? () => onPiece(pl.piece.id) : undefined}
+              onPointerDown={edit ? (e) => startDrag(e, pl) : undefined}
+              onMouseEnter={onHover ? () => onHover(pl.id) : undefined} onMouseLeave={onHover ? () => onHover(null) : undefined}
+              className={`${onPiece || edit ? 'clickable' : ''}${edit?.selectedId === pl.id || hoverId === pl.id ? ' selected' : ''}${drag?.pl.id === pl.id ? ' dragging' : ''}`}>
+              <rect x={x} y={y} width={w} height={h} className={`pc${flipped ? ' flip' : ''}`}>
+                {detailed && <title>{`${pc.externalId} · ${pc.pieceCode ?? ''} ${pc.name}\n${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pc.furnitureName ?? ''} ${pc.moduleCode ?? ''}`}</title>}
+              </rect>
+              {detailed && <Edges pl={pl} flipped={flipped} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />}
+              {detailed && machFace && (
+                // Sistema da peça (X = comprimento, Y = largura). Girada: mesmo giro usado nas fitas e no G-code.
+                <g transform={pl.rotated ? `translate(${x} ${y + h}) rotate(-90)` : `translate(${x} ${y})`} className="mach">
+                  <g transform={machFace === 'UP' && flipped ? `matrix(1 0 0 -1 0 ${Number(pc.widthMm)})` : undefined}>
+                    <MachiningShapes machining={pc.machining} face={machFace === 'UP' ? (flipped ? 'B' : 'A') : machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 220} />
+                  </g>
                 </g>
-              </g>
-            )}
-            {detailed && block && (
-              <text x={cx} y={cy} fontSize={fsBlock} textAnchor="middle" transform={rot} opacity={machFace ? 0.45 : 1}>
-                {lines.map((t, k) => (
-                  <tspan key={k} x={cx} dy={k === 0 ? `${-((lines.length - 1) * 1.25) / 2 + 0.35}em` : '1.25em'} fontWeight={k === 0 ? 700 : k === 3 ? 600 : 400}>{t}</tspan>
-                ))}
+              )}
+            </g>
+          );
+        })}
+        {ghost && drag?.moved && (
+          <rect x={ghost.x} y={ghost.y} width={ghost.length} height={ghost.width} className={`ghost ${ghostOk ? 'ok' : 'bad'}`} />
+        )}
+      </g>
+      {detailed && (sheet.offcuts ?? []).map((o: any, i: number) => {
+        const r = scr(o.x, o.y, o.length, o.width);
+        const vertical = r.sh > r.sw;
+        const cx = r.sx + r.sw / 2, cy = r.sy + r.sh / 2;
+        const label = `R ${sheet.index}.${i + 1} · ${fmtMm(o.length)} × ${fmtMm(o.width)}`;
+        const fs = Math.min(font, (Math.max(r.sw, r.sh) * 0.9) / (label.length * 0.56), Math.min(r.sw, r.sh) * 0.5);
+        return (
+          <text key={`ot${i}`} x={cx} y={cy} fontSize={fs} textAnchor="middle" dominantBaseline="middle" className="off-t" transform={vertical ? `rotate(-90 ${cx} ${cy})` : undefined}>{label}</text>
+        );
+      })}
+      {detailed && sheet.placements.map((pl: any, i: number) => {
+        const r = scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));
+        const pc = pl.piece;
+        const num = `${sheet.index}.${i + 1}`;
+        const flipped = faceUp(pc.machining) === 'B';
+        const vertical = r.sh > r.sw * 1.15;
+        const long = vertical ? r.sh : r.sw;
+        const short = vertical ? r.sw : r.sh;
+        const cx = r.sx + r.sw / 2, cy = r.sy + r.sh / 2;
+        const rot = vertical ? `rotate(-90 ${cx} ${cy})` : undefined;
+        const op = machFace ? 0.5 : 1;
+        // Como no Dinabox: número grande no meio, medidas nas bordas (de baixo = horizontal, da esquerda = vertical).
+        const name = pc.name.length > 28 ? `${pc.name.slice(0, 27)}…` : pc.name;
+        const sub = [`${pc.externalId}${pc.pieceCode ? ` · ${pc.pieceCode}` : ''}`, name];
+        if (flipped) sub.push('VIRADA');
+        const fsNum = Math.min(font * 1.5, short * 0.24, (long * 0.5) / (num.length * 0.6));
+        const fsSub = Math.min(font * 0.8, (short * 0.42) / (sub.length * 1.25 + 0.6), (long * 0.86) / (Math.max(...sub.map((t) => t.length)) * 0.56));
+        const showSub = fsSub > font * 0.28;
+        const fsDim = Math.min(font * 0.75, r.sw * 0.12, r.sh * 0.12);
+        const pad = fsDim * 0.6;
+        const hDim = fmtMm(r.sw), vDim = fmtMm(r.sh);
+        return (
+          <g key={`t${pl.id}`} opacity={op}>
+            <text x={cx} y={cy} fontSize={fsNum} textAnchor="middle" dominantBaseline="middle" fontWeight={700} transform={rot}
+              dy={showSub ? -(sub.length * fsSub * 1.25) / 2 : 0}>{num}</text>
+            {showSub && (
+              <text x={cx} y={cy} fontSize={fsSub} textAnchor="middle" transform={rot}>
+                {sub.map((t, j) => <tspan key={j} x={cx} dy={j === 0 ? fsNum * 0.55 + fsSub * 0.6 : fsSub * 1.25} fontWeight={t === 'VIRADA' ? 700 : 400}>{t}</tspan>)}
               </text>
             )}
-            {detailed && !block && (
-              <text x={cx} y={cy} fontSize={fsLine} textAnchor="middle" dominantBaseline="middle" transform={rot} opacity={machFace ? 0.45 : 1}>{joined}</text>
+            {fsDim > font * 0.25 && (
+              <>
+                <text x={cx} y={r.sy + r.sh - pad} fontSize={fsDim} textAnchor="middle" className="dim">{hDim}</text>
+                <text x={r.sx + pad} y={cy} fontSize={fsDim} textAnchor="middle" dominantBaseline="hanging" className="dim" transform={`rotate(-90 ${r.sx + pad} ${cy})`}>{vDim}</text>
+              </>
             )}
           </g>
         );
       })}
-      {ghost && drag?.moved && (
-        <rect x={ghost.x} y={ghost.y} width={ghost.length} height={ghost.width} className={`ghost ${ghostOk ? 'ok' : 'bad'}`} />
-      )}
+      {detailed && <circle cx={0} cy={L} r={font * 0.45} className="origin-dot" />}
     </svg>
+  );
+}
+
+/** Lista das peças da chapa, ao lado do desenho (como no Dinabox). */
+function PieceTable({ sheet, hoverId, onHover, onPiece }: { sheet: any; hoverId?: string | null; onHover?: (id: string | null) => void; onPiece?: (id: string) => void }) {
+  return (
+    <table className="cp-ptable">
+      <thead><tr><th>Nº</th><th>Código</th><th>Peça</th><th className="num">C</th><th className="num">L</th><th title="Face para cima na máquina">F</th></tr></thead>
+      <tbody>
+        {sheet.placements.map((pl: any, i: number) => {
+          const pc = pl.piece;
+          const up = faceUp(pc.machining);
+          return (
+            <tr key={pl.id} className={hoverId === pl.id ? 'sel' : ''} onMouseEnter={onHover ? () => onHover(pl.id) : undefined} onMouseLeave={onHover ? () => onHover(null) : undefined}
+              onClick={onPiece ? () => onPiece(pc.id) : undefined} style={onPiece ? { cursor: 'pointer' } : undefined}>
+              <td><b>{sheet.index}.{i + 1}</b></td>
+              <td>{pc.externalId}</td>
+              <td>{pc.pieceCode ? `${pc.pieceCode} - ` : ''}{pc.name}{pc.moduleCode ? <span className="muted"> · {pc.moduleCode}</span> : null}</td>
+              <td className="num">{fmtMm(pc.lengthMm)}</td>
+              <td className="num">{fmtMm(pc.widthMm)}</td>
+              <td>{up === 'B' ? <b className="warn-text">B</b> : 'A'}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** Quadros de informação do topo (Lote · Material · Chapa), como no Dinabox. */
+function InfoBoxes({ lot, plan, sheet }: { lot: any; plan: any; sheet: any }) {
+  const area = Number(sheet.lengthMm) * Number(sheet.widthMm);
+  return (
+    <div className="cp-boxes">
+      <div>
+        <h4>Lote</h4>
+        <div>Lote <b>{lot.code}</b> · plano v{plan.version}</div>
+        <div>{lot.project.name}{lot.client ? ` · ${lot.client}` : ''}</div>
+        <div>{plan.approvedBy ? <>Aprovado por <b>{plan.approvedBy.name}</b></> : <b className="warn-text">Plano não aprovado</b>}</div>
+      </div>
+      <div>
+        <h4>Material</h4>
+        <div><b>{sheet.material.name}</b></div>
+        <div>Espessura: {fmtMm(sheet.material.thicknessMm)} mm</div>
+        <div>{GRAIN[sheet.material.grain] ?? ''}</div>
+      </div>
+      <div>
+        <h4>Chapa {sheet.index} de {plan.sheets.length}</h4>
+        <div>{fmtMm(sheet.widthMm)} × {fmtMm(sheet.lengthMm)} mm</div>
+        <div>Aproveitamento: <b>{pct(Number(sheet.usedAreaMm2) / area)}</b></div>
+        <div>{sheet.placements.length} peças · {(sheet.offcuts ?? []).length} retalho(s)</div>
+      </div>
+    </div>
   );
 }
 
@@ -492,6 +572,26 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
       <div className="row">
         <label className="f">Retalho mínimo: comprimento (mm)<input value={minL} onChange={(e) => setMinL(e.target.value)} inputMode="decimal" style={{ width: 140 }} /></label>
         <label className="f">largura (mm)<input value={minW} onChange={(e) => setMinW(e.target.value)} inputMode="decimal" style={{ width: 140 }} /></label>
+      </div>
+    </Modal>
+  );
+}
+
+/** Opções de exportação, como no Dinabox. */
+function ExportModal({ sheetIndex, onClose, onPrint, onLabels, onCam, onZip, onCsv }: {
+  sheetIndex?: number; onClose: () => void; onPrint: () => void; onLabels: () => void; onCam: () => void; onZip: () => void; onCsv: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title="Opções de exportação" onClose={onClose}>
+      <div className="opt-list">
+        <button onClick={onPrint}><b>🖨 Imprimir plano de corte</b><span className="muted small">Uma chapa por folha A4 em pé, com a lista de peças</span></button>
+        <button onClick={onLabels}><b>🏷 Gerar etiquetas</b><span className="muted small">Peças e retalhos, no modelo escolhido</span></button>
+        <button onClick={onCam}><b>⚙ Exportar CAM: chapa {sheetIndex ?? ''}</b><span className="muted small">Ver o caminho da fresa e baixar o .nc de uma chapa</span></button>
+        <button disabled={busy} onClick={async () => { setBusy(true); try { await onZip(); } finally { setBusy(false); } }}>
+          <b>🗜 Exportar CAM: todas as chapas (ZIP)</b><span className="muted small">{busy ? 'Gerando…' : 'Um .nc por chapa num arquivo .zip, com um LEIA-ME dos avisos'}</span>
+        </button>
+        <button onClick={onCsv}><b>📄 Planilha do plano (CSV)</b><span className="muted small">Posição de cada peça em cada chapa</span></button>
       </div>
     </Modal>
   );

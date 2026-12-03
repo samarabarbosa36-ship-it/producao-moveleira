@@ -6,6 +6,7 @@ import { AuthUser } from '../common/decorators';
 import { num, str } from '../common/http';
 import { LOT_STATUS_LABELS } from '../lots/lot-status';
 import { offcutsFromPlan } from '../offcuts/offcuts.service';
+import { makeZip } from '../common/zip';
 import { gcodeFileName, generateSheetGcode, GcodeTool, settingsFrom } from './gcode';
 import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, Rotation } from './optimizer';
 
@@ -315,6 +316,27 @@ export class CutPlansService {
       stats: result.stats,
       settings,
     };
+  }
+
+  /** Todas as chapas do plano num ZIP. Chapas com erro ficam fora; o LEIA-ME.txt lista erros e avisos. */
+  async gcodeZip(planId: string) {
+    const plan = await this.prisma.cutPlan.findUnique({
+      where: { id: planId },
+      include: { lot: { select: { code: true } }, sheets: { select: { index: true }, orderBy: { index: 'asc' } } },
+    });
+    if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
+    const files: { name: string; data: Buffer }[] = [];
+    const notes: string[] = [`Lote ${plan.lot.code} · plano v${plan.version} · ${plan.sheets.length} chapas`, ''];
+    for (const { index } of plan.sheets) {
+      const r = await this.gcode(planId, index);
+      if (r.content) files.push({ name: r.fileName, data: Buffer.from(r.content, 'utf8') });
+      if (r.errors.length) notes.push(`Chapa ${index}: NÃO GERADA`, ...r.errors.map((e) => `  - ${e}`), '');
+      else if (r.warnings.length) notes.push(`Chapa ${index} (${r.fileName}): falta no arquivo`, ...r.warnings.map((w) => `  - ${w}`), '');
+    }
+    notes.push('Antes de cortar, confira cada arquivo no Simulate do NcStudio.');
+    files.push({ name: 'LEIA-ME.txt', data: Buffer.from(notes.join('\r\n'), 'utf8') });
+    const clean = (v: string) => v.replace(/[\\/:*?"<>|]+/g, '-');
+    return { fileName: `Lote ${clean(plan.lot.code)} - plano v${plan.version} - G-code.zip`, data: makeZip(files) };
   }
 
   async movePlacement(planId: string, placementId: string, body: any, me: AuthUser) {

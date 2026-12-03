@@ -65,20 +65,14 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
   const drawn = useMemo(() => (data?.content ? parse(data.content, thickness) : null), [data, thickness]);
 
   const downloadAll = async () => {
-    const problems: string[] = [];
-    for (const i of indexes) {
-      setBusyAll(`Chapa ${i} de ${indexes.length}…`);
-      try {
-        const r = await api.get(`/cut-plans/${plan.id}/sheets/${i}/gcode`);
-        if (r.content) saveText(r.fileName, r.content);
-        else problems.push(`Chapa ${i}: ${r.errors.join(' ')}`);
-        await new Promise((ok) => setTimeout(ok, 400));
-      } catch (e) {
-        problems.push(`Chapa ${i}: ${(e as Error).message}`);
-      }
+    setBusyAll('Gerando ZIP…');
+    try {
+      await api.download(`/cut-plans/${plan.id}/gcode.zip`, 'G-code.zip');
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusyAll(null);
     }
-    setBusyAll(null);
-    if (problems.length) setErr(`Não baixadas: ${problems.join(' · ')}`);
   };
 
   const W = data?.sheet?.widthMm ?? 1840;
@@ -92,7 +86,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
       onClose={onClose}
       actions={
         <>
-          <button disabled={!!busyAll} onClick={downloadAll}>{busyAll ?? 'Baixar todas as chapas'}</button>
+          <button disabled={!!busyAll} onClick={downloadAll}>{busyAll ?? '🗜 Baixar todas (ZIP)'}</button>
           <button className="primary" disabled={!data?.content} onClick={() => saveText(data.fileName, data.content)}>⬇ Baixar {data?.fileName ?? '.nc'}</button>
           <button onClick={onClose}>Fechar</button>
         </>

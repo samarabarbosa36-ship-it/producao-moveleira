@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Res } from '@nestjs/common';
+import { Response } from 'express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { CutPlansService } from './cut-plans.service';
 
@@ -22,6 +23,15 @@ export class CutPlansController {
   @RequirePermissions('lots.view')
   get(@Param('planId') planId: string) {
     return this.plans.get(planId);
+  }
+
+  @Get('cut-plans/:planId/gcode.zip')
+  @RequirePermissions('lots.view')
+  async gcodeZip(@Param('planId') planId: string, @Res() res: Response) {
+    const z = await this.plans.gcodeZip(planId);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(z.fileName)}`);
+    res.send(z.data);
   }
 
   @Get('cut-plans/:planId/sheets/:index/gcode')

@@ -442,6 +442,18 @@ describe('Fluxo de importação (banco real)', () => {
       }
       expect(holes).toBeGreaterThan(100);
       await api().get(`/api/cut-plans/${plan.id}/sheets/999/gcode`).set(auth(operador)).expect(404);
+      const zip = await api().get(`/api/cut-plans/${plan.id}/gcode.zip`).set(auth(operador)).buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (d: Buffer) => chunks.push(d));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      }).expect(200);
+      expect(zip.headers['content-type']).toBe('application/zip');
+      const body: Buffer = zip.body;
+      expect(body.readUInt32LE(0)).toBe(0x04034b50);
+      // Diretório central: uma entrada por chapa + LEIA-ME.txt
+      expect(body.readUInt16LE(body.length - 22 + 10)).toBe(plan.sheets.length + 1);
+      const first = (await api().get(`/api/cut-plans/${plan.id}/sheets/1/gcode`).set(auth(operador)).expect(200)).body;
+      expect(body.includes(Buffer.from(first.content))).toBe(true);
     });
 
     it('cadastra vários materiais de uma vez com a chapa, o refilo e a fresa da máquina, exigindo o veio', async () => {

@@ -3,12 +3,12 @@ import { GrainDirection, LotStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser } from '../common/decorators';
-import { num, str } from '../common/http';
+import { bool, num, str } from '../common/http';
 import { LOT_STATUS_LABELS } from '../lots/lot-status';
 import { offcutsFromPlan } from '../offcuts/offcuts.service';
 import { makeZip } from '../common/zip';
 import { gcodeFileName, generateSheetGcode, GcodeTool, settingsFrom } from './gcode';
-import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, Rotation } from './optimizer';
+import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, OptOptions, OptSheet, OptSheetResult, Rotation } from './optimizer';
 
 /** Status do lote em que um plano novo pode ser gerado. Depois de aprovado/liberado, o plano fica travado. */
 export const CAN_GENERATE: LotStatus[] = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
@@ -60,6 +60,7 @@ export class CutPlansService {
           orderBy: { index: 'asc' },
           include: {
             material: { select: { id: true, code: true, name: true, grain: true, thicknessMm: true } },
+            offcut: { select: { id: true, code: true, status: true, location: true } },
             placements: {
               orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }],
               include: {
@@ -93,6 +94,7 @@ export class CutPlansService {
     const minOffcutLength = num(body, 'minOffcutLengthMm', { min: 0 }) ?? 0;
     const minOffcutWidth = num(body, 'minOffcutWidthMm', { min: 0 }) ?? 0;
     const notes = str(body, 'notes', { max: 1000 });
+    const useStock = bool(body, 'useOffcuts') === true;
 
     const lot = await this.prisma.lot.findUnique({ where: { id: lotId } });
     if (!lot) throw new NotFoundException('Lote não encontrado.');
@@ -134,30 +136,51 @@ export class CutPlansService {
       groups.set(p.material.id, g);
     }
 
-    const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, materials: [] as unknown[] };
+    const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, materials: [] as unknown[] };
     const sheets: Prisma.CutPlanSheetCreateWithoutPlanInput[] = [];
+    const usedStock: string[] = [];
     let index = 0;
-    for (const { material, items } of groups.values()) {
+    for (const { material, items: all } of groups.values()) {
       // Com mais de um tamanho cadastrado, usa a maior chapa.
       const fmt = [...material.sheetFormats].sort((a, b) => Number(b.lengthMm) * Number(b.widthMm) - Number(a.lengthMm) * Number(a.widthMm))[0];
       const sheet = { length: Number(fmt.lengthMm), width: Number(fmt.widthMm), margin: Number(material.marginMm), kerf: Number(material.kerfMm) };
       (params.materials as unknown[]).push({ materialId: material.id, code: material.code, grain: material.grain, ...sheet });
-      const r = optimize(items, sheet, { minOffcutLength, minOffcutWidth });
+      const results: { r: OptSheetResult; sheet: OptSheet; offcutId?: string }[] = [];
+      let items = all;
+      if (useStock) {
+        // Retalhos disponíveis do mesmo material, do menor para o maior (como no Dinabox). Cada retalho é usado
+        // como uma chapa pequena, com o mesmo refilo e a mesma fresa do material; fica no plano só se couber peça.
+        const stock = await this.prisma.offcut.findMany({ where: { materialId: material.id, status: 'DISPONIVEL' } });
+        stock.sort((a, b) => Number(a.lengthMm) * Number(a.widthMm) - Number(b.lengthMm) * Number(b.widthMm));
+        for (const o of stock) {
+          const os = { length: Number(o.lengthMm), width: Number(o.widthMm), margin: sheet.margin, kerf: sheet.kerf };
+          const best = fillOne(items, os, { minOffcutLength, minOffcutWidth });
+          if (!best) continue;
+          const keys = new Set(best.placements.map((pl) => pl.key));
+          items = items.filter((it) => !keys.has(it.key));
+          results.push({ r: best, sheet: os, offcutId: o.id });
+          usedStock.push(o.code);
+          if (!items.length) break;
+        }
+      }
+      const r = items.length ? optimize(items, sheet, { minOffcutLength, minOffcutWidth }) : { sheets: [], unplaced: [] };
       for (const u of r.unplaced) {
         const [pieceId, copy] = u.key.split('#');
         unplaced.push({ pieceId, copy: Number(copy), reason: u.reason });
       }
-      for (const s of r.sheets) {
-        const problems = checkLayout(s.placements, sheet);
+      results.push(...r.sheets.map((x) => ({ r: x, sheet })));
+      for (const { r: s, sheet: sh, offcutId } of results) {
+        const problems = checkLayout(s.placements, sh);
         if (problems.length) throw new InternalServerErrorException(`Falha interna no otimizador: ${problems[0]}`);
         index++;
         sheets.push({
           index,
           material: { connect: { id: material.id } },
-          lengthMm: sheet.length,
-          widthMm: sheet.width,
-          marginMm: sheet.margin,
-          kerfMm: sheet.kerf,
+          ...(offcutId ? { offcut: { connect: { id: offcutId } } } : {}),
+          lengthMm: sh.length,
+          widthMm: sh.width,
+          marginMm: sh.margin,
+          kerfMm: sh.kerf,
           usedAreaMm2: s.usedArea,
           offcuts: s.offcuts as unknown as Prisma.InputJsonValue,
           placements: {
@@ -203,14 +226,14 @@ export class CutPlansService {
           data: {
             lotId, userId: me.id, type: 'plano',
             fromStatus: lot.status, toStatus: 'PLANO_GERADO',
-            note: `Plano de corte v${version} gerado: ${sheets.length} chapa(s)${unplaced.length ? `, ${unplaced.length} peça(s) fora do plano` : ''}.`,
+            note: `Plano de corte v${version} gerado: ${sheets.length} chapa(s)${usedStock.length ? ` (${usedStock.length} retalho(s) do estoque: ${usedStock.join(', ')})` : ''}${unplaced.length ? `, ${unplaced.length} peça(s) fora do plano` : ''}.`,
           },
         });
         await this.audit.log(
-          { userId: me.id, action: 'gerar_plano', entity: 'cut_plan', entityId: plan.id, details: { lotId, version, chapas: sheets.length, foraDoPlano: unplaced.length, params } },
+          { userId: me.id, action: 'gerar_plano', entity: 'cut_plan', entityId: plan.id, details: { lotId, version, chapas: sheets.length, foraDoPlano: unplaced.length, retalhosUsados: usedStock, params } },
           tx,
         );
-        return { id: plan.id, version, sheetCount: sheets.length, unplacedCount: unplaced.length };
+        return { id: plan.id, version, sheetCount: sheets.length, unplacedCount: unplaced.length, offcutsUsed: usedStock.length };
       },
       { isolationLevel: 'Serializable', timeout: 60_000 },
     );
@@ -237,6 +260,15 @@ export class CutPlansService {
         await tx.lotEvent.create({
           data: { lotId: plan.lotId, userId: me.id, type: 'plano', fromStatus: 'PLANO_GERADO', toStatus: 'AGUARDANDO_LIBERACAO', note: `Plano de corte v${plan.version} aprovado${unplaced ? ` com ${unplaced} peça(s) fora do plano` : ''}.` },
         });
+        // Retalhos do estoque usados como chapa: precisam continuar disponíveis e passam a USADO.
+        const fromStock = await tx.cutPlanSheet.findMany({ where: { planId, offcutId: { not: null } }, include: { offcut: true } });
+        for (const sh of fromStock) {
+          const o = sh.offcut!;
+          if (o.status !== 'DISPONIVEL') {
+            throw new BadRequestException(`O retalho ${o.code} (chapa ${sh.index}) não está mais disponível. Gere o plano de novo.`);
+          }
+          await tx.offcut.update({ where: { id: o.id }, data: { status: 'USADO', usedNote: `Lote ${plan.lot.code}, plano v${plan.version}, chapa ${sh.index}` } });
+        }
         // Sobras aproveitáveis do plano entram no estoque de retalhos.
         const retalhos = await offcutsFromPlan(tx, planId, me.id);
         await this.audit.log({ userId: me.id, action: 'aprovar_plano', entity: 'cut_plan', entityId: planId, details: { lotId: plan.lotId, version: plan.version, foraDoPlano: unplaced, retalhos } }, tx);
@@ -260,6 +292,7 @@ export class CutPlansService {
       where: { planId, index: sheetIndex },
       include: {
         material: { select: { name: true, thicknessMm: true } },
+        offcut: { select: { code: true } },
         plan: { select: { version: true, status: true, lot: { select: { code: true } } } },
         placements: {
           orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }],
@@ -306,8 +339,8 @@ export class CutPlansService {
       settings,
     );
     return {
-      fileName: gcodeFileName(sheet.plan.lot.code, sheet.index, sheet.material.name),
-      sheet: { index: sheet.index, lengthMm: Number(sheet.lengthMm), widthMm: Number(sheet.widthMm), material: sheet.material.name },
+      fileName: gcodeFileName(sheet.plan.lot.code, sheet.index, sheet.offcut ? `${sheet.offcut.code}_${sheet.material.name}` : sheet.material.name),
+      sheet: { index: sheet.index, lengthMm: Number(sheet.lengthMm), widthMm: Number(sheet.widthMm), material: sheet.material.name, offcut: sheet.offcut?.code ?? null },
       planStatus: sheet.plan.status,
       // Sem conteúdo quando há erro: arquivo com erro não deve chegar à máquina.
       content: result.errors.length ? null : result.lines.join('\r\n') + '\r\n',
@@ -366,10 +399,14 @@ export class CutPlansService {
         let created = false;
         if (targetRaw === 'new') {
           const last = await tx.cutPlanSheet.findFirst({ where: { planId }, orderBy: { index: 'desc' } });
+          // Saindo de um retalho, a chapa nova é uma chapa inteira do material (tamanho guardado nos parâmetros do plano).
+          const full = from.offcutId
+            ? ((plan.params as { materials?: { materialId: string; length: number; width: number }[] })?.materials ?? []).find((m) => m.materialId === from.materialId)
+            : null;
           target = await tx.cutPlanSheet.create({
             data: {
               planId, index: (last?.index ?? 0) + 1, materialId: from.materialId,
-              lengthMm: from.lengthMm, widthMm: from.widthMm, marginMm: from.marginMm, kerfMm: from.kerfMm, usedAreaMm2: 0, offcuts: [],
+              lengthMm: full ? full.length : from.lengthMm, widthMm: full ? full.width : from.widthMm, marginMm: from.marginMm, kerfMm: from.kerfMm, usedAreaMm2: 0, offcuts: [],
             },
             include: { material: true },
           });
@@ -462,4 +499,21 @@ function utilization(sheets: { lengthMm: Prisma.Decimal; widthMm: Prisma.Decimal
   const total = sheets.reduce((s, sh) => s + Number(sh.lengthMm) * Number(sh.widthMm), 0);
   const used = sheets.reduce((s, sh) => s + Number(sh.usedAreaMm2), 0);
   return total ? used / total : 0;
+}
+
+/**
+ * Enche um retalho com as peças que couberem: usa o otimizador só com as peças que cabem nele e fica com a
+ * chapa mais cheia que ele montar. null = nenhuma peça cabe.
+ */
+export function fillOne(items: OptItem[], sheet: OptSheet, opts: OptOptions): OptSheetResult | null {
+  const L = sheet.length - 2 * sheet.margin;
+  const W = sheet.width - 2 * sheet.margin;
+  const fitsIn = (it: OptItem) =>
+    (it.rotation !== 'forced' && it.length <= L + 1e-6 && it.width <= W + 1e-6) ||
+    (it.rotation !== 'none' && it.width <= L + 1e-6 && it.length <= W + 1e-6);
+  const candidates = items.filter(fitsIn);
+  if (!candidates.length) return null;
+  const r = optimize(candidates, sheet, opts);
+  const best = [...r.sheets].sort((a, b) => b.usedArea - a.usedArea)[0];
+  return best && best.placements.length ? best : null;
 }

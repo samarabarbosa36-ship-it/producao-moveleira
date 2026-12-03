@@ -340,6 +340,9 @@ model CutPlanSheet {
   marginMm    Decimal  @db.Decimal(8, 3)
   kerfMm      Decimal  @db.Decimal(8, 3)
   usedAreaMm2 Decimal  @db.Decimal(16, 3)
+  // Quando a "chapa" é um retalho do estoque (opção "Usar retalhos do estoque"). Vira USADO ao aprovar o plano.
+  offcutId    String?
+  offcut      Offcut?  @relation("OffcutCutFrom", fields: [offcutId], references: [id])
   // Sobras retangulares aproveitáveis: [{x, y, lengthMm, widthMm}]
   offcuts     Json
 
@@ -392,6 +395,7 @@ model Offcut {
   sourceSheet   Int?
   sourceLotCode String?
   usedNote      String?
+  usedInSheets  CutPlanSheet[] @relation("OffcutCutFrom")
   createdById   String
   createdBy     User         @relation("OffcutCreatedBy", fields: [createdById], references: [id])
   createdAt     DateTime     @default(now())

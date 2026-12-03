@@ -94,7 +94,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
     >
       <div className="row" style={{ marginBottom: 8 }}>
         <button disabled={pos <= 0} onClick={() => setIdx(indexes[pos - 1])} aria-label="Chapa anterior">‹</button>
-        <span className="small">Chapa <b>{idx}</b> · {data?.sheet?.material ?? ''}</span>
+        <span className="small">Chapa <b>{idx}</b> · {data?.sheet?.material ?? ''}{data?.sheet?.offcut ? ` · retalho ${data.sheet.offcut}` : ''}</span>
         <button disabled={pos >= indexes.length - 1} onClick={() => setIdx(indexes[pos + 1])} aria-label="Próxima chapa">›</button>
         {plan.status !== 'APROVADO' && <span className="badge warn">plano ainda não aprovado</span>}
       </div>

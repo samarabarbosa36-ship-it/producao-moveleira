@@ -515,8 +515,23 @@ describe('Fluxo de importação (banco real)', () => {
       expect((await api().get('/api/damages?status=ABERTA').set(auth(admin)).expect(200)).body).toHaveLength(0);
       await api().post('/api/damages/replacement-lot').set(auth(admin)).send({ damageIds: [d1.id] }).expect(400);
       await api().delete(`/api/damages/${d1.id}`).set(auth(admin)).expect(400);
-      // O lote de reposição segue o fluxo normal: gera plano.
-      await api().post(`/api/lots/${r.body.id}/cut-plans`).set(auth(admin)).send({}).expect(201);
+      // O lote de reposição segue o fluxo normal: gera plano, aqui usando os retalhos do estoque (sobras do lote 43).
+      const g = (await api().post(`/api/lots/${r.body.id}/cut-plans`).set(auth(admin)).send({ useOffcuts: true }).expect(201)).body;
+      expect(g.offcutsUsed).toBeGreaterThan(0);
+      const plan = (await api().get(`/api/cut-plans/${g.id}`).set(auth(admin)).expect(200)).body;
+      const fromStock = plan.sheets.filter((s: any) => s.offcut);
+      expect(fromStock.length).toBe(g.offcutsUsed);
+      for (const s of fromStock) {
+        const o = await prisma.offcut.findUniqueOrThrow({ where: { id: s.offcut.id } });
+        expect([Number(s.lengthMm), Number(s.widthMm)]).toEqual([Number(o.lengthMm), Number(o.widthMm)]);
+        expect(o.status).toBe('DISPONIVEL');
+        expect(s.placements.length).toBeGreaterThan(0);
+      }
+      // Ao aprovar, o retalho usado sai do estoque.
+      await api().post(`/api/cut-plans/${g.id}/approve`).set(auth(admin)).send({ acceptUnplaced: true }).expect(201);
+      const used = await prisma.offcut.findUniqueOrThrow({ where: { id: fromStock[0].offcut.id } });
+      expect(used.status).toBe('USADO');
+      expect(used.usedNote).toMatch(/Lote 43-R1, plano v1, chapa/);
     });
   });
 });

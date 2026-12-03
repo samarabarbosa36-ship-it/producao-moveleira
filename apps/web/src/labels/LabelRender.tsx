@@ -268,16 +268,22 @@ export function ElementView({ el, item, sheet }: { el: LabelElement; item?: Labe
 }
 
 /** Etiqueta inteira em SVG com unidades em mm. */
-export function LabelSvg({ template, item, sheet, className, children }: {
+export function LabelSvg({ template, item, sheet, className, children, rotated }: {
   template: LabelTemplate; item?: LabelItem; sheet?: SheetLayout; className?: string; children?: ReactNode;
+  /** Gira 90° (papel "em pé" na impressora: a página fica H × W). */
+  rotated?: boolean;
 }) {
   const W = Number(template.widthMm);
   const H = Number(template.heightMm);
+  const PW = rotated ? H : W;
+  const PH = rotated ? W : H;
   return (
-    <svg className={className} viewBox={`0 0 ${W} ${H}`} width={`${W}mm`} height={`${H}mm`} xmlns="http://www.w3.org/2000/svg">
-      <rect width={W} height={H} fill="#fff" />
-      {template.elements.map((el) => <ElementView key={el.id} el={el} item={item} sheet={sheet} />)}
-      {children}
+    <svg className={className} viewBox={`0 0 ${PW} ${PH}`} width={`${PW}mm`} height={`${PH}mm`} xmlns="http://www.w3.org/2000/svg">
+      <rect width={PW} height={PH} fill="#fff" />
+      <g transform={rotated ? `translate(${H} 0) rotate(90)` : undefined}>
+        {template.elements.map((el) => <ElementView key={el.id} el={el} item={item} sheet={sheet} />)}
+        {children}
+      </g>
     </svg>
   );
 }

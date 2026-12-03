@@ -69,6 +69,9 @@ export class LotsController {
           },
         },
         events: { include: { user: { select: { name: true } } }, orderBy: { at: 'asc' } },
+        sourceLot: { select: { id: true, code: true } },
+        replacements: { select: { id: true, code: true, status: true }, orderBy: { createdAt: 'asc' } },
+        _count: { select: { damages: { where: { status: 'ABERTA' } } } },
       },
     });
     if (!lot) throw new NotFoundException('Lote não encontrado.');

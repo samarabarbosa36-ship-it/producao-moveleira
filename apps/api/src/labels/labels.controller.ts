@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { num } from '../common/http';
 import { LabelsService } from './labels.service';
+import { LABEL_PRESETS } from './label-elements';
 
 @Controller()
 export class LabelsController {
@@ -17,6 +18,12 @@ export class LabelsController {
   @RequirePermissions('lots.view')
   variables() {
     return this.labels.variables();
+  }
+
+  @Get('label-templates/presets')
+  @RequirePermissions('lots.view')
+  presets() {
+    return LABEL_PRESETS;
   }
 
   @Get('label-templates/:id')

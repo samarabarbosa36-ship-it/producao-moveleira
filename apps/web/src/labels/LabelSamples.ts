@@ -1,0 +1,42 @@
+import type { LabelElement, LabelItem } from './LabelRender';
+
+/** Dados de exemplo só para a pré-visualização dos modelos (não vêm de nenhum lote). */
+export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO', LabelItem> = {
+  PECA: {
+    key: 'exemplo',
+    vars: {
+      CLIENTE: 'Cliente exemplo', PROJETO_CODIGO: '1234', PROJETO_NOME: 'Cozinha', LOTE: '76', MODULO: '12', MOVEL: 'Balcão pia', NUM_MOVEL: '3',
+      AMBIENTE: 'Cozinha', PECA_ID: '222651', PECA_CODIGO: 'P4', PECA_NOME: 'Lateral direita', COMPRIMENTO: '720', LARGURA: '560', ESPESSURA: '15',
+      MATERIAL: 'MDF Branco TX 15mm', MATERIAL_CODIGO: 'MDF-BR-15', OBS: 'Furação para dobradiça', FITA_SUP: 'Branco 22x0,45', FITA_INF: '', FITA_ESQ: 'Branco 22x0,45',
+      FITA_DIR: '', QRCODE: '222651', CHAPA: '3', NUM: '12', INDICE: '3.12', TOTAL_CHAPAS: '8', COPIA: '1/2', PLANO_VERSAO: '1', DATA: new Date().toLocaleDateString('pt-BR'),
+    },
+    piece: { lengthMm: 720, widthMm: 560, edges: { top: true, bottom: false, left: true, right: false } },
+    sheet: { index: 3, placement: 1 },
+  },
+  RETALHO: {
+    key: 'exemplo',
+    vars: {
+      CODIGO: 'R-000123', MATERIAL: 'MDF Branco TX 15mm', MATERIAL_CODIGO: 'MDF-BR-15', ESPESSURA: '15', COMPRIMENTO: '1200', LARGURA: '640',
+      LOTE: '76', CHAPA: '5', LOCAL: 'Prateleira 2', OBS: '', DATA: new Date().toLocaleDateString('pt-BR'),
+    },
+    piece: { lengthMm: 1200, widthMm: 640, edges: { top: false, bottom: false, left: false, right: false } },
+  },
+};
+
+export const LOGO_URL = '/logo-etiqueta.png';
+
+/** Põe a logo da empresa nos elementos de imagem "logo" sem imagem (src em URL para a tela, ou data URL para salvar). */
+export function withLogo(elements: LabelElement[], src: string): LabelElement[] {
+  return elements.map((e) => (e.type === 'image' && !e.src && e.id.startsWith('logo') ? { ...e, src } : e));
+}
+
+/** Logo em data URL (o modelo salvo guarda a imagem dentro dele). */
+export async function logoDataUrl(): Promise<string> {
+  const blob = await (await fetch(LOGO_URL)).blob();
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.onerror = () => fail(new Error('Não foi possível carregar a logo.'));
+    r.readAsDataURL(blob);
+  });
+}

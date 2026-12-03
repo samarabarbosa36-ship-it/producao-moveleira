@@ -38,6 +38,7 @@ model User {
   cutPlansCreated  CutPlan[]  @relation("CutPlanCreatedBy")
   cutPlansApproved CutPlan[]  @relation("CutPlanApprovedBy")
   offcutsCreated   Offcut[]   @relation("OffcutCreatedBy")
+  damagesReported  Damage[]
 }
 
 model AuditLog {
@@ -220,6 +221,13 @@ model Lot {
   events   LotEvent[]
   cutPlans CutPlan[]
 
+  // Lote de reposição: criado a partir de avarias de outro lote.
+  sourceLotId  String?
+  sourceLot    Lot?     @relation("LotReplacement", fields: [sourceLotId], references: [id])
+  replacements Lot[]    @relation("LotReplacement")
+  damages      Damage[] @relation("DamageLot")
+  replacing    Damage[] @relation("DamageReplacementLot")
+
   @@index([code])
 }
 
@@ -277,6 +285,7 @@ model Piece {
   createdAt     DateTime  @default(now())
 
   placements CutPlanPlacement[]
+  damages    Damage[]
 
   @@unique([lotId, externalId])
   @@index([externalId])
@@ -488,4 +497,31 @@ model Tool {
 
   @@unique([machineId, defaultFor])
   @@index([machineId])
+}
+
+// ---------- Avarias ----------
+
+enum DamageStatus {
+  ABERTA // registrada, aguardando reposição
+  EM_REPOSICAO // já entrou num lote de reposição
+}
+
+// Peça avariada na produção. Avarias abertas de um mesmo lote viram um lote de reposição.
+model Damage {
+  id               String       @id @default(uuid())
+  lotId            String
+  lot              Lot          @relation("DamageLot", fields: [lotId], references: [id])
+  pieceId          String
+  piece            Piece        @relation(fields: [pieceId], references: [id])
+  quantity         Int          @default(1)
+  reason           String
+  notes            String?
+  status           DamageStatus @default(ABERTA)
+  replacementLotId String?
+  replacementLot   Lot?         @relation("DamageReplacementLot", fields: [replacementLotId], references: [id])
+  reportedById     String
+  reportedBy       User         @relation(fields: [reportedById], references: [id])
+  createdAt        DateTime     @default(now())
+
+  @@index([status, lotId])
 }

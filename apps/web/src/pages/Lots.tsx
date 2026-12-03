@@ -1,3 +1,4 @@
+import ProductionLine from '../ProductionLine';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api';
@@ -43,7 +44,7 @@ export default function Lots() {
                   <td><Link to={`/lotes/${l.id}`}><b>{l.code}</b></Link></td>
                   <td><Link to={`/projetos/${l.project.id}`}>{l.project.code}</Link> <span className="muted">{l.project.name}</span></td>
                   <td>{l.client}</td>
-                  <td><StatusBadge status={l.status} /></td>
+                  <td><StatusBadge status={l.status} /><ProductionLine status={l.status} events={[]} mini /></td>
                   <td className="num">{l._count.pieces}</td>
                   <td className="small">{l.materials.map((m: any) => `${m.name} (${m.pieces})`).join(', ')}</td>
                   <td>{l.import.createdBy.name}</td>

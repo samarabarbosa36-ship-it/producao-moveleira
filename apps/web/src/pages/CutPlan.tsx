@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal, StatusBadge } from '../ui';
 import { PieceModal } from './LotDetail';
+import { MachiningShapes } from '../MachiningView';
 
 const CAN_GENERATE = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
 const PLAN_STATUS: Record<string, [string, string]> = {
@@ -38,6 +39,7 @@ export default function CutPlan() {
   const [pendingSheet, setPendingSheet] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
+  const [machFace, setMachFace] = useState<'' | 'A' | 'B'>('');
 
   const p = plan.data as any;
   const sheets: any[] = useMemo(() => (p ? p.sheets.filter((s: any) => !material || s.material.id === material) : []), [p, material]);
@@ -128,7 +130,10 @@ export default function CutPlan() {
             <span>aproveitamento <b>{pct(p.utilization)}</b></span>
             <span>{p.sheets.reduce((s: number, x: any) => s + x.placements.length, 0)} peças no plano</span>
             {p.unplaced.length > 0 && <button className="link warn-text" onClick={() => setShowSummary(true)}>{p.unplaced.length} fora do plano</button>}
-            <span className="muted small">gerado por {p.createdBy.name} em {fmtDate(p.createdAt)}{p.approvedBy && ` · aprovado por ${p.approvedBy.name}`}</span>
+            <span className="muted small">gerado por <b>{p.createdBy.name}</b> em {fmtDate(p.createdAt)}</span>
+            {p.approvedBy
+              ? <span className="approved">✔ Aprovado por <b>{p.approvedBy.name}</b> em {fmtDate(p.approvedAt)}</span>
+              : p.status === 'RASCUNHO' && <span className="pending">⏳ Aguardando aprovação</span>}
             <button className="link" onClick={() => setShowSummary(true)}>Resumo por material</button>
           </div>
 
@@ -143,6 +148,11 @@ export default function CutPlan() {
                   <button aria-label="Diminuir zoom" onClick={() => setZoom(ZOOMS[Math.max(0, ZOOMS.indexOf(zoom) - 1)])}>−</button>
                   <span>{Math.round(zoom * 100)}%</span>
                   <button aria-label="Aumentar zoom" onClick={() => setZoom(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoom) + 1)])}>+</button>
+                </div>
+                <div className="seg mini" role="group" aria-label="Usinagens">
+                  <button className={machFace === '' ? 'on' : ''} onClick={() => setMachFace('')}>Sem usinagens</button>
+                  <button className={machFace === 'A' ? 'on' : ''} onClick={() => setMachFace('A')}>Usinagens face A</button>
+                  <button className={machFace === 'B' ? 'on' : ''} onClick={() => setMachFace('B')}>Face B</button>
                 </div>
                 {canEdit && (
                   <button className={editMode ? 'primary' : ''} onClick={() => { setEditMode(!editMode); setSelPl(null); }}>
@@ -189,7 +199,7 @@ export default function CutPlan() {
                   </div>
                   <div className="cp-canvas">
                     <div style={{ width: `${zoom * 65}%`, margin: '0 auto' }}>
-                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed
+                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed machFace={machFace || undefined}
                         edit={editMode ? { selectedId: selPl, onSelect: (pl) => setSelPl(pl.id), onDrop: (pl, x, y) => move(pl, { xMm: x, yMm: y }) } : undefined} />
                     </div>
                   </div>
@@ -197,7 +207,8 @@ export default function CutPlan() {
                     <span><i style={{ background: '#e8eefc', borderColor: '#2b3fd1' }} />Peça (clique para detalhes e usinagens)</span>
                     <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho aproveitável</span>
                     <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Lado com fita</span>
-                    <span>Em cada peça: número, código, nome e comprimento × largura (mm)</span>
+                    {machFace && <><span><i className="lg-hole" />Furo</span><span><i className="lg-groove" />Rasgo</span><span><i className="lg-contour" />Contorno</span><span><i style={{ background: '#d92d20', borderColor: '#d92d20' }} />Fora da peça</span></>}
+                    <span>Em cada peça: número, código, nome e comprimento × largura (mm){machFace && `. Usinagens da face ${machFace}${machFace === 'A' ? ' (de cima)' : ' (de baixo, sem espelhar)'}, giradas junto com a peça`}</span>
                   </div>
                 </>
               ) : (
@@ -236,11 +247,21 @@ export default function CutPlan() {
           <div className="print-only">
             {p.sheets.map((s: any) => (
               <div key={s.id} className="print-sheet">
+                <div className="print-head">
+                  <img src="/logo.png" alt="" />
+                  <div>
+                    <b>Paracatu Madeiras Production · Plano de corte</b>
+                    <div className="small">
+                      Lote {l.code} · {l.project.name}{l.client ? ` · ${l.client}` : ''} · plano v{p.version}<br />
+                      Gerado por {p.createdBy.name} em {fmtDate(p.createdAt)} · {p.approvedBy ? <>Aprovado por <b>{p.approvedBy.name}</b> em {fmtDate(p.approvedAt)}</> : <b>NÃO APROVADO</b>}
+                    </div>
+                  </div>
+                </div>
                 <div className="spread">
                   <b>Lote {l.code} · Chapa {s.index} de {p.sheets.length} · {s.material.name}</b>
                   <span>{fmtMm(s.lengthMm)} × {fmtMm(s.widthMm)} mm · {s.placements.length} peças · plano v{p.version}</span>
                 </div>
-                <SheetSvg sheet={s} detailed />
+                <SheetSvg sheet={s} detailed machFace={machFace || undefined} />
                 <table className="print-table">
                   <thead><tr><th>Nº</th><th>Código</th><th>Peça</th><th>Módulo</th><th>C × L</th></tr></thead>
                   <tbody>
@@ -293,7 +314,7 @@ function snap(v: number, size: number, edges: number[], tol: number) {
   return Math.round(best * 10) / 10;
 }
 
-function SheetSvg({ sheet, detailed, onPiece, edit }: { sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps }) {
+function SheetSvg({ sheet, detailed, onPiece, edit, machFace }: { sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps; machFace?: 'A' | 'B' }) {
   const L = Number(sheet.lengthMm);
   const W = Number(sheet.widthMm);
   const m = Number(sheet.marginMm);
@@ -379,15 +400,21 @@ function SheetSvg({ sheet, detailed, onPiece, edit }: { sheet: any; detailed?: b
               {detailed && <title>{`${num} · ${pc.externalId} · ${pc.pieceCode ?? ''} ${pc.name}\n${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pc.furnitureName ?? ''} ${pc.moduleCode ?? ''}`}</title>}
             </rect>
             {detailed && <Edges pl={pl} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />}
+            {detailed && machFace && (
+              // Sistema da peça (X = comprimento, Y = largura). Girada: mesmo giro usado nas fitas (direita vai para cima).
+              <g transform={pl.rotated ? `translate(${x} ${y + h}) rotate(-90)` : `translate(${x} ${y})`} className="mach">
+                <MachiningShapes machining={pc.machining} face={machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 220} />
+              </g>
+            )}
             {detailed && block && (
-              <text x={cx} y={cy} fontSize={fsBlock} textAnchor="middle" transform={rot}>
+              <text x={cx} y={cy} fontSize={fsBlock} textAnchor="middle" transform={rot} opacity={machFace ? 0.45 : 1}>
                 {lines.map((t, k) => (
                   <tspan key={k} x={cx} dy={k === 0 ? `${-((lines.length - 1) * 1.25) / 2 + 0.35}em` : '1.25em'} fontWeight={k === 0 ? 700 : k === 3 ? 600 : 400}>{t}</tspan>
                 ))}
               </text>
             )}
             {detailed && !block && (
-              <text x={cx} y={cy} fontSize={fsLine} textAnchor="middle" dominantBaseline="middle" transform={rot}>{joined}</text>
+              <text x={cx} y={cy} fontSize={fsLine} textAnchor="middle" dominantBaseline="middle" transform={rot} opacity={machFace ? 0.45 : 1}>{joined}</text>
             )}
           </g>
         );

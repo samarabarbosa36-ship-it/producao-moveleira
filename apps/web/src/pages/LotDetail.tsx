@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal, Pager, STATUS_LABEL, StatusBadge } from '../ui';
 import MachiningView from '../MachiningView';
+import ProductionLine, { PHASES, phaseIndex } from '../ProductionLine';
 
 const PAGE = 100;
 
@@ -36,10 +37,12 @@ export default function LotDetail() {
 
   const next: string[] = statuses.data?.find((s) => s.key === lot.status)?.next ?? [];
   const materials = [...new Set<string>(lot.pieces.map((p: any) => p.materialRaw))].sort();
-  const changeStatus = async () => {
+  // Próxima fase da linha de produção, quando a transição é permitida.
+  const advance = PHASES.map(([k]) => k).slice(phaseIndex(lot.status, lot.events) + 1).find((k) => next.includes(k) && lot.status !== 'COM_PENDENCIAS');
+  const changeStatus = async (target: string) => {
     setActionError(null);
     try {
-      await api.post(`/lots/${id}/status`, { status: to, note: note || undefined });
+      await api.post(`/lots/${id}/status`, { status: target, note: note || undefined });
       setTo('');
       setNote('');
       reload();
@@ -65,40 +68,61 @@ export default function LotDetail() {
         </div>
       </div>
       <ErrorBox error={actionError} />
-
-      <div className="row" style={{ alignItems: 'stretch', marginBottom: 16 }}>
-        <div className="panel" style={{ flex: '1 1 320px', marginBottom: 0 }}>
-          <h2>Origem</h2>
-          <dl className="kv">
-            <dt>Arquivo</dt><dd><Link to={`/importacoes/${lot.import.id}`}>{lot.import.file.fileName}</Link></dd>
-            <dt>Peças</dt><dd>{lot.pieces.length}</dd>
-            <dt>Importado por</dt><dd>{lot.import.createdBy.name} em {fmtDate(lot.import.confirmedAt)}</dd>
-            <dt>Formato</dt><dd>delimitador "{lot.import.delimiter === '\t' ? 'tab' : lot.import.delimiter}", {lot.import.encoding}</dd>
-            <dt>SHA-256</dt><dd className="mono">{lot.import.file.sha256}</dd>
-          </dl>
+      {lot.sourceLot && <div className="alert warn">Lote de reposição: peças avariadas do lote <Link to={`/lotes/${lot.sourceLot.id}`}>{lot.sourceLot.code}</Link>.</div>}
+      {(lot.replacements?.length > 0 || lot._count?.damages > 0) && (
+        <div className="alert info">
+          {lot.replacements?.length > 0 && <>Lotes de reposição: {lot.replacements.map((r: any, i: number) => <span key={r.id}>{i > 0 && ', '}<Link to={`/lotes/${r.id}`}>{r.code}</Link></span>)}. </>}
+          {lot._count?.damages > 0 && <><Link to="/avarias">{lot._count.damages} avaria(s)</Link> aguardando reposição.</>}
         </div>
-        <div className="panel" style={{ flex: '1 1 320px', marginBottom: 0 }}>
-          <h2>Histórico</h2>
+      )}
+
+      <div className="panel">
+        <h2>Linha de produção</h2>
+        <ProductionLine status={lot.status} events={lot.events} createdAt={lot.createdAt} />
+        {can('lots.status') && next.length > 0 && (
+          <div className="pline-actions">
+            {advance && (
+              <button className="primary" disabled={advance === 'LIBERADO' && !can('lots.release')} onClick={() => changeStatus(advance)}>
+                Avançar para “{STATUS_LABEL[advance]}” →
+              </button>
+            )}
+            {lot.status === 'PLANO_GERADO' && <span className="muted small">Para avançar, aprove o plano na tela do <Link to={`/lotes/${id}/plano`}>plano de corte</Link>.</span>}
+            <details className="other-actions">
+              <summary>Outras ações</summary>
+              <div className="row" style={{ marginTop: 8 }}>
+                <select value={to} onChange={(e) => setTo(e.target.value)}>
+                  <option value="">Mudar para…</option>
+                  {next.filter((s) => s !== advance).map((s) => <option key={s} value={s} disabled={s === 'LIBERADO' && !can('lots.release')}>{STATUS_LABEL[s]}</option>)}
+                </select>
+                <input placeholder="Justificativa" value={note} onChange={(e) => setNote(e.target.value)} style={{ flex: 1, minWidth: 200 }} />
+                <button disabled={!to} onClick={() => changeStatus(to)}>Aplicar</button>
+              </div>
+            </details>
+          </div>
+        )}
+        <details style={{ marginTop: 12 }}>
+          <summary className="muted small">Histórico detalhado ({lot.events.length})</summary>
           <ul className="timeline">
-            {lot.events.map((e: any) => (
+            {[...lot.events].reverse().map((e: any) => (
               <li key={e.id}>
                 <b>{e.toStatus ? STATUS_LABEL[e.toStatus] : e.type}</b> <span className="muted small">{fmtDate(e.at)} · {e.user?.name ?? 'sistema'}</span>
                 {e.note && <div className="small">{e.note}</div>}
               </li>
             ))}
           </ul>
-          {can('lots.status') && next.length > 0 && (
-            <div className="row" style={{ marginTop: 12 }}>
-              <select value={to} onChange={(e) => setTo(e.target.value)}>
-                <option value="">Mudar status para…</option>
-                {next.map((s) => <option key={s} value={s} disabled={s === 'LIBERADO' && !can('lots.release')}>{STATUS_LABEL[s]}</option>)}
-              </select>
-              <input placeholder="Justificativa" value={note} onChange={(e) => setNote(e.target.value)} style={{ flex: 1 }} />
-              <button className="primary" disabled={!to} onClick={changeStatus}>Aplicar</button>
-            </div>
-          )}
-        </div>
+        </details>
       </div>
+
+      <details className="panel">
+        <summary><b>Origem do lote</b> <span className="muted small">· {lot.import.file.fileName} · importado por {lot.import.createdBy.name}</span></summary>
+        <dl className="kv" style={{ marginTop: 10 }}>
+          <dt>Arquivo</dt><dd><Link to={`/importacoes/${lot.import.id}`}>{lot.import.file.fileName}</Link></dd>
+          <dt>Peças</dt><dd>{lot.pieces.length}</dd>
+          <dt>Importado por</dt><dd>{lot.import.createdBy.name} em {fmtDate(lot.import.confirmedAt)}</dd>
+          <dt>Formato</dt><dd>delimitador "{lot.import.delimiter === '\t' ? 'tab' : lot.import.delimiter}", {lot.import.encoding}</dd>
+          <dt>SHA-256</dt><dd className="mono">{lot.import.file.sha256}</dd>
+        </dl>
+      </details>
 
       <div className="panel">
         <div className="spread">

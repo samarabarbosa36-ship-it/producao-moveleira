@@ -15,6 +15,7 @@ import Users from './pages/Users';
 import Audit from './pages/Audit';
 import Offcuts from './pages/Offcuts';
 import MachineSettings from './pages/MachineSettings';
+import Damages from './pages/Damages';
 import { Icon } from './icons';
 import LabelTemplates from './labels/LabelTemplates';
 import LabelEditor from './labels/LabelEditor';
@@ -39,6 +40,7 @@ export default function App() {
       ['/importacoes', 'Importações', 'importacoes', can('imports.manage')],
       ['/lotes', 'Lotes', 'lotes', can('lots.view')],
       ['/projetos', 'Projetos', 'projetos', can('projects.view')],
+      ['/avarias', 'Avarias', 'avarias', can('lots.view')],
     ]],
     ['Estoque', [
       ['/retalhos', 'Retalhos', 'retalhos', can('offcuts.view')],
@@ -55,7 +57,7 @@ export default function App() {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-logo">PM</span>Produção Moveleira</div>
+        <div className="brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></div>
         <nav>
           {groups.map(([g, items]) => {
             const ok = items.filter(([, , , show]) => show);
@@ -89,6 +91,7 @@ export default function App() {
           <Route path="/projetos/:id" element={<ProjectDetail />} />
           <Route path="/retalhos" element={<Offcuts />} />
           <Route path="/configuracoes" element={<MachineSettings />} />
+          <Route path="/avarias" element={<Damages />} />
           <Route path="/etiquetas" element={<LabelTemplates />} />
           <Route path="/etiquetas/:id" element={<LabelEditor />} />
           <Route path="/materiais" element={<Materials />} />

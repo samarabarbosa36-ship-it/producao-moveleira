@@ -64,7 +64,7 @@ export class CutPlansService {
                 piece: {
                   select: {
                     id: true, externalId: true, pieceCode: true, name: true, lengthMm: true, widthMm: true,
-                    moduleCode: true, furnitureName: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true,
+                    moduleCode: true, furnitureName: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, machining: true,
                   },
                 },
               },

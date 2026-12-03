@@ -25,7 +25,7 @@ interface Shape {
   points?: [number, number][];
 }
 
-function shapesFor(ops: Op[], L: number, W: number): Shape[] {
+export function shapesFor(ops: Op[], L: number, W: number): Shape[] {
   const inside = (X: number, Y: number, tol = 0.5) => X >= -tol && X <= L + tol && Y >= -tol && Y <= W + tol;
   const out: Shape[] = [];
   for (const op of ops) {
@@ -46,6 +46,23 @@ function shapesFor(ops: Op[], L: number, W: number): Shape[] {
     }
   }
   return out;
+}
+
+/** Formas de usinagem de uma face, em mm no sistema da peça (X = comprimento, Y = largura). Usado no desenho da chapa. */
+/** minR: raio mínimo do desenho do furo (no plano da chapa, furos de 3 mm ficariam invisíveis). */
+export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0 }: { machining: any; face: 'A' | 'B'; L: number; W: number; strokeMm: number; minR?: number }) {
+  const ops = machining && typeof machining === 'object' && Array.isArray(machining[face]) ? machining[face] : [];
+  if (!ops.length) return null;
+  return (
+    <>
+      {shapesFor(ops, L, W).map((sh, i) => {
+        const cls = sh.out ? 'mop out' : `mop ${sh.kind}`;
+        if (sh.kind === 'hole') return <circle key={i} cx={sh.cx} cy={sh.cy} r={Math.max(sh.r!, minR)} className={cls} />;
+        if (sh.kind === 'groove') return <line key={i} x1={sh.x1} y1={sh.y1} x2={sh.x2} y2={sh.y2} strokeWidth={Math.max(sh.w!, strokeMm)} className={cls} />;
+        return <polyline key={i} points={sh.points!.map((p) => p.join(',')).join(' ')} strokeWidth={strokeMm} className={cls} />;
+      })}
+    </>
+  );
 }
 
 export default function MachiningView({ piece }: { piece: any }) {

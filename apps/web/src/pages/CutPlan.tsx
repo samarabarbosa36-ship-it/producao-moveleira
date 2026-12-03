@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
@@ -33,11 +33,21 @@ export default function CutPlan() {
   const [showSummary, setShowSummary] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [piece, setPiece] = useState<string | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [selPl, setSelPl] = useState<string | null>(null);
+  const [pendingSheet, setPendingSheet] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const p = plan.data as any;
   const sheets: any[] = useMemo(() => (p ? p.sheets.filter((s: any) => !material || s.material.id === material) : []), [p, material]);
   useEffect(() => setSheetIdx(0), [planId, material]);
   const sheet = sheets[Math.min(sheetIdx, sheets.length - 1)];
+  useEffect(() => {
+    if (!pendingSheet) return;
+    const i = sheets.findIndex((s) => s.id === pendingSheet);
+    if (i >= 0) setSheetIdx(i);
+    setPendingSheet(null);
+  }, [sheets, pendingSheet]);
 
   if ((lot.loading && !lot.data) || (versions.loading && !versions.data)) return <Loading show />;
   if (lot.error || versions.error) return <ErrorBox error={lot.error ?? versions.error} />;
@@ -46,6 +56,24 @@ export default function CutPlan() {
   const canApprove = p?.status === 'RASCUNHO' && can('cutplans.approve') && l.status === 'PLANO_GERADO';
   const materials: any[] = p ? [...new Map(p.sheets.map((s: any) => [s.material.id, s.material])).values()] : [];
   const offcuts: { sheet: any; o: any; n: number }[] = sheets.flatMap((s) => (s.offcuts ?? []).map((o: any, i: number) => ({ sheet: s, o, n: i + 1 })));
+
+  const canEdit = p?.status === 'RASCUNHO' && can('cutplans.manage') && l.status === 'PLANO_GERADO';
+  const selIdx = sheet ? sheet.placements.findIndex((x: any) => x.id === selPl) : -1;
+  const sel = selIdx >= 0 ? sheet.placements[selIdx] : null;
+  const move = async (pl: any, body: Record<string, unknown>) => {
+    setSaving(true);
+    setErr(null);
+    try {
+      const r = await api.patch(`/cut-plans/${planId}/placements/${pl.id}`, body);
+      setSelPl(pl.id);
+      if (r.sheetId) setPendingSheet(r.sheetId);
+      await Promise.all([plan.reload(), versions.reload()]);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const afterChange = async (newPlan?: string) => {
     if (newPlan) setSelected(newPlan);
@@ -114,6 +142,11 @@ export default function CutPlan() {
                   <span>{Math.round(zoom * 100)}%</span>
                   <button aria-label="Aumentar zoom" onClick={() => setZoom(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoom) + 1)])}>+</button>
                 </div>
+                {canEdit && (
+                  <button className={editMode ? 'primary' : ''} onClick={() => { setEditMode(!editMode); setSelPl(null); }}>
+                    {editMode ? '✓ Concluir ajustes' : '✋ Mover peças'}
+                  </button>
+                )}
                 {sheet && (
                   <div className="row" style={{ marginLeft: 'auto' }}>
                     <button disabled={sheetIdx <= 0} onClick={() => setSheetIdx(sheetIdx - 1)} aria-label="Chapa anterior">‹</button>
@@ -122,6 +155,28 @@ export default function CutPlan() {
                   </div>
                 )}
               </div>
+              {editMode && sheet && (
+                <div className="cp-edit">
+                  {sel ? (
+                    <>
+                      <b>Peça {sheet.index}.{selIdx + 1}</b>
+                      <span className="small">{sel.piece.externalId}{sel.piece.pieceCode ? ` · ${sel.piece.pieceCode}` : ''} · {sel.piece.name} · {fmtMm(sel.piece.lengthMm)} × {fmtMm(sel.piece.widthMm)}</span>
+                      <button disabled={saving} onClick={() => move(sel, { rotated: !sel.rotated })}>↻ Girar 90°</button>
+                      <select disabled={saving} value="" onChange={(e) => e.target.value && move(sel, { sheetId: e.target.value })} aria-label="Mover para outra chapa">
+                        <option value="">Mover para chapa…</option>
+                        {p.sheets.filter((s: any) => s.material.id === sheet.material.id && s.id !== sheet.id).map((s: any) => (
+                          <option key={s.id} value={s.id}>Chapa {s.index}</option>
+                        ))}
+                        <option value="new">Nova chapa</option>
+                      </select>
+                      <button className="link" onClick={() => setPiece(sel.piece.id)}>Detalhes</button>
+                    </>
+                  ) : (
+                    <span className="small">Arraste uma peça para mover (ela encosta sozinha nas bordas e nas outras peças, respeitando a fresa). Clique numa peça para girar ou mandar para outra chapa.</span>
+                  )}
+                  {saving && <span className="muted small">Salvando…</span>}
+                </div>
+              )}
               {sheet ? (
                 <>
                   <div className="cp-sheet-title">
@@ -132,7 +187,8 @@ export default function CutPlan() {
                   </div>
                   <div className="cp-canvas">
                     <div style={{ width: `${zoom * 65}%`, margin: '0 auto' }}>
-                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed />
+                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed
+                        edit={editMode ? { selectedId: selPl, onSelect: (pl) => setSelPl(pl.id), onDrop: (pl, x, y) => move(pl, { xMm: x, yMm: y }) } : undefined} />
                     </div>
                   </div>
                   <div className="legend">
@@ -209,13 +265,79 @@ export default function CutPlan() {
  * Desenho de uma chapa. x = comprimento da chapa (horizontal), y = largura (vertical).
  * No modo detalhado mostra o número da peça (chapa.ordem), as medidas nas bordas e os lados com fita.
  */
-function SheetSvg({ sheet, detailed, onPiece }: { sheet: any; detailed?: boolean; onPiece?: (id: string) => void }) {
+interface EditProps {
+  selectedId: string | null;
+  onSelect: (pl: any) => void;
+  onDrop: (pl: any, x: number, y: number) => void;
+}
+
+const rectsOf = (sheet: any, exceptId?: string) =>
+  sheet.placements.filter((o: any) => o.id !== exceptId).map((o: any) => ({ x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm) }));
+
+/** Mesma conferência do servidor: dentro da área útil e com a fresa de distância das outras peças. */
+function fits(r: { x: number; y: number; length: number; width: number }, others: any[], sheet: any) {
+  const L = Number(sheet.lengthMm), W = Number(sheet.widthMm), m = Number(sheet.marginMm), k = Number(sheet.kerfMm);
+  const t = 1e-3;
+  if (r.x < m - t || r.y < m - t || r.x + r.length > L - m + t || r.y + r.width > W - m + t) return false;
+  return others.every((q) =>
+    r.x + r.length + k <= q.x + t || q.x + q.length + k <= r.x + t || r.y + r.width + k <= q.y + t || q.y + q.width + k <= r.y + t);
+}
+
+/** Encosta na borda útil ou a uma fresa de distância das outras peças, quando estiver perto. */
+function snap(v: number, size: number, edges: number[], tol: number) {
+  let best = v, d = tol;
+  for (const e of edges) for (const c of [e, e - size]) if (Math.abs(c - v) < d) [best, d] = [c, Math.abs(c - v)];
+  return Math.round(best * 10) / 10;
+}
+
+function SheetSvg({ sheet, detailed, onPiece, edit }: { sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps }) {
   const L = Number(sheet.lengthMm);
   const W = Number(sheet.widthMm);
   const m = Number(sheet.marginMm);
+  const k = Number(sheet.kerfMm);
   const font = Math.max(L, W) / 60;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [drag, setDrag] = useState<{ pl: any; ox: number; oy: number; x: number; y: number; moved: boolean } | null>(null);
+
+  const toMm = (e: RPointerEvent) => {
+    const svg = svgRef.current!;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    return pt.matrixTransform(svg.getScreenCTM()!.inverse());
+  };
+  const startDrag = (e: RPointerEvent, pl: any) => {
+    if (!edit) return;
+    e.preventDefault();
+    const p = toMm(e);
+    svgRef.current!.setPointerCapture(e.pointerId);
+    setDrag({ pl, ox: p.x - Number(pl.xMm), oy: p.y - Number(pl.yMm), x: Number(pl.xMm), y: Number(pl.yMm), moved: false });
+  };
+  const others = drag ? rectsOf(sheet, drag.pl.id) : [];
+  const moveDrag = (e: RPointerEvent) => {
+    if (!drag) return;
+    const p = toMm(e);
+    const w = Number(drag.pl.lengthMm), h = Number(drag.pl.widthMm);
+    const tol = Math.max(L, W) / 90;
+    const xs = [m, L - m, ...others.flatMap((o: any) => [o.x - k, o.x + o.length + k])];
+    const ys = [m, W - m, ...others.flatMap((o: any) => [o.y - k, o.y + o.width + k])];
+    setDrag({ ...drag, x: snap(p.x - drag.ox, w, xs, tol), y: snap(p.y - drag.oy, h, ys, tol), moved: true });
+  };
+  const endDrag = () => {
+    if (!drag || !edit) return;
+    if (drag.moved && (Math.abs(drag.x - Number(drag.pl.xMm)) > 0.05 || Math.abs(drag.y - Number(drag.pl.yMm)) > 0.05)) {
+      edit.onDrop(drag.pl, drag.x, drag.y);
+    } else {
+      edit.onSelect(drag.pl);
+    }
+    setDrag(null);
+  };
+  const ghost = drag && { x: drag.x, y: drag.y, length: Number(drag.pl.lengthMm), width: Number(drag.pl.widthMm) };
+  const ghostOk = ghost ? fits(ghost, others, sheet) : false;
+
   return (
-    <svg viewBox={`0 0 ${L} ${W}`} className={detailed ? 'sheet-svg' : 'sheet-svg mini'} role="img" aria-label={`Chapa ${sheet.index}`}>
+    <svg ref={svgRef} viewBox={`0 0 ${L} ${W}`} className={`${detailed ? 'sheet-svg' : 'sheet-svg mini'}${edit ? ' editing' : ''}`} role="img" aria-label={`Chapa ${sheet.index}`}
+      onPointerMove={edit ? moveDrag : undefined} onPointerUp={edit ? endDrag : undefined} onPointerCancel={() => setDrag(null)}>
       <rect x={0} y={0} width={L} height={W} className="sheet" />
       {m > 0 && <rect x={m} y={m} width={L - 2 * m} height={W - 2 * m} className="trim" />}
       {(sheet.offcuts ?? []).map((o: any, i: number) => (
@@ -247,7 +369,9 @@ function SheetSvg({ sheet, detailed, onPiece }: { sheet: any; detailed?: boolean
         const fsLine = Math.min(font, short * 0.62, (long * 0.94) / (joined.length * 0.56));
         const block = fsBlock >= fsLine * 0.8;
         return (
-          <g key={pl.id} onClick={onPiece ? () => onPiece(pl.piece.id) : undefined} className={onPiece ? 'clickable' : ''}>
+          <g key={pl.id} onClick={!edit && onPiece ? () => onPiece(pl.piece.id) : undefined}
+            onPointerDown={edit ? (e) => startDrag(e, pl) : undefined}
+            className={`${onPiece || edit ? 'clickable' : ''}${edit?.selectedId === pl.id ? ' selected' : ''}${drag?.pl.id === pl.id ? ' dragging' : ''}`}>
             <rect x={x} y={y} width={w} height={h} className="pc">
               {detailed && <title>{`${num} · ${pc.externalId} · ${pc.pieceCode ?? ''} ${pc.name}\n${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pc.furnitureName ?? ''} ${pc.moduleCode ?? ''}`}</title>}
             </rect>
@@ -265,6 +389,9 @@ function SheetSvg({ sheet, detailed, onPiece }: { sheet: any; detailed?: boolean
           </g>
         );
       })}
+      {ghost && drag?.moved && (
+        <rect x={ghost.x} y={ghost.y} width={ghost.length} height={ghost.width} className={`ghost ${ghostOk ? 'ok' : 'bad'}`} />
+      )}
     </svg>
   );
 }

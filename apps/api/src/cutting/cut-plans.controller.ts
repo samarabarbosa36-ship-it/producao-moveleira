@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { CutPlansService } from './cut-plans.service';
 
@@ -28,5 +28,11 @@ export class CutPlansController {
   @RequirePermissions('cutplans.approve')
   approve(@Param('planId') planId: string, @Body() body: any, @CurrentUser() me: AuthUser) {
     return this.plans.approve(planId, body, me);
+  }
+
+  @Patch('cut-plans/:planId/placements/:placementId')
+  @RequirePermissions('cutplans.manage')
+  move(@Param('planId') planId: string, @Param('placementId') placementId: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.plans.movePlacement(planId, placementId, body, me);
   }
 }

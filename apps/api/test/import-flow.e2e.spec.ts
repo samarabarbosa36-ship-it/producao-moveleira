@@ -224,6 +224,43 @@ describe('Fluxo de importação (banco real)', () => {
       expect((await prisma.lot.findUniqueOrThrow({ where: { id: lotId } })).status).toBe('PLANO_GERADO');
     }, 60_000);
 
+    it('permite mover, girar e trocar a peça de chapa, sem sobrepor', async () => {
+      const get = async () => (await api().get(`/api/cut-plans/${planId}`).set(auth(admin)).expect(200)).body;
+      let plan = await get();
+      const s1 = plan.sheets[0];
+      const [a, b] = s1.placements;
+      const url = (id: string) => `/api/cut-plans/${planId}/placements/${id}`;
+      await api().patch(url(a.id)).set(auth(operador)).send({ xMm: 10, yMm: 10 }).expect(403);
+      // Em cima de outra peça: recusado.
+      await api().patch(url(a.id)).set(auth(admin)).send({ xMm: Number(b.xMm), yMm: Number(b.yMm) }).expect(400);
+      // Fora do refilo: recusado.
+      await api().patch(url(a.id)).set(auth(admin)).send({ xMm: 0, yMm: 0 }).expect(400);
+
+      // Para uma chapa nova: o sistema acha o lugar sozinho.
+      const before = plan.sheets.length;
+      const r = await api().patch(url(a.id)).set(auth(admin)).send({ sheetId: 'new' }).expect(200);
+      expect(r.body).toMatchObject({ x: 10, y: 10 });
+      plan = await get();
+      expect(plan.sheets.length).toBe(before + 1);
+      const last = plan.sheets[plan.sheets.length - 1];
+      expect(last.placements.map((p: any) => p.id)).toEqual([a.id]);
+      expect(Number(last.usedAreaMm2)).toBeCloseTo(Number(a.lengthMm) * Number(a.widthMm), 3);
+
+      // Girar no lugar (material sem veio) e depois mover dentro da chapa.
+      const rot = await api().patch(url(a.id)).set(auth(admin)).send({ rotated: !a.rotated, xMm: 10, yMm: 10 });
+      if (Number(a.lengthMm) <= 1820 && Number(a.widthMm) <= 2730) {
+        expect(rot.status).toBe(200);
+        plan = await get();
+        const moved = plan.sheets[plan.sheets.length - 1].placements[0];
+        expect([Number(moved.lengthMm), Number(moved.widthMm)]).toEqual([Number(a.widthMm), Number(a.lengthMm)]);
+      }
+      // Devolve para a chapa 1: a chapa extra, vazia, é removida.
+      await api().patch(url(a.id)).set(auth(admin)).send({ sheetId: s1.id, rotated: a.rotated }).expect(200);
+      plan = await get();
+      expect(plan.sheets.length).toBe(before);
+      expect(plan.sheets.map((x: any) => x.index)).toEqual(plan.sheets.map((_: any, i: number) => i + 1));
+    });
+
     it('exige permissão e plano aprovado para seguir à liberação', async () => {
       await api().post(`/api/lots/${lotId}/cut-plans`).set(auth(operador)).send({}).expect(403);
       await api().post(`/api/cut-plans/${planId}/approve`).set(auth(operador)).expect(403);
@@ -236,7 +273,8 @@ describe('Fluxo de importação (banco real)', () => {
       expect((await prisma.lot.findUniqueOrThrow({ where: { id: lotId } })).status).toBe('AGUARDANDO_LIBERACAO');
       // Com o plano aprovado, não se gera outro sem voltar o lote.
       await api().post(`/api/lots/${lotId}/cut-plans`).set(auth(admin)).send({}).expect(400);
-      expect(await prisma.auditLog.count({ where: { entity: 'cut_plan' } })).toBe(3);
+      expect(await prisma.auditLog.count({ where: { entity: 'cut_plan', action: { in: ['gerar_plano', 'aprovar_plano'] } } })).toBe(3);
+      expect(await prisma.auditLog.count({ where: { entity: 'cut_plan', action: 'mover_peca' } })).toBeGreaterThanOrEqual(2);
     });
   });
 });

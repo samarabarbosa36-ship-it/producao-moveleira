@@ -173,3 +173,11 @@ a.button:hover { text-decoration: none; filter: brightness(0.97); }
 }
 @page { size: A4 landscape; margin: 10mm; }
 tr.sel td { background: var(--accent-soft); }
+.cp-edit { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: #fffbeb; border: 1px solid #fcd34d; border-radius: var(--radius); padding: 6px 10px; margin-bottom: 8px; }
+.sheet-svg.editing .clickable { cursor: grab; }
+.sheet-svg.editing .dragging .pc { opacity: .35; }
+.sheet-svg .selected .pc { fill: #fde68a; stroke: #b45309; stroke-width: 2.5; }
+.sheet-svg .ghost { stroke-width: 2.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sheet-svg .ghost.ok { fill: rgba(34, 197, 94, .35); stroke: #15803d; }
+.sheet-svg .ghost.bad { fill: rgba(239, 68, 68, .35); stroke: #b91c1c; }
+.sheet-svg.editing { touch-action: none; }

@@ -136,6 +136,16 @@ export class CutPlansService {
       groups.set(p.material.id, g);
     }
 
+    const machine = await this.prisma.machine.findFirst({
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+      include: { tools: { where: { defaultFor: 'CORTE', active: true } } },
+    });
+    // A fresa de corte manda: espaço entre peças >= diâmetro dela e refilo >= raio, mesmo se o cadastro disser menos.
+    const router = machine?.tools[0] ? Number(machine.tools[0].diameterMm) : 0;
+    const machineMin = {
+      margin: Math.max(machine ? Number(machine.marginMm) : 0, router / 2),
+      kerf: Math.max(machine ? Number(machine.kerfMm) : 0, router),
+    };
     const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, materials: [] as unknown[] };
     const sheets: Prisma.CutPlanSheetCreateWithoutPlanInput[] = [];
     const usedStock: string[] = [];
@@ -143,7 +153,13 @@ export class CutPlansService {
     for (const { material, items: all } of groups.values()) {
       // Com mais de um tamanho cadastrado, usa a maior chapa.
       const fmt = [...material.sheetFormats].sort((a, b) => Number(b.lengthMm) * Number(b.widthMm) - Number(a.lengthMm) * Number(a.widthMm))[0];
-      const sheet = { length: Number(fmt.lengthMm), width: Number(fmt.widthMm), margin: Number(material.marginMm), kerf: Number(material.kerfMm) };
+      // Refilo e espaço entre peças nunca menores que os da máquina (fresa real da CNC). Material cadastrado com 0
+      // (lote 77, 03/12) deixava peças encostadas e o G-code era recusado.
+      const sheet = {
+        length: Number(fmt.lengthMm), width: Number(fmt.widthMm),
+        margin: Math.max(Number(material.marginMm), machineMin.margin),
+        kerf: Math.max(Number(material.kerfMm), machineMin.kerf),
+      };
       (params.materials as unknown[]).push({ materialId: material.id, code: material.code, grain: material.grain, ...sheet });
       const results: { r: OptSheetResult; sheet: OptSheet; offcutId?: string }[] = [];
       let items = all;

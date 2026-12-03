@@ -516,7 +516,19 @@ describe('Fluxo de importação (banco real)', () => {
       await api().post('/api/damages/replacement-lot').set(auth(admin)).send({ damageIds: [d1.id] }).expect(400);
       await api().delete(`/api/damages/${d1.id}`).set(auth(admin)).expect(400);
       // O lote de reposição segue o fluxo normal: gera plano, aqui usando os retalhos do estoque (sobras do lote 43).
+      // Material com fresa e refilo 0 (como aconteceu no lote 77): o plano usa os da máquina e nunca menos que a fresa de corte.
+      await prisma.material.update({ where: { id: p1.materialId! }, data: { kerfMm: 0, marginMm: 0 } });
       const g = (await api().post(`/api/lots/${r.body.id}/cut-plans`).set(auth(admin)).send({ useOffcuts: true }).expect(201)).body;
+      const sheetsOfP1 = await prisma.cutPlanSheet.findMany({ where: { planId: g.id, materialId: p1.materialId! } });
+      expect(sheetsOfP1.length).toBeGreaterThan(0);
+      for (const sh of sheetsOfP1) {
+        expect(Number(sh.kerfMm)).toBeGreaterThanOrEqual(6);
+        expect(Number(sh.marginMm)).toBeGreaterThanOrEqual(3);
+      }
+      for (let i = 1; i <= (await prisma.cutPlanSheet.count({ where: { planId: g.id } })); i++) {
+        const gc = (await api().get(`/api/cut-plans/${g.id}/sheets/${i}/gcode`).set(auth(admin)).expect(200)).body;
+        expect(gc.errors).toEqual([]);
+      }
       expect(g.offcutsUsed).toBeGreaterThan(0);
       const plan = (await api().get(`/api/cut-plans/${g.id}`).set(auth(admin)).expect(200)).body;
       const fromStock = plan.sheets.filter((s: any) => s.offcut);

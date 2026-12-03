@@ -14,6 +14,7 @@ export interface LabelElement {
   text?: string;
   fontSize?: number;
   bold?: boolean;
+  underline?: boolean;
   align?: 'left' | 'center' | 'right';
   invert?: boolean;
   strokeMm?: number;
@@ -121,12 +122,18 @@ function Text({ el, w, h, vars }: { el: LabelElement; w: number; h: number; vars
       {lines.map((ln, i) => {
         const tw = textWidthMm(ln, size, bold);
         const squeeze = tw > avail && avail > 0;
+        const y = top + lineH * i + size * 0.86;
+        const uw = el.underline && ln ? Math.min(tw, avail) : 0;
+        const ux = anchor === 'middle' ? ax - uw / 2 : anchor === 'end' ? ax - uw : ax;
         return (
-          <text key={i} x={ax} y={top + lineH * i + size * 0.86} fontSize={size} fontFamily={FONT} fontWeight={bold ? 700 : 400}
+          <g key={i}>
+          {uw > 0 && <rect x={ux} y={y + size * 0.1} width={uw} height={Math.max(0.15, size * 0.07)} fill={el.invert ? '#fff' : '#000'} />}
+          <text x={ax} y={y} fontSize={size} fontFamily={FONT} fontWeight={bold ? 700 : 400}
             textAnchor={anchor} fill={el.invert ? '#fff' : '#000'} {...(squeeze ? { textLength: avail, lengthAdjust: 'spacingAndGlyphs' } : {})}
             style={{ whiteSpace: 'pre' }}>
             {ln}
           </text>
+          </g>
         );
       })}
     </>

@@ -133,6 +133,9 @@ export class LotsController {
     return this.prisma.$transaction(async (tx) => {
       const lot = await tx.lot.findUnique({ where: { id } });
       if (!lot) throw new NotFoundException('Lote não encontrado.');
+      if ((to === 'AGUARDANDO_LIBERACAO' || to === 'LIBERADO') && !(await tx.cutPlan.findFirst({ where: { lotId: id, status: 'APROVADO' } }))) {
+        throw new BadRequestException('O lote precisa de um plano de corte aprovado antes de seguir para liberação.');
+      }
       if (!canTransition(lot.status, to)) {
         throw new BadRequestException(
           `Não é possível passar de "${LOT_STATUS_LABELS[lot.status]}" para "${LOT_STATUS_LABELS[to]}".`,

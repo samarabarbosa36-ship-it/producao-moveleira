@@ -1,6 +1,6 @@
 import { Role } from '@prisma/client';
 
-/** Todas as permissões do sistema (Fase 1). Novas fases acrescentam itens aqui. */
+/** Todas as permissões do sistema. Novas fases acrescentam itens aqui. */
 export const PERMISSIONS = {
   'users.manage': 'Gerenciar usuários e permissões',
   'audit.view': 'Consultar log de auditoria',
@@ -12,6 +12,8 @@ export const PERMISSIONS = {
   'lots.view': 'Consultar lotes e peças',
   'lots.status': 'Alterar status de lotes',
   'lots.release': 'Liberar lotes para produção',
+  'cutplans.manage': 'Gerar planos de corte',
+  'cutplans.approve': 'Aprovar planos de corte',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -19,10 +21,10 @@ const ALL = Object.keys(PERMISSIONS) as Permission[];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: ALL,
-  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status'],
+  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage'],
   OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view'],
   ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view'],
-  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view'],
+  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve'],
 };
 
 export const ROLE_LABELS: Record<Role, string> = {

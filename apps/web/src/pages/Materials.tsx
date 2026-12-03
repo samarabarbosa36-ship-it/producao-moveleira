@@ -6,12 +6,13 @@ import { ErrorBox, Loading, Modal } from '../ui';
 
 const GRAIN: Record<string, string> = { NONE: 'Sem veio (gira livre)', LENGTH: 'No comprimento da chapa', WIDTH: 'Na largura da chapa' };
 
-function MaterialForm({ material, onClose, onSaved }: { material?: any; onClose: () => void; onSaved: () => void }) {
-  const m = material ?? {};
+function MaterialForm({ material, machine, onClose, onSaved }: { material?: any; machine?: any; onClose: () => void; onSaved: () => void }) {
+  // Material novo já vem com a chapa, o refilo e a fresa da máquina; o veio fica em branco até escolher.
+  const m = material ?? (machine ? { marginMm: Number(machine.marginMm), kerfMm: Number(machine.kerfMm), sheetFormats: [{ lengthMm: machine.sheetLengthMm, widthMm: machine.sheetWidthMm }] } : {});
   const [f, setF] = useState<Record<string, any>>({
     code: m.code ?? '', name: m.name ?? '', manufacturer: m.manufacturer ?? '', supplier: m.supplier ?? '',
     color: m.color ?? '', pattern: m.pattern ?? '', thicknessMm: m.thicknessMm ?? '', unit: m.unit ?? 'chapa',
-    costPerSheet: m.costPerSheet ?? '', grain: m.grain ?? 'NONE', marginMm: m.marginMm ?? '0', kerfMm: m.kerfMm ?? '0',
+    costPerSheet: m.costPerSheet ?? '', grain: m.grain ?? '', marginMm: m.marginMm ?? '0', kerfMm: m.kerfMm ?? '0',
     stockSheets: m.stockSheets ?? 0, minStockSheets: m.minStockSheets ?? 0, notes: m.notes ?? '',
   });
   const [formats, setFormats] = useState<{ lengthMm: string; widthMm: string }[]>(
@@ -22,6 +23,7 @@ function MaterialForm({ material, onClose, onSaved }: { material?: any; onClose:
 
   const save = async () => {
     setError(null);
+    if (!f.grain) { setError('Escolha o sentido do veio antes de salvar.'); return; }
     const body = {
       ...f,
       costPerSheet: f.costPerSheet === '' ? null : f.costPerSheet,
@@ -51,7 +53,10 @@ function MaterialForm({ material, onClose, onSaved }: { material?: any; onClose:
         {inp('marginMm', 'Margem de segurança (mm)', { inputMode: 'decimal' })}
         {inp('kerfMm', 'Kerf / espessura de corte (mm)', { inputMode: 'decimal' })}
         <label className="f" style={{ flex: '1 1 180px' }}>Sentido do veio
-          <select value={f.grain} onChange={(e) => setF({ ...f, grain: e.target.value })}>{Object.entries(GRAIN).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <select value={f.grain} onChange={(e) => setF({ ...f, grain: e.target.value })} className={f.grain ? '' : 'need-select'}>
+            {!f.grain && <option value="">Escolha o veio…</option>}
+            {Object.entries(GRAIN).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
         </label>
       </div>
       <div className="row" style={{ marginTop: 8 }}>
@@ -82,6 +87,7 @@ export default function Materials() {
   const [inactive, setInactive] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const machine = useLoad(() => api.get<any>('/machines/default'), []);
   const list = useLoad(() => api.get<any[]>(`/materials?q=${encodeURIComponent(search)}&includeInactive=${inactive}`), [search, inactive]);
 
   const deactivate = async (m: any) => {
@@ -137,7 +143,7 @@ export default function Materials() {
           </table>
         </div>
       )}
-      {editing && <MaterialForm material={editing.id ? editing : undefined} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+      {editing && <MaterialForm material={editing.id ? editing : undefined} machine={machine.data} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
     </>
   );
 }

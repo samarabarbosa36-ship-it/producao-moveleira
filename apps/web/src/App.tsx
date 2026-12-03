@@ -14,6 +14,8 @@ import Materials from './pages/Materials';
 import Users from './pages/Users';
 import Audit from './pages/Audit';
 import Offcuts from './pages/Offcuts';
+import MachineSettings from './pages/MachineSettings';
+import { Icon } from './icons';
 import LabelTemplates from './labels/LabelTemplates';
 import LabelEditor from './labels/LabelEditor';
 import LabelPrint from './labels/LabelPrint';
@@ -30,27 +32,43 @@ export default function App() {
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
 
-  const links: [string, string, boolean][] = [
-    ['/', 'Painel', can('lots.view')],
-    ['/importar', 'Importar CSV', can('imports.manage')],
-    ['/importacoes', 'Importações', can('imports.manage')],
-    ['/lotes', 'Lotes', can('lots.view')],
-    ['/projetos', 'Projetos', can('projects.view')],
-    ['/retalhos', 'Retalhos', can('offcuts.view')],
-    ['/etiquetas', 'Etiquetas', can('lots.view')],
-    ['/materiais', 'Materiais', can('materials.view')],
-    ['/usuarios', 'Usuários', can('users.manage')],
-    ['/auditoria', 'Auditoria', can('audit.view')],
+  const groups: [string, [string, string, string, boolean][]][] = [
+    ['Produção', [
+      ['/', 'Painel', 'painel', can('lots.view')],
+      ['/importar', 'Importar CSV', 'importar', can('imports.manage')],
+      ['/importacoes', 'Importações', 'importacoes', can('imports.manage')],
+      ['/lotes', 'Lotes', 'lotes', can('lots.view')],
+      ['/projetos', 'Projetos', 'projetos', can('projects.view')],
+    ]],
+    ['Estoque', [
+      ['/retalhos', 'Retalhos', 'retalhos', can('offcuts.view')],
+      ['/materiais', 'Materiais', 'materiais', can('materials.view')],
+    ]],
+    ['Configurações', [
+      ['/configuracoes', 'Máquina e ferramentas', 'maquina', can('materials.view')],
+      ['/etiquetas', 'Etiquetas', 'etiquetas', can('lots.view')],
+      ['/usuarios', 'Usuários', 'usuarios', can('users.manage')],
+      ['/auditoria', 'Auditoria', 'auditoria', can('audit.view')],
+    ]],
   ];
 
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="brand">Produção Moveleira</div>
+        <div className="brand"><span className="brand-logo">PM</span>Produção Moveleira</div>
         <nav>
-          {links.filter(([, , ok]) => ok).map(([to, label]) => (
-            <NavLink key={to} to={to} end={to === '/'}>{label}</NavLink>
-          ))}
+          {groups.map(([g, items]) => {
+            const ok = items.filter(([, , , show]) => show);
+            if (!ok.length) return null;
+            return (
+              <div key={g} style={{ display: 'contents' }}>
+                <div className="group">{g}</div>
+                {ok.map(([to, label, icon]) => (
+                  <NavLink key={to} to={to} end={to === '/'}><Icon name={icon} />{label}</NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="user">
           <div>{me.name}</div>
@@ -70,6 +88,7 @@ export default function App() {
           <Route path="/projetos" element={<Projects />} />
           <Route path="/projetos/:id" element={<ProjectDetail />} />
           <Route path="/retalhos" element={<Offcuts />} />
+          <Route path="/configuracoes" element={<MachineSettings />} />
           <Route path="/etiquetas" element={<LabelTemplates />} />
           <Route path="/etiquetas/:id" element={<LabelEditor />} />
           <Route path="/materiais" element={<Materials />} />

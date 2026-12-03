@@ -413,6 +413,27 @@ describe('Fluxo de importação (banco real)', () => {
       await api().delete(`/api/machines/${m.id}/tools/${t.body.id}`).set(auth(admin)).expect(200);
     });
 
+    it('gera o G-code de todas as chapas do plano do lote 43 no padrão do Lacut, sem sair da mesa', async () => {
+      const lot = await prisma.lot.findFirstOrThrow({ where: { code: '43' } });
+      const plan = await prisma.cutPlan.findFirstOrThrow({ where: { lotId: lot.id, status: 'APROVADO' }, include: { sheets: true } });
+      let holes = 0;
+      for (const sh of plan.sheets) {
+        const r = (await api().get(`/api/cut-plans/${plan.id}/sheets/${sh.index}/gcode`).set(auth(operador)).expect(200)).body;
+        expect(r.errors).toEqual([]);
+        const lines: string[] = r.content.split('\r\n');
+        expect(lines[0]).toBe('%');
+        expect(lines.slice(-5)).toEqual(['G0 X0.0 Y2750.0', 'M5', 'M30', '%', '']);
+        expect(r.fileName).toMatch(new RegExp(`^L43_${String(sh.index).padStart(4, '0')}_.+\\.nc$`));
+        for (const l of lines.filter((x) => /^G[01] /.test(x))) {
+          const z = /Z(-?[0-9.]+)/.exec(l);
+          if (z) expect(Number(z[1])).toBeGreaterThanOrEqual(-1);
+        }
+        holes += r.stats.holes;
+      }
+      expect(holes).toBeGreaterThan(100);
+      await api().get(`/api/cut-plans/${plan.id}/sheets/999/gcode`).set(auth(operador)).expect(404);
+    });
+
     it('cadastra vários materiais de uma vez com a chapa, o refilo e a fresa da máquina, exigindo o veio', async () => {
       await api().post('/api/materials/bulk').set(auth(admin)).send({ materials: [{ name: 'Teste Lote A 18mm', thicknessMm: 18 }] }).expect(400);
       await api().post('/api/materials').set(auth(admin)).send({ code: 'SEM-VEIO', name: 'x', thicknessMm: 15 }).expect(400);

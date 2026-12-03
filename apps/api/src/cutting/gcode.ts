@@ -1,0 +1,499 @@
+/**
+ * Gerador de G-code para a CNC ALCA (controlador Weihong NcStudio "Panel Furniture Cut System").
+ *
+ * NÃO é um formato inventado: copia linha a linha o padrão dos arquivos .nc que o Lacut gerou para a fábrica
+ * em 03/12 (pasta gcode-exemplos do projeto, "0001_POENTE 15MM - ok" e "0004_POENTE 15MM"). O que foi
+ * conferido nesses arquivos:
+ * - eixos da máquina: X = largura da chapa (1840), Y = comprimento (2750); fim em "G0 X0.0 Y2750.0";
+ * - peça sem giro: X = início da peça + x da usinagem (largura), Y = início + y (comprimento), igual ao Speedy;
+ * - Z0 = mesa: furo/rasgo vão a Z = espessura − profundidade; corte passante a Z−0.2; aproximação a espessura+1;
+ *   altura segura 50;
+ * - ordem: furação (uma ferramenta por vez, furo mais próximo primeiro), "Desbaste" (rasgos), "Corte Small P1"
+ *   (peças pequenas deixando 1 mm de pele), "Corte Small" (acabamento delas com cantos arredondados), "Corte";
+ * - fresa entra em rampa de 50 mm (rasgo: 40 mm) seguindo o próprio contorno; depois de fechar a volta, repassa
+ *   o trecho da rampa com metade do avanço;
+ * - contorno da peça no sentido horário, começando no canto de cima à direita, com um ponto no meio da última
+ *   aresta (o Lacut faz assim); rasgo com 2 passadas da fresa de 6 mm para 7 mm de largura, passando 1 mm das pontas;
+ * - números com 3 casas, só os eixos que mudam, F só quando muda (e de novo depois de cada troca de ferramenta).
+ *
+ * O que o Lacut faz e este gerador ainda NÃO faz igual: o Lacut aproveita a mesma linha de corte entre duas peças
+ * vizinhas (corte comum); aqui cada peça grande é cortada com o próprio contorno (a fresa repassa a linha comum).
+ * Contornos (C1/C2 do Speedy) e rasgos que não vão de ponta a ponta ainda não são gerados: aparecem como aviso.
+ */
+
+export type Pt = [number, number];
+
+export interface GcodeSettings {
+  safeZ: number; // altura segura (Lacut: 50)
+  approachAboveMm: number; // aproximação acima da chapa (Lacut: espessura + 1)
+  cutZ: number; // Z do corte passante (Lacut: -0.2)
+  skinZ: number; // Z da 1ª passada das peças pequenas (Lacut: 1.0, deixa 1 mm de pele)
+  minZ: number; // Z mais baixo permitido para furos (Lacut: -1, furo passante)
+  drillFeed: number; // Lacut: 3000
+  rampFeed: number; // Lacut: 4000
+  cutFeed: number; // Lacut: 10000
+  smallSkinFeed: number; // Lacut: 12000
+  smallCutFeed: number; // Lacut: 8000
+  grooveFeed: number; // Lacut: 12000
+  rampLengthMm: number; // Lacut: 50
+  grooveRampLengthMm: number; // Lacut: 40
+  grooveOvershootMm: number; // Lacut: 1
+  // Peça pequena (corte em duas passadas). O Lacut tratou como pequenas 40×1740, 40×1392 e 121,5×450 e como
+  // grandes 274×732 e maiores; o limite exato do Lacut não é conhecido (a confirmar com o Michael).
+  smallMaxSideMm: number;
+  smallMaxAreaM2: number;
+  parkX: number; // Lacut: 0
+  parkY: number; // Lacut: 2750
+}
+
+export const LACUT_DEFAULTS: GcodeSettings = {
+  safeZ: 50,
+  approachAboveMm: 1,
+  cutZ: -0.2,
+  skinZ: 1,
+  minZ: -1,
+  drillFeed: 3000,
+  rampFeed: 4000,
+  cutFeed: 10000,
+  smallSkinFeed: 12000,
+  smallCutFeed: 8000,
+  grooveFeed: 12000,
+  rampLengthMm: 50,
+  grooveRampLengthMm: 40,
+  grooveOvershootMm: 1,
+  smallMaxSideMm: 200,
+  smallMaxAreaM2: 0.1,
+  parkX: 0,
+  parkY: 2750,
+};
+
+/** Junta o que estiver salvo em machine.machining.gcode com os padrões do Lacut. */
+export function settingsFrom(saved: unknown, machineAxisY?: number | null): GcodeSettings {
+  const s: GcodeSettings = { ...LACUT_DEFAULTS, ...(machineAxisY ? { parkY: machineAxisY } : {}) };
+  if (saved && typeof saved === 'object') {
+    for (const [k, v] of Object.entries(saved as Record<string, unknown>)) {
+      if (k in s && typeof v === 'number' && Number.isFinite(v)) (s as unknown as Record<string, number>)[k] = v;
+    }
+  }
+  return s;
+}
+
+export interface GcodeTool {
+  number: number; // posição no magazine: T e H
+  name: string;
+  diameterMm: number;
+  rpm: number;
+}
+
+export interface GcodePlacement {
+  label: string; // ex.: "3.7 · 222375"
+  pieceLengthMm: number;
+  pieceWidthMm: number;
+  thicknessMm: number;
+  machining: unknown;
+  xMm: number; // posição no plano: ao longo do comprimento da chapa
+  yMm: number; // ao longo da largura
+  rotated: boolean;
+}
+
+export interface GcodeSheet {
+  marginMm: number;
+  kerfMm: number;
+  placements: GcodePlacement[];
+}
+
+export interface GcodeMachine {
+  axisXMm: number;
+  axisYMm: number;
+  drills: GcodeTool[]; // brocas, escolhidas pelo diâmetro do furo
+  router: GcodeTool | null; // fresa de corte (também faz os rasgos, como no Lacut)
+}
+
+export interface GcodeResult {
+  lines: string[];
+  errors: string[]; // impedem o arquivo
+  warnings: string[]; // o arquivo sai, mas falta algo
+  stats: { holes: number; grooves: number; smallPieces: number; pieces: number; skipped: number };
+}
+
+const CM = 10;
+const EPS = 1e-6;
+const r1 = (v: number) => Math.round(v * 10 + 1e-9) / 10; // o Lacut arredonda as medidas do Speedy a 0,1 mm
+const fmt = (v: number) => (Math.abs(v) < 0.0005 ? 0 : v).toFixed(3);
+const dist = (a: Pt, b: Pt) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const same = (a: Pt, b: Pt) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1] - b[1]) < EPS;
+const diamLabel = (d: number) => String(Number(d.toFixed(2)));
+
+/** Escreve as linhas como o Lacut: só eixos que mudaram, F só quando muda. */
+class Writer {
+  lines: string[] = [];
+  x?: string;
+  y?: string;
+  z?: string;
+  f?: string;
+  raw(s: string) {
+    this.lines.push(s);
+  }
+  pos(): Pt {
+    return [this.x === undefined ? 0 : Number(this.x), this.y === undefined ? 0 : Number(this.y)];
+  }
+  move(g: 0 | 1, p: { x?: number; y?: number; z?: number }, feed?: number) {
+    const parts = [`G${g}`];
+    for (const k of ['x', 'y', 'z'] as const) {
+      const v = p[k];
+      if (v === undefined) continue;
+      const s = fmt(v);
+      if (this[k] !== s) {
+        parts.push(`${k.toUpperCase()}${s}`);
+        this[k] = s;
+      }
+    }
+    if (parts.length === 1) return;
+    if (g === 1 && feed !== undefined && this.f !== fmt(feed)) {
+      parts.push(`F${fmt(feed)}`);
+      this.f = fmt(feed);
+    }
+    this.lines.push(parts.join(' '));
+  }
+}
+
+/** Ponto a uma distância d ao longo da polilinha (d a partir do começo). */
+function splitAt(path: Pt[], d: number): { index: number; point: Pt } {
+  let acc = 0;
+  for (let i = 1; i < path.length; i++) {
+    const len = dist(path[i - 1], path[i]);
+    if (acc + len >= d - EPS) {
+      const t = len < EPS ? 0 : (d - acc) / len;
+      return { index: i, point: [path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t] };
+    }
+    acc += len;
+  }
+  return { index: path.length - 1, point: path[path.length - 1] };
+}
+
+function pathLength(path: Pt[]) {
+  let s = 0;
+  for (let i = 1; i < path.length; i++) s += dist(path[i - 1], path[i]);
+  return s;
+}
+
+interface Loop {
+  path: Pt[]; // fechado: começa e termina em P0
+  start: Pt; // ponto de início da rampa
+  ramp: Pt[]; // de start até P0
+  body: Pt[]; // de P0 até start (sem P0)
+  redo: Pt[]; // depois de start até P0
+}
+
+/** Prepara a volta como o Lacut: rampa no fim do contorno, volta completa, repasse do trecho da rampa. */
+function makeLoop(path: Pt[], rampLen: number): Loop {
+  const clean: Pt[] = [path[0]];
+  for (const p of path.slice(1)) if (!same(p, clean[clean.length - 1])) clean.push(p);
+  const total = pathLength(clean);
+  if (total <= rampLen + EPS) {
+    return { path: clean, start: clean[0], ramp: clean.slice(1), body: clean.slice(1), redo: [] };
+  }
+  const { index, point } = splitAt(clean, total - rampLen);
+  const before = clean.slice(1, index);
+  const after = clean.slice(index);
+  const startIsVertex = same(point, clean[index]);
+  return {
+    path: clean,
+    start: point,
+    ramp: startIsVertex ? after.slice(1) : after,
+    body: startIsVertex ? [...before, point] : [...before, point],
+    redo: startIsVertex ? after.slice(1) : after,
+  };
+}
+
+function cutLoop(w: Writer, loop: Loop, zApproach: number, zCut: number, feed: number, s: GcodeSettings) {
+  w.move(0, { x: loop.start[0], y: loop.start[1], z: s.safeZ });
+  w.move(0, { z: zApproach });
+  const rampTotal = pathLength([loop.start, ...loop.ramp]);
+  let acc = 0;
+  let prev = loop.start;
+  loop.ramp.forEach((p, i) => {
+    acc += dist(prev, p);
+    prev = p;
+    const z = i === loop.ramp.length - 1 || rampTotal < EPS ? zCut : zApproach - ((zApproach - zCut) * acc) / rampTotal;
+    w.move(1, { x: p[0], y: p[1], z }, s.rampFeed);
+  });
+  loop.body.forEach((p) => w.move(1, { x: p[0], y: p[1] }, feed));
+  loop.redo.forEach((p) => w.move(1, { x: p[0], y: p[1] }, feed / 2));
+  w.move(0, { z: s.safeZ });
+}
+
+/** Contorno de corte do Lacut: centro da fresa a r da peça, horário, começando em cima à direita, ponto no meio da aresta de cima. */
+function sharpContour(x0: number, y0: number, x1: number, y1: number, r: number): Pt[] {
+  const a = x0 - r, b = x1 + r, c = y0 - r, d = y1 + r;
+  return [[b, d], [b, c], [a, c], [a, d], [(a + b) / 2, d], [b, d]];
+}
+
+/** Acabamento das peças pequenas: cantos arredondados (10 segmentos por canto), começando no meio da aresta de cima. */
+function roundContour(x0: number, y0: number, x1: number, y1: number, r: number): Pt[] {
+  const mid: Pt = [(x0 + x1) / 2, y1 + r];
+  const arc = (cx: number, cy: number, fromDeg: number): Pt[] => {
+    const pts: Pt[] = [];
+    for (let k = 1; k <= 10; k++) {
+      const t = ((fromDeg - 9 * k) * Math.PI) / 180;
+      pts.push([cx + r * Math.cos(t), cy + r * Math.sin(t)]);
+    }
+    return pts;
+  };
+  return [
+    mid,
+    [x1, y1 + r], ...arc(x1, y1, 90),
+    [x1 + r, y0], ...arc(x1, y0, 0),
+    [x0, y0 - r], ...arc(x0, y0, -90),
+    [x0 - r, y1], ...arc(x0, y1, 180),
+    mid,
+  ];
+}
+
+/** Rasgo: retângulo dos centros da fresa, anti-horário a partir do canto de baixo à direita (como no Lacut). */
+function grooveContour(x0: number, y0: number, x1: number, y1: number): Pt[] {
+  return [[x1, y0], [x1, y1], [x0, y1], [x0, y0], [x1, y0]];
+}
+
+interface Hole { x: number; y: number; z: number; d: number }
+interface Groove { x0: number; y0: number; x1: number; y1: number; z: number }
+interface Rect { x0: number; y0: number; x1: number; y1: number; small: boolean; label: string }
+
+function nearestOrder<T>(items: T[], startOf: (t: T) => Pt, endOf: (t: T) => Pt, from: Pt): T[] {
+  const left = [...items];
+  const out: T[] = [];
+  let cur = from;
+  while (left.length) {
+    let best = 0;
+    let bd = Infinity;
+    left.forEach((it, i) => {
+      const d = dist(cur, startOf(it));
+      if (d < bd - EPS) {
+        bd = d;
+        best = i;
+      }
+    });
+    const [it] = left.splice(best, 1);
+    out.push(it);
+    cur = endOf(it);
+  }
+  return out;
+}
+
+export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings = LACUT_DEFAULTS): GcodeResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const stats = { holes: 0, grooves: 0, smallPieces: 0, pieces: 0, skipped: 0 };
+  const router = machine.router;
+  if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
+  const r = router ? router.diameterMm / 2 : 3;
+  if (router && sheet.kerfMm + EPS < router.diameterMm) {
+    errors.push(`O espaço entre peças do plano (${sheet.kerfMm} mm) é menor que a fresa (${router.diameterMm} mm): o corte de uma peça entraria na vizinha.`);
+  }
+  if (router && sheet.marginMm + EPS < r) errors.push(`O refilo do plano (${sheet.marginMm} mm) é menor que o raio da fresa.`);
+  if (router && !router.rpm) errors.push(`A fresa "${router.name}" está sem rotação (RPM) cadastrada.`);
+
+  const holes: Hole[] = [];
+  const grooves: Groove[] = [];
+  const rects: Rect[] = [];
+  const skip = (label: string, why: string) => {
+    stats.skipped++;
+    warnings.push(`${label}: ${why}`);
+  };
+
+  let sideHoles = 0;
+  for (const pl of sheet.placements) {
+    const L = pl.pieceLengthMm;
+    const W = pl.pieceWidthMm;
+    const T = pl.thicknessMm;
+    if (!(T > 0)) {
+      errors.push(`${pl.label}: peça sem espessura.`);
+      continue;
+    }
+    const m = pl.machining && typeof pl.machining === 'object' ? (pl.machining as Record<string, unknown>) : {};
+    const opsOf = (f: string) => (Array.isArray(m[f]) ? (m[f] as Record<string, any>[]) : []);
+    const flipped = opsOf('A').length === 0 && opsOf('B').length > 0;
+    const face = flipped ? 'B' : 'A';
+    // Sistema da máquina: X0/Y0 = canto da peça. Sem giro: X = largura, Y = comprimento.
+    const X0 = pl.yMm;
+    const Y0 = pl.xMm;
+    const map = (lx: number, ly: number): Pt => {
+      const fx = flipped ? W - lx : lx;
+      return pl.rotated ? [X0 + L - ly, Y0 + fx] : [X0 + fx, Y0 + ly];
+    };
+    const px1 = X0 + (pl.rotated ? L : W);
+    const py1 = Y0 + (pl.rotated ? W : L);
+    const small = Math.min(L, W) < s.smallMaxSideMm || (L * W) / 1e6 < s.smallMaxAreaM2;
+    rects.push({ x0: X0, y0: Y0, x1: px1, y1: py1, small, label: pl.label });
+    stats.pieces++;
+    if (small) stats.smallPieces++;
+
+    if (opsOf('A').length && opsOf('B').length) {
+      skip(pl.label, `tem usinagem nas faces A e B; vai a face A para cima e as ${opsOf('B').length} usinagens da face B não saem na CNC.`);
+    }
+    sideHoles += ['C', 'D', 'E', 'F'].reduce((n, f) => n + opsOf(f).length, 0);
+    const contours = new Map<string, number>();
+
+    for (const op of opsOf(face)) {
+      const t = String(op.t ?? '');
+      if (t.startsWith('F') && typeof op.x === 'number' && typeof op.y === 'number') {
+        const lx = r1(op.x * CM);
+        const ly = r1(op.y * CM);
+        const d = r1((op.d ?? 0) * CM);
+        const depth = r1((op.z ?? 0) * CM);
+        const where = `furo ${diamLabel(d)} mm em x ${lx} y ${ly}`;
+        if (lx - d / 2 < -0.5 || lx + d / 2 > W + 0.5 || ly - d / 2 < -0.5 || ly + d / 2 > L + 0.5) {
+          skip(pl.label, `${where} cai fora da peça; não foi feito. Confira no Speedy.`);
+          continue;
+        }
+        if (!(depth > 0)) {
+          skip(pl.label, `${where} sem profundidade; não foi feito.`);
+          continue;
+        }
+        if (!machine.drills.some((tl) => Math.abs(tl.diameterMm - d) < 0.01)) {
+          skip(pl.label, `${where}: nenhuma broca de ${diamLabel(d)} mm cadastrada; não foi feito.`);
+          continue;
+        }
+        let z = T - depth;
+        if (z < s.minZ - EPS) {
+          warnings.push(`${pl.label}: ${where} pede ${depth} mm de fundo numa peça de ${T} mm; limitado a Z${fmt(s.minZ)} (passante).`);
+          z = s.minZ;
+        }
+        const [X, Y] = map(lx, ly);
+        holes.push({ x: X, y: Y, z, d });
+      } else if (t.startsWith('R') && typeof op.x1 === 'number' && typeof op.x2 === 'number' && typeof op.y === 'number') {
+        const a = r1(Math.min(op.x1, op.x2) * CM);
+        const b = r1(Math.max(op.x1, op.x2) * CM);
+        const edge = r1(op.y * CM);
+        const d = r1((op.d ?? 0) * CM);
+        const depth = r1((op.z ?? 0) * CM);
+        const where = `rasgo ${diamLabel(d)} mm em y ${edge}`;
+        if (!router) continue;
+        if (!(a <= 0.5 && b >= L - 0.5)) {
+          skip(pl.label, `${where} não vai de ponta a ponta (${a} a ${b} mm); ainda não é gerado, faça à parte.`);
+          continue;
+        }
+        if (edge < -0.5 || edge + d > W + 0.5) {
+          skip(pl.label, `${where} cai fora da peça; não foi feito.`);
+          continue;
+        }
+        if (d + EPS < router.diameterMm || d > 2 * router.diameterMm + EPS) {
+          skip(pl.label, `${where}: largura não serve para a fresa de ${router.diameterMm} mm; não foi feito.`);
+          continue;
+        }
+        if (!(depth > 0) || T - depth < 0) {
+          skip(pl.label, `${where} com profundidade ${depth} mm inválida; não foi feito.`);
+          continue;
+        }
+        // Centros da fresa na largura (lado de baixo do rasgo = y do Speedy) e ponta a ponta com 1 mm de sobra.
+        const lc1 = edge + r;
+        const lc2 = edge + d - r;
+        const e1 = a - s.grooveOvershootMm;
+        const e2 = b + s.grooveOvershootMm;
+        const p = [map(lc1, e1), map(lc2, e2)];
+        grooves.push({
+          x0: Math.min(p[0][0], p[1][0]), x1: Math.max(p[0][0], p[1][0]),
+          y0: Math.min(p[0][1], p[1][1]), y1: Math.max(p[0][1], p[1][1]),
+          z: T - depth,
+        });
+      } else if (t.startsWith('C')) {
+        contours.set(t, (contours.get(t) ?? 0) + 1);
+      }
+    }
+    for (const [t, n] of contours) skip(pl.label, `${n} contorno(s)/rebaixo(s) ${t} ainda não são gerados; faça à parte.`);
+  }
+
+  if (sideHoles) warnings.push(`${sideHoles} furo(s) de lateral (faces C a F) não são feitos na CNC, como no Lacut.`);
+
+  const w = new Writer();
+  w.raw('%');
+  let tool: number | null = null;
+  const useTool = (tl: GcodeTool, isRouter: boolean) => {
+    if (tool === tl.number) return;
+    w.raw('(#### TROCA DE FERRAMENTAS ####)');
+    w.raw(`(#### FERRAMENTA: ${tl.name} - ${tl.diameterMm.toFixed(2)}mm ####)`);
+    if (isRouter) w.raw('M5');
+    w.raw(`T${tl.number} M6`);
+    w.raw(`S${tl.rpm} M3`);
+    w.raw(`G43 H${tl.number} M8`);
+    w.raw(isRouter ? `G0 Z${s.safeZ.toFixed(1)} ` : `G0 Z${s.safeZ.toFixed(1)}`);
+    w.f = undefined;
+    tool = tl.number;
+  };
+
+  // Aproximação: espessura + 1 (Lacut: Z16 na chapa de 15).
+  const zApproachAll = Math.max(...sheet.placements.map((p) => p.thicknessMm), 0) + s.approachAboveMm;
+
+  // 1) Furação: brocas maiores primeiro; furo mais próximo primeiro.
+  const diams = [...new Set(holes.map((h) => h.d))].sort((a, b) => b - a);
+  for (const d of diams) {
+    const tl = machine.drills.find((t) => Math.abs(t.diameterMm - d) < 0.01)!;
+    w.raw(`(#### Furação B${diamLabel(d)}mm ####)`);
+    useTool(tl, false);
+    for (const h of nearestOrder(holes.filter((x) => x.d === d), (x) => [x.x, x.y], (x) => [x.x, x.y], w.pos())) {
+      w.move(0, { x: h.x, y: h.y, z: s.safeZ });
+      w.move(0, { z: zApproachAll });
+      w.move(1, { z: h.z }, s.drillFeed);
+      w.move(0, { z: s.safeZ });
+      stats.holes++;
+    }
+  }
+
+  if (router) {
+    // 2) Rasgos.
+    if (grooves.length) {
+      w.raw('(#### Desbaste ####)');
+      useTool(router, true);
+      const loops = grooves.map((g) => ({ g, loop: makeLoop(grooveContour(g.x0, g.y0, g.x1, g.y1), s.grooveRampLengthMm) }));
+      for (const { g, loop } of nearestOrder(loops, (l) => l.loop.start, (l) => l.loop.path[0], w.pos())) {
+        cutLoop(w, loop, zApproachAll, g.z, s.grooveFeed, s);
+        stats.grooves++;
+      }
+    }
+    // 3) Peças pequenas: 1ª passada deixando pele, depois acabamento.
+    const smalls = rects.filter((x) => x.small);
+    if (smalls.length) {
+      w.raw('(#### Corte Small P1 ####)');
+      useTool(router, true);
+      const loops = smalls.map((x) => makeLoop(sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
+      for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.skinZ, s.smallSkinFeed, s);
+      w.raw('(#### Corte Small ####)');
+      const fin = smalls.map((x) => makeLoop(roundContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
+      for (const loop of nearestOrder(fin, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.smallCutFeed, s);
+    }
+    // 4) Peças grandes.
+    const bigs = rects.filter((x) => !x.small);
+    if (bigs.length) {
+      w.raw('(#### Corte ####)');
+      useTool(router, true);
+      const loops = bigs.map((x) => makeLoop(sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
+      for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s);
+    }
+  }
+
+  w.raw(`G0 X${s.parkX.toFixed(1)} Y${s.parkY.toFixed(1)}`);
+  w.raw('M5');
+  w.raw('M30');
+  w.raw('%');
+
+  // Conferência final: nada fora da mesa e nenhum Z abaixo do permitido.
+  const lowest = Math.min(s.cutZ, s.minZ);
+  for (const line of w.lines) {
+    const get = (a: string) => {
+      const mm = new RegExp(`${a}(-?[0-9.]+)`).exec(line);
+      return mm ? Number(mm[1]) : undefined;
+    };
+    if (!/^G[01] /.test(line)) continue;
+    const X = get('X'), Y = get('Y'), Z = get('Z');
+    if (X !== undefined && (X < -EPS || X > machine.axisXMm + EPS)) errors.push(`Linha "${line}" sai da mesa em X (0 a ${machine.axisXMm}).`);
+    if (Y !== undefined && (Y < -EPS || Y > machine.axisYMm + EPS)) errors.push(`Linha "${line}" sai da mesa em Y (0 a ${machine.axisYMm}).`);
+    if (Z !== undefined && Z < lowest - EPS) errors.push(`Linha "${line}" desce abaixo de Z${fmt(lowest)}.`);
+  }
+  return { lines: w.lines, errors: [...new Set(errors)].slice(0, 50), warnings, stats };
+}
+
+/** Nome do arquivo no padrão do Lacut ("0001_POENTE 15MM.nc"), com o lote na frente para não misturar lotes. */
+export function gcodeFileName(lotCode: string, sheetIndex: number, materialName: string) {
+  const clean = (v: string) => v.replace(/[\\/:*?"<>|]+/g, '-').trim();
+  return `L${clean(lotCode)}_${String(sheetIndex).padStart(4, '0')}_${clean(materialName).toUpperCase()}.nc`;
+}

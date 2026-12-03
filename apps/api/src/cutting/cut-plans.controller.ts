@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { CutPlansService } from './cut-plans.service';
 
@@ -22,6 +22,12 @@ export class CutPlansController {
   @RequirePermissions('lots.view')
   get(@Param('planId') planId: string) {
     return this.plans.get(planId);
+  }
+
+  @Get('cut-plans/:planId/sheets/:index/gcode')
+  @RequirePermissions('lots.view')
+  gcode(@Param('planId') planId: string, @Param('index', ParseIntPipe) index: number) {
+    return this.plans.gcode(planId, index);
   }
 
   @Post('cut-plans/:planId/approve')

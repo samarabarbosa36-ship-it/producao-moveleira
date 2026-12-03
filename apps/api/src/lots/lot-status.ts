@@ -15,8 +15,8 @@ export const LOT_STATUS_LABELS: Record<LotStatus, string> = {
 };
 
 /**
- * Transições permitidas. PLANO_GERADO depende do módulo de plano de corte (Fase 2),
- * por isso na Fase 1 não é possível chegar a ele manualmente.
+ * Transições manuais permitidas. PLANO_GERADO só é alcançado gerando um plano de corte, e
+ * AGUARDANDO_LIBERACAO/LIBERADO exigem um plano aprovado (ver CutPlansService e LotsController).
  */
 export const LOT_TRANSITIONS: Record<LotStatus, LotStatus[]> = {
   AGUARDANDO_IMPORTACAO: ['IMPORTADO', 'CANCELADO'],

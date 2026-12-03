@@ -5,7 +5,17 @@ cadastro de materiais e projetos, e (nas próximas fases) plano de corte, etique
 
 Planejamento completo: documento "Plataforma de Produção Moveleira — Análise e Planejamento".
 
-## Estado atual: Fase 1
+## Fase 2: plano de corte
+
+- Otimizador de corte (MaxRects, várias ordenações) por material, usando a chapa, o refilo (margem), a fresa (kerf)
+  e o veio cadastrados no material. Sem veio, gira a peça se ajudar (salvo se o CSV proibir).
+- Cada geração cria uma versão; as anteriores ficam no histórico. Aprovação por permissão; o lote só segue para
+  liberação com um plano aprovado. Peças sem chapa cadastrada (ex.: retalho) ficam listadas fora do plano.
+- Tela com as chapas desenhadas em escala, aproveitamento, retalhos aproveitáveis e impressão.
+- Desenho das usinagens das faces A e B (valores do arquivo lidos em cm × 10), com alerta de usinagem fora da peça.
+- O plano ainda **não** é enviado à CNC: hoje o Lacut gera o programa da máquina e o formato dele não é conhecido.
+
+## Fase 1
 
 - Banco PostgreSQL com integridade referencial e log de auditoria.
 - Login com perfis (Administrador, Projetista, Operador CNC, Almoxarife, Gestor) e permissões individuais.
@@ -38,6 +48,10 @@ npm run start:dev                            # API em http://localhost:3000/api
 # em outro terminal
 npm run dev -w apps/web                      # interface em http://localhost:5173
 ```
+
+## Instalar no servidor Windows da fábrica
+
+Veja [docs/INSTALACAO-WINDOWS.md](docs/INSTALACAO-WINDOWS.md) (Windows Server 2022, sem Docker, com backup diário).
 
 ## Rodar com Docker (servidor na nuvem)
 

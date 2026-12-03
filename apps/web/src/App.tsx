@@ -7,6 +7,7 @@ import ImportPreview from './pages/ImportPreview';
 import Imports from './pages/Imports';
 import Lots from './pages/Lots';
 import LotDetail from './pages/LotDetail';
+import CutPlan from './pages/CutPlan';
 import Projects from './pages/Projects';
 import ProjectDetail from './pages/ProjectDetail';
 import Materials from './pages/Materials';
@@ -56,6 +57,7 @@ export default function App() {
           <Route path="/importacoes/:id" element={<ImportPreview />} />
           <Route path="/lotes" element={<Lots />} />
           <Route path="/lotes/:id" element={<LotDetail />} />
+          <Route path="/lotes/:id/plano" element={<CutPlan />} />
           <Route path="/projetos" element={<Projects />} />
           <Route path="/projetos/:id" element={<ProjectDetail />} />
           <Route path="/materiais" element={<Materials />} />

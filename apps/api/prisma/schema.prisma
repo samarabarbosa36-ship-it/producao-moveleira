@@ -19,33 +19,35 @@ enum Role {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         Role
+  id                 String   @id @default(uuid())
+  name               String
+  email              String   @unique
+  passwordHash       String
+  role               Role
   // Permissões extras concedidas individualmente, além das do perfil.
   extraPermissions   String[] @default([])
   // Permissões retiradas individualmente do perfil.
   revokedPermissions String[] @default([])
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-  auditLogs AuditLog[]
-  imports   Import[]
-  lotEvents LotEvent[]
+  auditLogs        AuditLog[]
+  imports          Import[]
+  lotEvents        LotEvent[]
+  cutPlansCreated  CutPlan[]  @relation("CutPlanCreatedBy")
+  cutPlansApproved CutPlan[]  @relation("CutPlanApprovedBy")
 }
 
 model AuditLog {
-  id         BigInt   @id @default(autoincrement())
-  at         DateTime @default(now())
-  userId     String?
-  user       User?    @relation(fields: [userId], references: [id])
-  action     String
-  entity     String
-  entityId   String?
-  details    Json?
+  id       BigInt   @id @default(autoincrement())
+  at       DateTime @default(now())
+  userId   String?
+  user     User?    @relation(fields: [userId], references: [id])
+  action   String
+  entity   String
+  entityId String?
+  details  Json?
 
   @@index([entity, entityId])
   @@index([at])
@@ -58,29 +60,30 @@ enum GrainDirection {
 }
 
 model Material {
-  id            String         @id @default(uuid())
-  code          String         @unique
-  name          String
-  manufacturer  String?
-  supplier      String?
-  color         String?
-  pattern       String?
-  thicknessMm   Decimal        @db.Decimal(8, 3)
-  unit          String         @default("chapa")
-  costPerSheet  Decimal?       @db.Decimal(12, 2)
-  grain         GrainDirection @default(NONE)
-  marginMm      Decimal        @default(0) @db.Decimal(8, 3)
-  kerfMm        Decimal        @default(0) @db.Decimal(8, 3)
-  stockSheets   Int            @default(0)
-  minStockSheets Int           @default(0)
-  notes         String?
-  active        Boolean        @default(true)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id             String         @id @default(uuid())
+  code           String         @unique
+  name           String
+  manufacturer   String?
+  supplier       String?
+  color          String?
+  pattern        String?
+  thicknessMm    Decimal        @db.Decimal(8, 3)
+  unit           String         @default("chapa")
+  costPerSheet   Decimal?       @db.Decimal(12, 2)
+  grain          GrainDirection @default(NONE)
+  marginMm       Decimal        @default(0) @db.Decimal(8, 3)
+  kerfMm         Decimal        @default(0) @db.Decimal(8, 3)
+  stockSheets    Int            @default(0)
+  minStockSheets Int            @default(0)
+  notes          String?
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
-  sheetFormats SheetFormat[]
-  aliases      MaterialAlias[]
-  pieces       Piece[]
+  sheetFormats  SheetFormat[]
+  aliases       MaterialAlias[]
+  pieces        Piece[]
+  cutPlanSheets CutPlanSheet[]
 }
 
 // Dimensões comerciais de chapa disponíveis para um material.
@@ -105,28 +108,28 @@ model MaterialAlias {
 }
 
 model Project {
-  id         String   @id @default(uuid())
+  id        String   @id @default(uuid())
   // Código único do projeto, respeitando o identificador original (Dinabox/Speedy).
-  code       String   @unique
-  name       String
-  client     String?
-  notes      String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  code      String   @unique
+  name      String
+  client    String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   lots Lot[]
 }
 
 // Modelo de importação reutilizável: campo do sistema -> nomes de coluna aceitos.
 model ImportTemplate {
-  id         String   @id @default(uuid())
-  name       String   @unique
-  delimiter  String   @default(";")
-  encoding   String?  // null = detectar automaticamente
-  mapping    Json
-  isDefault  Boolean  @default(false)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id        String   @id @default(uuid())
+  name      String   @unique
+  delimiter String   @default(";")
+  encoding  String? // null = detectar automaticamente
+  mapping   Json
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   imports Import[]
 }
@@ -150,35 +153,35 @@ enum ImportStatus {
 }
 
 model Import {
-  id           String         @id @default(uuid())
-  status       ImportStatus   @default(PREVIEW)
-  fileId       String
-  file         ImportFile     @relation(fields: [fileId], references: [id])
-  templateId   String?
-  template     ImportTemplate? @relation(fields: [templateId], references: [id])
-  delimiter    String
-  encoding     String
-  headers      String[]
-  mapping      Json
-  createdById  String
-  createdBy    User           @relation(fields: [createdById], references: [id])
-  createdAt    DateTime       @default(now())
-  confirmedAt  DateTime?
+  id          String          @id @default(uuid())
+  status      ImportStatus    @default(PREVIEW)
+  fileId      String
+  file        ImportFile      @relation(fields: [fileId], references: [id])
+  templateId  String?
+  template    ImportTemplate? @relation(fields: [templateId], references: [id])
+  delimiter   String
+  encoding    String
+  headers     String[]
+  mapping     Json
+  createdById String
+  createdBy   User            @relation(fields: [createdById], references: [id])
+  createdAt   DateTime        @default(now())
+  confirmedAt DateTime?
 
   rows ImportRow[]
   lot  Lot?
 }
 
 model ImportRow {
-  id         String   @id @default(uuid())
-  importId   String
-  import     Import   @relation(fields: [importId], references: [id], onDelete: Cascade)
-  rowNumber  Int      // linha no arquivo (1 = cabeçalho)
+  id        String  @id @default(uuid())
+  importId  String
+  import    Import  @relation(fields: [importId], references: [id], onDelete: Cascade)
+  rowNumber Int // linha no arquivo (1 = cabeçalho)
   // Linha original exatamente como veio no arquivo: {coluna: valor}.
-  original   Json
+  original  Json
   // Correções feitas pelo usuário antes de confirmar: {campo: valor}.
-  overrides  Json     @default("{}")
-  excluded   Boolean  @default(false)
+  overrides Json    @default("{}")
+  excluded  Boolean @default(false)
 
   piece Piece?
 
@@ -200,55 +203,56 @@ enum LotStatus {
 }
 
 model Lot {
-  id          String    @id @default(uuid())
-  code        String    // número do lote no Speedy
-  projectId   String
-  project     Project   @relation(fields: [projectId], references: [id])
-  client      String?
-  status      LotStatus @default(IMPORTADO)
-  importId    String    @unique
-  import      Import    @relation(fields: [importId], references: [id])
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id        String    @id @default(uuid())
+  code      String // número do lote no Speedy
+  projectId String
+  project   Project   @relation(fields: [projectId], references: [id])
+  client    String?
+  status    LotStatus @default(IMPORTADO)
+  importId  String    @unique
+  import    Import    @relation(fields: [importId], references: [id])
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
-  pieces Piece[]
-  events LotEvent[]
+  pieces   Piece[]
+  events   LotEvent[]
+  cutPlans CutPlan[]
 
   @@index([code])
 }
 
 model LotEvent {
-  id        BigInt   @id @default(autoincrement())
-  lotId     String
-  lot       Lot      @relation(fields: [lotId], references: [id])
-  at        DateTime @default(now())
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id])
-  type      String
+  id         BigInt     @id @default(autoincrement())
+  lotId      String
+  lot        Lot        @relation(fields: [lotId], references: [id])
+  at         DateTime   @default(now())
+  userId     String?
+  user       User?      @relation(fields: [userId], references: [id])
+  type       String
   fromStatus LotStatus?
   toStatus   LotStatus?
-  note      String?
+  note       String?
 }
 
 model Piece {
-  id            String   @id @default(uuid())
-  lotId         String
-  lot           Lot      @relation(fields: [lotId], references: [id])
-  importRowId   String   @unique
-  importRow     ImportRow @relation(fields: [importRowId], references: [id])
+  id          String    @id @default(uuid())
+  lotId       String
+  lot         Lot       @relation(fields: [lotId], references: [id])
+  importRowId String    @unique
+  importRow   ImportRow @relation(fields: [importRowId], references: [id])
 
   // Identificadores originais (nunca reescritos).
-  externalId    String   // "Nome do Ficheiro"
-  pieceCode     String?  // "IdPeca" (P1, P2...)
-  moduleCode    String?  // "ID Modulo"
+  externalId      String // "Nome do Ficheiro"
+  pieceCode       String? // "IdPeca" (P1, P2...)
+  moduleCode      String? // "ID Modulo"
   furnitureNumber String? // "Numero do Movel"
-  groupCode     String?  // "ID grupo projeto"
-  qrcode        String?
+  groupCode       String? // "ID grupo projeto"
+  qrcode          String?
 
   name          String
-  lengthMm      Decimal  @db.Decimal(10, 3)
-  widthMm       Decimal  @db.Decimal(10, 3)
-  thicknessMm   Decimal  @db.Decimal(8, 3)
+  lengthMm      Decimal   @db.Decimal(10, 3)
+  widthMm       Decimal   @db.Decimal(10, 3)
+  thicknessMm   Decimal   @db.Decimal(8, 3)
   quantity      Int
   materialId    String?
   material      Material? @relation(fields: [materialId], references: [id])
@@ -268,8 +272,80 @@ model Piece {
   machining     Json?
   manufacturer  String?
   productLine   String?
-  createdAt     DateTime @default(now())
+  createdAt     DateTime  @default(now())
+
+  placements CutPlanPlacement[]
 
   @@unique([lotId, externalId])
   @@index([externalId])
+}
+
+// ---------- Fase 2: plano de corte ----------
+
+enum CutPlanStatus {
+  RASCUNHO // gerado, ainda não aprovado
+  APROVADO // plano válido do lote (no máximo um por lote)
+  SUBSTITUIDO // versão anterior, mantida para histórico
+}
+
+// Cada geração cria uma nova versão; versões antigas nunca são apagadas.
+model CutPlan {
+  id           String        @id @default(uuid())
+  lotId        String
+  lot          Lot           @relation(fields: [lotId], references: [id])
+  version      Int
+  status       CutPlanStatus @default(RASCUNHO)
+  // Parâmetros usados (cópia do cadastro de materiais no momento da geração).
+  params       Json
+  // Peças que ficaram fora do plano, com o motivo.
+  unplaced     Json
+  notes        String?
+  createdById  String
+  createdBy    User          @relation("CutPlanCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime      @default(now())
+  approvedById String?
+  approvedBy   User?         @relation("CutPlanApprovedBy", fields: [approvedById], references: [id])
+  approvedAt   DateTime?
+
+  sheets CutPlanSheet[]
+
+  @@unique([lotId, version])
+}
+
+model CutPlanSheet {
+  id          String   @id @default(uuid())
+  planId      String
+  plan        CutPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  index       Int // 1, 2, 3... dentro do plano
+  materialId  String
+  material    Material @relation(fields: [materialId], references: [id])
+  lengthMm    Decimal  @db.Decimal(10, 3)
+  widthMm     Decimal  @db.Decimal(10, 3)
+  marginMm    Decimal  @db.Decimal(8, 3)
+  kerfMm      Decimal  @db.Decimal(8, 3)
+  usedAreaMm2 Decimal  @db.Decimal(16, 3)
+  // Sobras retangulares aproveitáveis: [{x, y, lengthMm, widthMm}]
+  offcuts     Json
+
+  placements CutPlanPlacement[]
+
+  @@unique([planId, index])
+}
+
+// Posição de uma peça na chapa. x ao longo do comprimento da chapa, y ao longo da largura, origem no canto (0,0).
+model CutPlanPlacement {
+  id       String       @id @default(uuid())
+  sheetId  String
+  sheet    CutPlanSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  pieceId  String
+  piece    Piece        @relation(fields: [pieceId], references: [id])
+  copy     Int          @default(1) // para peças com quantidade > 1
+  xMm      Decimal      @db.Decimal(10, 3)
+  yMm      Decimal      @db.Decimal(10, 3)
+  // Dimensões ocupadas na chapa (já considerando a rotação).
+  lengthMm Decimal      @db.Decimal(10, 3)
+  widthMm  Decimal      @db.Decimal(10, 3)
+  rotated  Boolean
+
+  @@index([pieceId])
 }

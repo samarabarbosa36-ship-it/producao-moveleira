@@ -11,6 +11,11 @@ import { SPEEDY_DEFAULT_MAPPING } from '../src/import/fields';
 const prisma = new PrismaClient();
 
 async function main() {
+  // Usado pelo instalador do Windows para saber se precisa pedir os dados do administrador.
+  if (process.argv.includes('--contar-admins')) {
+    console.log(await prisma.user.count({ where: { role: 'ADMIN' } }));
+    return;
+  }
   await prisma.importTemplate.upsert({
     where: { name: 'Speedy Factory (padrão)' },
     update: {},

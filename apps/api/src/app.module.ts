@@ -12,6 +12,8 @@ import { LotsController } from './lots/lots.controller';
 import { ImportsController, ImportTemplatesController } from './imports/imports.controller';
 import { ImportsService } from './imports/imports.service';
 import { DashboardController } from './dashboard/dashboard.controller';
+import { CutPlansController } from './cutting/cut-plans.controller';
+import { CutPlansService } from './cutting/cut-plans.service';
 
 const secret = process.env.JWT_SECRET;
 if (!secret) throw new Error('Defina a variável JWT_SECRET.');
@@ -20,8 +22,8 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
   imports: [JwtModule.register({ global: true, secret, signOptions: { expiresIn: '12h' } })],
   controllers: [
     AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
-    ImportsController, ImportTemplatesController, DashboardController,
+    ImportsController, ImportTemplatesController, DashboardController, CutPlansController,
   ],
-  providers: [PrismaService, AuditService, ImportsService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [PrismaService, AuditService, ImportsService, CutPlansService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

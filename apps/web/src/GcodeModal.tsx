@@ -7,7 +7,7 @@ import { ErrorBox, Loading, Modal } from './ui';
  * (X = largura da chapa para a direita, Y = comprimento para cima, origem embaixo à esquerda),
  * para conferir com o Simulate do NcStudio antes de cortar.
  */
-interface Seg { x1: number; y1: number; x2: number; y2: number; kind: 'g0' | 'cut' | 'skin' | 'groove' }
+interface Seg { x1: number; y1: number; x2: number; y2: number; kind: 'g0' | 'cut' | 'skin' | 'groove' | 'line' }
 interface Hole { x: number; y: number; z: number }
 
 function parse(gcode: string, thickness: number) {
@@ -31,7 +31,7 @@ function parse(gcode: string, thickness: number) {
     if (g[1] === '1' && nx === x && ny === y && nz < z && section.startsWith('Furação')) holes.push({ x, y, z: nz });
     else if (nx !== x || ny !== y) {
       const down = g[1] === '1' && Math.min(z, nz) < thickness;
-      const kind: Seg['kind'] = !down ? 'g0' : section === 'Desbaste' ? 'groove' : section === 'Corte Small P1' ? 'skin' : 'cut';
+      const kind: Seg['kind'] = !down ? 'g0' : section === 'Desbaste' ? 'groove' : section === 'Usinagem linha' ? 'line' : section === 'Corte Small P1' ? 'skin' : 'cut';
       segs.push({ x1: x, y1: y, x2: nx, y2: ny, kind });
     }
     x = nx; y = ny; z = nz;
@@ -113,7 +113,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
             </div>
           )}
           <p className="small">
-            {data.stats.pieces} peças ({data.stats.smallPieces} pequenas, cortadas em 2 passadas) · {data.stats.holes} furos · {data.stats.grooves} rasgos
+            {data.stats.pieces} peças ({data.stats.smallPieces} pequenas, cortadas em 2 passadas) · {data.stats.holes} furos · {data.stats.grooves} rasgos · {data.stats.contours ?? 0} contornos
           </p>
           {data.warnings.length > 0 && (
             <details className="alert warn small" open={data.warnings.length <= 6}>
@@ -136,6 +136,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
                 <div><span className="gc-key cut" /> corte</div>
                 <div><span className="gc-key skin" /> 1ª passada das peças pequenas</div>
                 <div><span className="gc-key groove" /> rasgo</div>
+                <div><span className="gc-key line" /> contorno (usinagem linha)</div>
                 <div><span className="gc-key hole" /> furo</div>
                 <div><span className="gc-key g0" /> deslocamento no alto</div>
                 <button className="link" onClick={() => setShowText(!showText)}>{showText ? 'Esconder' : 'Ver'} o texto do arquivo</button>

@@ -369,7 +369,7 @@ describe('Fluxo de importação (banco real)', () => {
       expect(list).toHaveLength(1);
       const m = (await api().get(`/api/machines/${list[0].id}`).set(auth(operador)).expect(200)).body;
       expect(m).toMatchObject({ name: 'ALCA', isDefault: true });
-      expect([Number(m.sheetLengthMm), Number(m.sheetWidthMm), Number(m.marginMm), Number(m.kerfMm)]).toEqual([2750, 1840, 10, 7]);
+      expect([Number(m.sheetLengthMm), Number(m.sheetWidthMm), Number(m.marginMm), Number(m.kerfMm)]).toEqual([2750, 1840, 10, 6]);
       expect(m.tools.filter((t: any) => t.defaultFor).map((t: any) => t.defaultFor).sort()).toEqual(['CONTORNO', 'CORTE', 'FURO', 'RASGO']);
       expect(m.tools.length).toBe(19);
       expect(m.tools.filter((t: any) => t.name === '6mm externo').map((t: any) => t.alignment)).toEqual(['EXTERNO', 'EXTERNO']);
@@ -397,9 +397,18 @@ describe('Fluxo de importação (banco real)', () => {
       expect(r.body.map((m: any) => m.code)).toEqual(['TESTE-LOTE-A-18MM', 'TESTE-LOTE-B-6MM']);
       const a = (await api().get(`/api/materials/${r.body[0].id}`).set(auth(admin)).expect(200)).body;
       expect(a.grain).toBe('LENGTH');
-      expect([Number(a.marginMm), Number(a.kerfMm)]).toEqual([10, 7]);
+      expect([Number(a.marginMm), Number(a.kerfMm)]).toEqual([10, 6]);
       expect(a.sheetFormats.map((f: any) => [Number(f.lengthMm), Number(f.widthMm)])).toEqual([[2750, 1840]]);
       expect(a.aliases.map((x: any) => x.alias)).toEqual(['Teste Lote A 18mm']);
+      // Mudar a fresa da máquina e aplicar a todos os materiais; material sem chapa continua sem chapa.
+      const mac = (await api().get('/api/machines/default').set(auth(admin)).expect(200)).body;
+      const semChapa = await prisma.material.findFirstOrThrow({ where: { sheetFormats: { none: {} }, active: true } });
+      const r2 = await api().patch(`/api/machines/${mac.id}`).set(auth(admin)).send({ kerfMm: 5, applyToMaterials: true }).expect(200);
+      expect(r2.body.materialsUpdated).toBe(await prisma.material.count({ where: { active: true } }));
+      const all = await prisma.material.findMany({ where: { active: true }, include: { sheetFormats: true } });
+      for (const x of all) expect(Number(x.kerfMm)).toBe(5);
+      expect((await prisma.sheetFormat.count({ where: { materialId: semChapa.id } }))).toBe(0);
+      expect(await prisma.auditLog.count({ where: { action: 'aplicar_padroes_materiais' } })).toBe(1);
       // O mesmo nome do CSV não pode ir para dois materiais.
       await api().post('/api/materials/bulk').set(auth(admin)).send({ materials: [{ name: 'Outro', alias: 'Teste Lote A 18mm', thicknessMm: 18, grain: 'NONE' }] }).expect(400);
     });

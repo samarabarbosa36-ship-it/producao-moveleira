@@ -49,6 +49,7 @@ export default function MachineSettings() {
   const [ok, setOk] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [toolEdit, setToolEdit] = useState<any | null>(null);
+  const [applyMats, setApplyMats] = useState(false);
 
   const load = async (id: string) => setM(await api.get(`/machines/${id}`));
   useEffect(() => {
@@ -64,9 +65,10 @@ export default function MachineSettings() {
     setErr(null);
     try {
       const { tools, id, createdAt, updatedAt, ...body } = m;
-      await api.patch(`/machines/${id}`, body);
+      const r = await api.patch<any>(`/machines/${id}`, { ...body, applyToMaterials: applyMats });
       setDirty(false);
-      setOk('Configurações salvas.');
+      setApplyMats(false);
+      setOk(r.materialsUpdated !== undefined ? `Salvo e aplicado a ${r.materialsUpdated} material(is).` : 'Configurações salvas.');
       await load(id);
     } catch (e) {
       setErr((e as Error).message);
@@ -123,6 +125,12 @@ export default function MachineSettings() {
             {inp('marginMm', 'Margem do refilo (mm)', { inputMode: 'decimal' })}
             {inp('kerfMm', 'Fresa de corte / espaço entre peças (mm)', { inputMode: 'decimal' })}
           </div>
+          {edit && (
+            <label className="switch" style={{ marginTop: 12 }}>
+              <input type="checkbox" checked={applyMats} onChange={(e) => { setApplyMats(e.target.checked); setDirty(true); setOk(null); }} />
+              Ao salvar, aplicar refilo e fresa também a todos os materiais já cadastrados (e a chapa aos que já têm chapa)
+            </label>
+          )}
           <h3 style={{ marginTop: 18 }}>Retalhos</h3>
           <label className="switch"><input type="checkbox" checked={m.useOffcuts} disabled={!edit} onChange={(e) => set('useOffcuts', e.target.checked)} /> Trabalhar com retalhos</label>
           <div className="form-grid" style={{ marginTop: 8 }}>

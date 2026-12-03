@@ -171,7 +171,7 @@ export class LabelsService {
           FITA_INF: p.edgeBottom ?? '',
           FITA_ESQ: p.edgeLeft ?? '',
           FITA_DIR: p.edgeRight ?? '',
-          QRCODE: p.qrcode ?? '',
+          QRCODE: p.qrcode || p.externalId,
           CHAPA: String(s.index),
           NUM: String(i + 1),
           INDICE: `${s.index}.${i + 1}`,

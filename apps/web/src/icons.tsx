@@ -5,6 +5,7 @@ const P: Record<string, string> = {
   importacoes: 'M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z',
   lotes: 'M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4',
   projetos: 'M3 6h6l2 2h10v11H3z',
+  avarias: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   retalhos: 'M3 3h11v7h7v11H3zM14 3l7 7',
   materiais: 'M4 5h16v4H4zM4 11h16v4H4zM4 17h16v3H4z',
   etiquetas: 'M3 12V3h9l9 9-9 9zM7.5 7.5h.01',

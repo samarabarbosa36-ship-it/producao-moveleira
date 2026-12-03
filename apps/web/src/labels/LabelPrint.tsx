@@ -20,6 +20,14 @@ export default function LabelPrint() {
   const ids = sp.get('ids');
   const [tplId, setTplId] = useState<string | null>(sp.get('modelo'));
   const [from, setFrom] = useState('');
+  // Algumas impressoras térmicas trabalham com o papel de 100 × 50 "em pé" (50 de largura): aí a etiqueta sai girada.
+  const [portrait, setPortrait] = useState(() => {
+    try { return localStorage.getItem('etiqueta-em-pe') === '1'; } catch { return false; }
+  });
+  const setOrient = (v: boolean) => {
+    setPortrait(v);
+    try { localStorage.setItem('etiqueta-em-pe', v ? '1' : '0'); } catch { /* sem armazenamento */ }
+  };
   const [to, setTo] = useState('');
 
   const templates = useLoad<LabelTemplate[]>(() => api.get(`/label-templates?type=${type}`), [type]);
@@ -37,10 +45,12 @@ export default function LabelPrint() {
   const items = all.slice(a - 1, b);
   const W = tpl ? Number(tpl.widthMm) : 100;
   const H = tpl ? Number(tpl.heightMm) : 50;
+  const PW = portrait ? H : W;
+  const PH = portrait ? W : H;
 
   return (
     <div className="lp">
-      <style>{`@page { size: ${W}mm ${H}mm; margin: 0; }`}</style>
+      <style>{`@page { size: ${PW}mm ${PH}mm; margin: 0; } @media print { html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }`}</style>
       <div className="lp-bar no-print">
         <button className="link" onClick={() => (window.history.length > 1 ? window.history.back() : window.close())}>← Voltar</button>
         <b>Etiquetas de {type === 'PECA' ? 'peças' : 'retalhos'}{sheet ? ` · chapa ${sheet}` : ''}</b>
@@ -51,6 +61,12 @@ export default function LabelPrint() {
         </label>
         <label className="f">Da etiqueta<input value={from} onChange={(e) => setFrom(e.target.value)} placeholder="1" inputMode="numeric" style={{ width: 70 }} /></label>
         <label className="f">até<input value={to} onChange={(e) => setTo(e.target.value)} placeholder={String(all.length)} inputMode="numeric" style={{ width: 70 }} /></label>
+        <label className="f">Papel na impressora
+          <select value={portrait ? 'v' : 'h'} onChange={(e) => setOrient(e.target.value === 'v')}>
+            <option value="h">Deitado ({W} × {H} mm)</option>
+            <option value="v">Em pé ({H} × {W} mm, etiqueta girada)</option>
+          </select>
+        </label>
         <span className="muted">{items.length} etiqueta(s)</span>
         <button className="primary" disabled={!tpl || !items.length} onClick={() => window.print()}>🖨 Imprimir</button>
         <Link to="/etiquetas">Editar modelos</Link>
@@ -63,15 +79,17 @@ export default function LabelPrint() {
         )}
         {tpl && items.length > 0 && (
           <p className="muted small">
-            Na janela de impressão, escolha a impressora de etiquetas, papel de {W} × {H} mm, margens "Nenhuma" e escala 100%.
+            Cada etiqueta sai numa página de exatamente {PW} × {PH} mm. Na janela de impressão, escolha a impressora de etiquetas,
+            tamanho do papel {PW} × {PH} mm (o mesmo cadastrado no driver da impressora), margens "Nenhuma", escala 100% e desmarque "Cabeçalhos e rodapés".
+            Se a etiqueta sair cortada ou deitada no rolo, troque "Papel na impressora" para {portrait ? 'deitado' : 'em pé'}.
           </p>
         )}
       </div>
       {tpl && (
         <div className="lp-list">
           {items.map((it) => (
-            <div key={it.key} className="lp-page" style={{ width: `${W}mm`, height: `${H}mm` }}>
-              <LabelSvg template={tpl} item={it} sheet={it.sheet ? sheets.get(it.sheet.index) : undefined} />
+            <div key={it.key} className="lp-page" style={{ width: `${PW}mm`, height: `calc(${PH}mm - 0.5mm)` }}>
+              <LabelSvg template={tpl} item={it} sheet={it.sheet ? sheets.get(it.sheet.index) : undefined} rotated={portrait} />
             </div>
           ))}
         </div>

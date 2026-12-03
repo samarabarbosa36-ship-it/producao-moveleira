@@ -342,6 +342,27 @@ describe('Fluxo de importação (banco real)', () => {
       await api().delete(`/api/label-templates/${back[0].id}`).set(auth(admin)).expect(400);
     });
 
+    it('galeria de modelos prontos: todos cabem em 100 × 50 e podem ser salvos', async () => {
+      const presets = (await api().get('/api/label-templates/presets').set(auth(operador)).expect(200)).body;
+      expect(presets.filter((p: any) => p.type === 'PECA').length).toBeGreaterThanOrEqual(4);
+      expect(presets.filter((p: any) => p.type === 'RETALHO').length).toBeGreaterThanOrEqual(2);
+      const vars = (await api().get('/api/label-templates/variables').set(auth(operador)).expect(200)).body;
+      for (const p of presets) {
+        const known = new Set(vars[p.type].map((v: any) => v.key));
+        for (const e of p.elements) {
+          expect(e.x).toBeGreaterThanOrEqual(0);
+          expect(e.y).toBeGreaterThanOrEqual(0);
+          expect(e.x + e.w).toBeLessThanOrEqual(100.001);
+          expect(e.y + e.h).toBeLessThanOrEqual(50.001);
+          for (const m of `${e.text ?? ''}${e.value ?? ''}`.matchAll(/\{\{([A-Z0-9_]+)\}\}/g)) expect(known.has(m[1])).toBe(true);
+        }
+        const c = await api().post('/api/label-templates').set(auth(admin))
+          .send({ name: `Galeria ${p.key}`, type: p.type, widthMm: 100, heightMm: 50, elements: p.elements }).expect(201);
+        expect(c.body.elements).toHaveLength(p.elements.length);
+        await api().delete(`/api/label-templates/${c.body.id}`).set(auth(admin)).expect(200);
+      }
+    });
+
     it('gera os dados das etiquetas de peças do plano com os valores do CSV', async () => {
       const lot = await prisma.lot.findFirstOrThrow({ where: { code: '43' } });
       const plan = await prisma.cutPlan.findFirstOrThrow({ where: { lotId: lot.id, status: 'APROVADO' }, include: { sheets: { include: { placements: true } } } });
@@ -411,6 +432,41 @@ describe('Fluxo de importação (banco real)', () => {
       expect(await prisma.auditLog.count({ where: { action: 'aplicar_padroes_materiais' } })).toBe(1);
       // O mesmo nome do CSV não pode ir para dois materiais.
       await api().post('/api/materials/bulk').set(auth(admin)).send({ materials: [{ name: 'Outro', alias: 'Teste Lote A 18mm', thicknessMm: 18, grain: 'NONE' }] }).expect(400);
+    });
+  });
+
+  describe('Avarias e lote de reposição', () => {
+    it('registra avarias e cria um lote de reposição com as peças, no mesmo formato do CSV', async () => {
+      const lot = await prisma.lot.findFirstOrThrow({ where: { code: '43' } });
+      const [p1, p2] = await prisma.piece.findMany({ where: { lotId: lot.id }, orderBy: { externalId: 'asc' }, take: 2 });
+      const found = (await api().get(`/api/damages/find-piece?code=${p1.externalId}`).set(auth(operador)).expect(200)).body;
+      expect(found.map((x: any) => x.id)).toContain(p1.id);
+
+      const d1 = (await api().post('/api/damages').set(auth(operador)).send({ pieceId: p1.id, reason: 'Lascou / quebrou', notes: 'canto' }).expect(201)).body;
+      await api().post('/api/damages').set(auth(operador)).send({ pieceId: p1.id, reason: 'Outro' }).expect(400);
+      await api().post('/api/damages').set(auth(operador)).send({ pieceId: p2.id, reason: 'Medida errada', quantity: 5 }).expect(400);
+      const d2 = (await api().post('/api/damages').set(auth(operador)).send({ pieceId: p2.id, reason: 'Medida errada' }).expect(201)).body;
+      expect((await api().get('/api/damages?status=ABERTA').set(auth(admin)).expect(200)).body).toHaveLength(2);
+
+      const r = await api().post('/api/damages/replacement-lot').set(auth(operador)).send({ damageIds: [d1.id, d2.id] }).expect(201);
+      expect(r.body.code).toBe('43-R1');
+      const nl = (await api().get(`/api/lots/${r.body.id}`).set(auth(admin)).expect(200)).body;
+      expect(nl).toMatchObject({ status: 'IMPORTADO', sourceLot: { code: '43' } });
+      expect(nl.pieces.map((x: any) => x.externalId).sort()).toEqual([p1.externalId, p2.externalId].sort());
+      const np = await prisma.piece.findFirstOrThrow({ where: { lotId: r.body.id, externalId: p1.externalId } });
+      expect([np.name, Number(np.lengthMm), np.materialId, np.edgeTop]).toEqual([p1.name, Number(p1.lengthMm), p1.materialId, p1.edgeTop]);
+      expect(np.machining).toEqual(p1.machining);
+      // CSV do lote de reposição: cabeçalho igual ao do arquivo de origem e as duas linhas originais.
+      const csv = (await api().get(`/api/lots/${r.body.id}/original`).set(auth(admin)).expect(200)).text;
+      const srcImp = await prisma.import.findUniqueOrThrow({ where: { id: lot.importId } });
+      expect(csv.split('\r\n')[0]).toBe(srcImp.headers.join(srcImp.delimiter));
+      expect(csv.trim().split('\r\n')).toHaveLength(3);
+      // Avarias saem da lista de abertas e não podem ir para outro lote.
+      expect((await api().get('/api/damages?status=ABERTA').set(auth(admin)).expect(200)).body).toHaveLength(0);
+      await api().post('/api/damages/replacement-lot').set(auth(admin)).send({ damageIds: [d1.id] }).expect(400);
+      await api().delete(`/api/damages/${d1.id}`).set(auth(admin)).expect(400);
+      // O lote de reposição segue o fluxo normal: gera plano.
+      await api().post(`/api/lots/${r.body.id}/cut-plans`).set(auth(admin)).send({}).expect(201);
     });
   });
 });

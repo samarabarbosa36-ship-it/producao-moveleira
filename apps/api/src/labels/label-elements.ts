@@ -171,3 +171,96 @@ export const DEFAULT_RETALHO: LabelElement[] = [
   { id: 'qr', type: 'qrcode', x: 70, y: 10, w: 25, h: 25, value: '{{CODIGO}}' },
   { id: 'bar', type: 'barcode', x: 5, y: 39.5, w: 90, h: 7.5, value: '{{CODIGO}}', showValue: false },
 ];
+
+// ---------- Galeria de modelos prontos (100 × 50 mm) ----------
+// Elementos de imagem com id começando em "logo" e sem src recebem a logo da empresa na tela antes de salvar.
+
+export interface LabelPreset {
+  key: string;
+  type: 'PECA' | 'RETALHO';
+  name: string;
+  description: string;
+  elements: LabelElement[];
+}
+
+const LEITURA_RAPIDA: LabelElement[] = [
+  T('nome', 0, 0, 100, 7, '{{PECA_CODIGO}} - {{PECA_NOME}}', { fontSize: 12, bold: true, invert: true }),
+  T('med', 2, 7.6, 64, 9, '{{COMPRIMENTO}} × {{LARGURA}}', { fontSize: 24, bold: true }),
+  T('esp', 2, 17, 64, 4, '{{ESPESSURA}} mm · {{MATERIAL}}', { fontSize: 8, bold: true }),
+  T('cli', 2, 21.4, 64, 3.4, 'Cliente: {{CLIENTE}}'),
+  T('mov', 2, 24.8, 64, 3.4, 'Móvel: {{MOVEL}} · {{AMBIENTE}}'),
+  T('lote', 2, 28.2, 64, 3.4, 'Lote {{LOTE}} · chapa {{CHAPA}} de {{TOTAL_CHAPAS}} · {{COPIA}}'),
+  { id: 'thumb', type: 'pieceThumb', x: 68, y: 8, w: 30, h: 24 },
+  { id: 'bar', type: 'barcode', x: 2, y: 33.5, w: 62, h: 14, value: '{{PECA_ID}}', showValue: true },
+  { id: 'ibox', type: 'rect', x: 66, y: 33.5, w: 32, h: 14, strokeMm: 0.4 },
+  T('idx-l', 66, 34, 32, 2.8, 'ÍNDICE', { fontSize: 5.5, align: 'center' }),
+  T('idx', 66, 37, 32, 9.5, '{{INDICE}}', { fontSize: 22, bold: true, align: 'center' }),
+];
+
+const FITAS_NA_BORDA: LabelElement[] = [
+  { id: 'fitas', type: 'edges', x: 0.6, y: 0.6, w: 98.8, h: 48.8, strokeMm: 1.4 },
+  T('c', 20, 2.4, 60, 3.4, 'comprimento {{COMPRIMENTO}} mm', { fontSize: 7, bold: true, align: 'center' }),
+  T('l', 2.4, 10, 3.4, 30, 'largura {{LARGURA}} mm', { fontSize: 7, bold: true, align: 'center', rotation: 270 }),
+  T('nome', 7, 6.5, 62, 5.5, '{{PECA_CODIGO}} - {{PECA_NOME}}', { fontSize: 11, bold: true }),
+  T('med', 7, 12.3, 62, 5, '{{COMPRIMENTO}} × {{LARGURA}} × {{ESPESSURA}} mm', { fontSize: 10, bold: true }),
+  T('mat', 7, 17.6, 62, 3.4, '{{MATERIAL}}'),
+  T('cli', 7, 21, 62, 3.4, '{{CLIENTE}} · {{MOVEL}}'),
+  T('lote', 7, 24.4, 62, 3.4, 'Lote {{LOTE}} · módulo {{MODULO}}'),
+  { id: 'qr', type: 'qrcode', x: 74, y: 6, w: 21, h: 21, value: '{{PECA_ID}}' },
+  { id: 'bar', type: 'barcode', x: 7, y: 30, w: 60, h: 12, value: '{{PECA_ID}}', showValue: true },
+  T('idx', 69, 29, 27, 9, '{{INDICE}}', { fontSize: 20, bold: true, align: 'center' }),
+  T('cop', 69, 38.4, 27, 3.2, '{{COPIA}}', { fontSize: 7, align: 'center' }),
+  T('leg', 20, 44.6, 60, 2.6, 'traço grosso na borda = lado com fita', { fontSize: 5, align: 'center' }),
+];
+
+const MONTAGEM: LabelElement[] = [
+  T('cli', 0, 0, 100, 6.5, '{{CLIENTE}} · {{AMBIENTE}}', { fontSize: 11, bold: true, invert: true }),
+  T('mov', 2, 7.2, 72, 5, 'Móvel {{NUM_MOVEL}}: {{MOVEL}}', { fontSize: 10, bold: true }),
+  T('mod', 2, 12.4, 72, 3.6, 'Módulo {{MODULO}} · Lote {{LOTE}}', { fontSize: 7.5 }),
+  { id: 'sep', type: 'rectFill', x: 2, y: 16.6, w: 72, h: 0.3 },
+  T('nome', 2, 17.6, 72, 4.6, '{{PECA_CODIGO}} - {{PECA_NOME}}', { fontSize: 10, bold: true }),
+  T('med', 2, 22.4, 72, 4, '{{COMPRIMENTO}} × {{LARGURA}} × {{ESPESSURA}} mm', { fontSize: 9 }),
+  T('mat', 2, 26.6, 72, 3.4, '{{MATERIAL}}'),
+  T('obs', 2, 30.2, 72, 3.4, '{{OBS}}', { fontSize: 7, bold: true }),
+  { id: 'qr', type: 'qrcode', x: 76, y: 7.5, w: 22, h: 22, value: '{{PECA_ID}}' },
+  T('idx', 76, 30, 22, 5, '{{INDICE}}', { fontSize: 12, bold: true, align: 'center' }),
+  { id: 'bar', type: 'barcode', x: 2, y: 35.5, w: 72, h: 12.5, value: '{{PECA_ID}}', showValue: true },
+  { id: 'thumb', type: 'pieceThumb', x: 76, y: 36, w: 22, h: 12 },
+];
+
+const COM_LOGO: LabelElement[] = [
+  { id: 'logo', type: 'image', x: 1.5, y: 1.5, w: 13, h: 14 },
+  T('cli', 16, 1.5, 54, 5, '{{CLIENTE}}', { fontSize: 11, bold: true }),
+  T('proj', 16, 6.6, 54, 3.4, '{{PROJETO_NOME}} · Lote {{LOTE}}'),
+  T('mov', 16, 10.2, 54, 3.4, '{{MOVEL}} · {{AMBIENTE}}'),
+  { id: 'bar', type: 'barcode', x: 71, y: 1.5, w: 27.5, h: 12, value: '{{PECA_ID}}', showValue: true },
+  { id: 'sep', type: 'rectFill', x: 1.5, y: 16.2, w: 97, h: 0.4 },
+  T('nome', 1.5, 17.4, 70, 5, '{{PECA_CODIGO}} - {{PECA_NOME}}', { fontSize: 11, bold: true }),
+  T('med', 1.5, 22.8, 70, 7.5, '{{COMPRIMENTO}} × {{LARGURA}}', { fontSize: 20, bold: true }),
+  T('mat', 1.5, 30.6, 70, 3.6, '{{ESPESSURA}} mm · {{MATERIAL}}', { fontSize: 7.5 }),
+  T('mod', 1.5, 34.4, 70, 3.4, 'Módulo {{MODULO}} · chapa {{CHAPA}} de {{TOTAL_CHAPAS}} · {{COPIA}}'),
+  T('obs', 1.5, 38.4, 70, 3.6, '{{OBS}}', { fontSize: 7, bold: true }),
+  { id: 'thumb', type: 'pieceThumb', x: 73, y: 17, w: 25.5, h: 18 },
+  T('idx', 73, 36, 25.5, 7, '{{INDICE}}', { fontSize: 16, bold: true, align: 'center' }),
+  T('rod', 0, 44, 100, 6, 'PARACATU MADEIRAS PRODUCTION', { fontSize: 8, bold: true, invert: true, align: 'center' }),
+];
+
+const RETALHO_GRANDE: LabelElement[] = [
+  T('tit', 0, 0, 100, 7, 'RETALHO  {{CODIGO}}', { fontSize: 13, bold: true, invert: true, align: 'center' }),
+  T('med', 2, 8, 70, 11, '{{COMPRIMENTO}} × {{LARGURA}}', { fontSize: 30, bold: true }),
+  T('mat', 2, 19.6, 70, 4.6, '{{MATERIAL}}', { fontSize: 10, bold: true }),
+  T('esp', 2, 24.6, 70, 3.6, 'Espessura {{ESPESSURA}} mm · lote {{LOTE}} · chapa {{CHAPA}}', { fontSize: 7.5 }),
+  T('loc', 2, 28.4, 70, 3.6, 'Local: {{LOCAL}} · {{DATA}}', { fontSize: 7.5 }),
+  { id: 'qr', type: 'qrcode', x: 74, y: 8.5, w: 24, h: 24, value: '{{CODIGO}}' },
+  { id: 'bar', type: 'barcode', x: 2, y: 33.5, w: 96, h: 14.5, value: '{{CODIGO}}', showValue: true },
+];
+
+export const LABEL_PRESETS: LabelPreset[] = [
+  { key: 'peca-padrao', type: 'PECA', name: 'Completa (padrão)', description: 'Todos os dados da peça, fitas escritas nos lados e miniatura da peça.', elements: DEFAULT_PECA },
+  { key: 'peca-leitura', type: 'PECA', name: 'Leitura rápida', description: 'Medida em letras grandes, código de barras largo e índice da chapa em destaque.', elements: LEITURA_RAPIDA },
+  { key: 'peca-fitas', type: 'PECA', name: 'Fitas na borda', description: 'A borda da etiqueta mostra os lados com fita: traço grosso = tem fita.', elements: FITAS_NA_BORDA },
+  { key: 'peca-montagem', type: 'PECA', name: 'Montagem', description: 'Destaque para cliente, ambiente, móvel e módulo, para separar e montar.', elements: MONTAGEM },
+  { key: 'peca-logo', type: 'PECA', name: 'Com logo', description: 'Logo da Paracatu Madeiras, medida grande e faixa com o nome da empresa.', elements: COM_LOGO },
+  { key: 'retalho-padrao', type: 'RETALHO', name: 'Retalho completo (padrão)', description: 'Código, material, medida, origem, local e QR.', elements: DEFAULT_RETALHO },
+  { key: 'retalho-grande', type: 'RETALHO', name: 'Retalho medida grande', description: 'Medida bem grande para achar o retalho de longe na pilha.', elements: RETALHO_GRANDE },
+];

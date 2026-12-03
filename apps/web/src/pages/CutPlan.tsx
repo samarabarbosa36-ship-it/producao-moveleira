@@ -71,8 +71,8 @@ export default function CutPlan() {
               ))}
             </select>
           )}
-          {canGenerate && <button className={p ? '' : 'primary'} onClick={() => setShowGenerate(true)}>{p ? 'Gerar nova versão' : 'Gerar plano'}</button>}
-          {canApprove && <button className="primary" onClick={() => setShowApprove(true)}>Aprovar plano</button>}
+          {canGenerate && <button className="primary" onClick={() => setShowGenerate(true)}>⚡ Otimizar automaticamente</button>}
+          {canApprove && <button onClick={() => setShowApprove(true)}>Aprovar plano</button>}
           {p && <button onClick={() => window.print()}>Imprimir</button>}
           {p && <button onClick={() => exportCsv(l, p)}>Exportar</button>}
         </div>
@@ -83,7 +83,7 @@ export default function CutPlan() {
         <div className="panel no-print">
           <h2>Nenhum plano gerado</h2>
           {canGenerate ? (
-            <p>Clique em <b>Gerar plano</b>. O sistema usa o tamanho de chapa, a margem (refilo), o kerf (fresa) e o veio cadastrados em cada material.</p>
+            <p>Clique em <b>⚡ Otimizar automaticamente</b>. O sistema posiciona todas as peças sozinho, testando centenas de combinações, e fica com a que usa menos chapas e deixa as sobras mais inteiras. Ele usa o tamanho de chapa, a margem (refilo), o kerf (fresa) e o veio cadastrados em cada material.</p>
           ) : (
             <p className="muted">Você não tem permissão para gerar o plano, ou o lote está em uma etapa em que o plano não pode ser gerado.</p>
           )}
@@ -131,7 +131,7 @@ export default function CutPlan() {
                     </span>
                   </div>
                   <div className="cp-canvas">
-                    <div style={{ width: `${zoom * 100}%`, minWidth: zoom > 1 ? undefined : 0 }}>
+                    <div style={{ width: `${zoom * 65}%`, margin: '0 auto' }}>
                       <SheetSvg sheet={sheet} onPiece={setPiece} detailed />
                     </div>
                   </div>
@@ -139,7 +139,7 @@ export default function CutPlan() {
                     <span><i style={{ background: '#e8eefc', borderColor: '#2b3fd1' }} />Peça (clique para detalhes e usinagens)</span>
                     <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho aproveitável</span>
                     <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Lado com fita</span>
-                    <span>Medidas em mm: comprimento em cima, largura na lateral</span>
+                    <span>Em cada peça: número, código, nome e comprimento × largura (mm)</span>
                   </div>
                 </>
               ) : (
@@ -236,28 +236,31 @@ function SheetSvg({ sheet, detailed, onPiece }: { sheet: any; detailed?: boolean
         const short = vertical ? w : h;
         const cx = x + w / 2, cy = y + h / 2;
         const rot = vertical ? `rotate(90 ${cx} ${cy})` : undefined;
-        // Peça estreita: número e medidas numa linha só, ao longo do lado maior.
-        const thin = short < font * 3;
-        const oneLine = `${num} · ${fmtMm(pl.piece.lengthMm)} × ${fmtMm(pl.piece.widthMm)}`;
-        const fsThin = Math.min(short * 0.6, long / (oneLine.length * 0.6), font);
-        const fs = Math.min(font * 1.3, short / 3, long / 4);
-        const dim = Math.min(font * 0.9, short / 5);
+        // Texto de toda peça: número, código, nome e medidas, ao longo do lado maior.
+        // Se não couber em 4 linhas legíveis, vai tudo numa linha só.
+        const pc = pl.piece;
+        const name = pc.name.length > 30 ? `${pc.name.slice(0, 29)}…` : pc.name;
+        const lines = [num, `${pc.externalId}${pc.pieceCode ? ` · ${pc.pieceCode}` : ''}`, name, `${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)}`];
+        const widest = Math.max(...lines.map((t) => t.length));
+        const fsBlock = Math.min(font, (short * 0.85) / (lines.length * 1.25), (long * 0.92) / (widest * 0.56));
+        const joined = lines.join(' · ');
+        const fsLine = Math.min(font, short * 0.62, (long * 0.94) / (joined.length * 0.56));
+        const block = fsBlock >= fsLine * 0.8;
         return (
           <g key={pl.id} onClick={onPiece ? () => onPiece(pl.piece.id) : undefined} className={onPiece ? 'clickable' : ''}>
             <rect x={x} y={y} width={w} height={h} className="pc">
-              {detailed && <title>{`${num} · ${pl.piece.externalId} · ${pl.piece.pieceCode ?? ''} ${pl.piece.name}\n${fmtMm(pl.piece.lengthMm)} × ${fmtMm(pl.piece.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pl.piece.furnitureName ?? ''} ${pl.piece.moduleCode ?? ''}`}</title>}
+              {detailed && <title>{`${num} · ${pc.externalId} · ${pc.pieceCode ?? ''} ${pc.name}\n${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pc.furnitureName ?? ''} ${pc.moduleCode ?? ''}`}</title>}
             </rect>
             {detailed && <Edges pl={pl} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />}
-            {detailed && thin && fsThin > font * 0.25 && (
-              <text x={cx} y={cy} fontSize={fsThin} textAnchor="middle" dominantBaseline="middle" transform={rot}>{oneLine}</text>
+            {detailed && block && (
+              <text x={cx} y={cy} fontSize={fsBlock} textAnchor="middle" transform={rot}>
+                {lines.map((t, k) => (
+                  <tspan key={k} x={cx} dy={k === 0 ? `${-((lines.length - 1) * 1.25) / 2 + 0.35}em` : '1.25em'} fontWeight={k === 0 ? 700 : k === 3 ? 600 : 400}>{t}</tspan>
+                ))}
+              </text>
             )}
-            {detailed && !thin && (
-              <>
-                <text x={cx} y={cy} fontSize={fs} fontWeight={600} textAnchor="middle" dominantBaseline="middle" transform={rot}>{num}</text>
-                <text x={cx} y={y + dim * 1.4} fontSize={dim} textAnchor="middle" dominantBaseline="middle" className="dim">{fmtMm(w)}</text>
-                <text x={x + w - dim * 1.4} y={cy} fontSize={dim} textAnchor="middle" dominantBaseline="middle" className="dim"
-                  transform={`rotate(90 ${x + w - dim * 1.4} ${cy})`}>{fmtMm(h)}</text>
-              </>
+            {detailed && !block && (
+              <text x={cx} y={cy} fontSize={fsLine} textAnchor="middle" dominantBaseline="middle" transform={rot}>{joined}</text>
             )}
           </g>
         );
@@ -304,11 +307,12 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
     }
   };
   return (
-    <Modal title={hasPlan ? 'Gerar nova versão do plano' : 'Gerar plano de corte'} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={run}>{busy ? 'Calculando…' : 'Gerar'}</button></>}>
+    <Modal title="Otimização automática" onClose={onClose}
+      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={run}>{busy ? 'Otimizando…' : 'Otimizar'}</button></>}>
       <ErrorBox error={err} />
       <p className="small">
-        O sistema usa, de cada material, o tamanho da chapa, a margem (refilo), o kerf (fresa) e o veio. Para mudar esses valores, edite o material em <Link to="/materiais">Materiais</Link>.
+        O sistema posiciona todas as peças sozinho: testa centenas de combinações e escolhe a que usa menos chapas e deixa as sobras mais inteiras.
+        Usa, de cada material, o tamanho da chapa, a margem (refilo), o kerf (fresa) e o veio. Para mudar esses valores, edite o material em <Link to="/materiais">Materiais</Link>.
         {hasPlan && ' A versão atual fica guardada no histórico.'}
       </p>
       <div className="row">

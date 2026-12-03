@@ -58,6 +58,22 @@ export interface OptOptions {
 }
 
 const EPS = 1e-6;
+/** Acima disso a estratégia que enche uma chapa por vez fica lenta; usa só a sequencial. */
+const GLOBAL_LIMIT = 1500;
+/** Tentativas extras com ordem embaralhada quando o resultado ainda está acima do mínimo teórico. */
+const RANDOM_TRIES = 1000;
+
+/** Gerador pseudoaleatório com semente (mulberry32). */
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 interface FreeRect {
   x: number;
@@ -74,19 +90,27 @@ class Bin {
     this.free = [{ x: 0, y: 0, w: W, h: H }];
   }
 
-  /** Melhor encaixe (Best Short Side Fit). Retorna pontuação (menor é melhor) ou null. */
-  findPosition(w: number, h: number): { x: number; y: number; short: number; long: number } | null {
-    let best: { x: number; y: number; short: number; long: number } | null = null;
+  /** Melhor posição para um retângulo w × h segundo a regra; pontuação menor é melhor. */
+  findPosition(w: number, h: number, rule: Rule): { x: number; y: number; s1: number; s2: number } | null {
+    let best: { x: number; y: number; s1: number; s2: number } | null = null;
     for (const f of this.free) {
       if (w <= f.w + EPS && h <= f.h + EPS) {
         const short = Math.min(f.w - w, f.h - h);
         const long = Math.max(f.w - w, f.h - h);
-        if (!best || short < best.short - EPS || (Math.abs(short - best.short) <= EPS && long < best.long)) {
-          best = { x: f.x, y: f.y, short, long };
-        }
+        let s1: number, s2: number;
+        if (rule === 'bssf') [s1, s2] = [short, long];
+        else if (rule === 'blsf') [s1, s2] = [long, short];
+        else if (rule === 'baf') [s1, s2] = [f.w * f.h - w * h, short];
+        else [s1, s2] = [f.x + w, f.y]; // 'left': encosta à esquerda, deixando a sobra junta do outro lado
+        if (!best || s1 < best.s1 - EPS || (Math.abs(s1 - best.s1) <= EPS && s2 < best.s2 - EPS)) best = { x: f.x, y: f.y, s1, s2 };
       }
     }
     return best;
+  }
+
+  /** Maior retângulo livre (indica a qualidade da sobra). */
+  largestFree() {
+    return this.free.reduce((m, f) => Math.max(m, f.w * f.h), 0);
   }
 
   place(key: string, x: number, y: number, w: number, h: number, rotated: boolean) {
@@ -153,35 +177,77 @@ const ORDERINGS: ((a: OptItem, b: OptItem) => number)[] = [
   (a, b) => b.length - a.length || b.width - a.width,
 ];
 
-function pack(items: OptItem[], W: number, H: number, kerf: number): Bin[] {
+type Rule = 'bssf' | 'blsf' | 'baf' | 'left';
+const RULES: Rule[] = ['bssf', 'blsf', 'baf', 'left'];
+
+interface Choice { bin: Bin; item: OptItem; x: number; y: number; w: number; h: number; rotated: boolean; s1: number; s2: number }
+const better = (a: { s1: number; s2: number }, b: { s1: number; s2: number } | null) =>
+  !b || a.s1 < b.s1 - EPS || (Math.abs(a.s1 - b.s1) <= EPS && a.s2 < b.s2 - EPS);
+
+function bestIn(bin: Bin, item: OptItem, kerf: number, rule: Rule, current: Choice | null): Choice | null {
+  let best = current;
+  for (const o of orientations(item, kerf)) {
+    const p = bin.findPosition(o.w, o.h, rule);
+    if (p && better(p, best)) best = { bin, item, x: p.x, y: p.y, w: o.w, h: o.h, rotated: o.rotated, s1: p.s1, s2: p.s2 };
+  }
+  return best;
+}
+
+/** Estratégia 1: peças na ordem dada, cada uma no melhor lugar entre as chapas já abertas. */
+function pack(items: OptItem[], W: number, H: number, kerf: number, rule: Rule): Bin[] {
   const bins: Bin[] = [];
   for (const item of items) {
-    let best: { bin: Bin; x: number; y: number; w: number; h: number; rotated: boolean; short: number; long: number } | null = null;
-    const tryBin = (bin: Bin) => {
-      for (const o of orientations(item, kerf)) {
-        const p = bin.findPosition(o.w, o.h);
-        if (p && (!best || p.short < best.short - EPS || (Math.abs(p.short - best.short) <= EPS && p.long < best.long))) {
-          best = { bin, x: p.x, y: p.y, w: o.w, h: o.h, rotated: o.rotated, short: p.short, long: p.long };
-        }
-      }
-    };
-    bins.forEach(tryBin);
+    let best: Choice | null = null;
+    for (const bin of bins) best = bestIn(bin, item, kerf, rule, best);
     if (!best) {
       const bin = new Bin(W, H);
       bins.push(bin);
-      tryBin(bin);
+      best = bestIn(bin, item, kerf, rule, null);
     }
-    const b = best as unknown as { bin: Bin; x: number; y: number; w: number; h: number; rotated: boolean };
-    b.bin.place(item.key, b.x, b.y, b.w, b.h, b.rotated);
+    best!.bin.place(item.key, best!.x, best!.y, best!.w, best!.h, best!.rotated);
   }
   return bins;
 }
 
-/** Mede a qualidade: menos chapas; depois, última chapa mais vazia (sobra concentrada). */
-function score(bins: Bin[]): [number, number] {
+/**
+ * Estratégia 2: enche uma chapa de cada vez. A cada passo escolhe, entre TODAS as peças restantes,
+ * a que encaixa melhor (desempate pela maior). Costuma dar chapas mais cheias.
+ */
+function packGlobal(items: OptItem[], W: number, H: number, kerf: number, rule: Rule): Bin[] {
+  const bins: Bin[] = [];
+  let left = [...items];
+  while (left.length) {
+    const bin = new Bin(W, H);
+    bins.push(bin);
+    for (;;) {
+      let best: Choice | null = null;
+      for (const item of left) {
+        const c = bestIn(bin, item, kerf, rule, null);
+        if (c && (better(c, best) || (best && Math.abs(c.s1 - best.s1) <= EPS && Math.abs(c.s2 - best.s2) <= EPS && c.w * c.h > best.w * best.h))) best = c;
+      }
+      if (!best) break;
+      bin.place(best.item.key, best.x, best.y, best.w, best.h, best.rotated);
+      left = left.filter((i) => i !== best!.item);
+    }
+  }
+  return bins;
+}
+
+/**
+ * Qualidade do resultado: 1) menos chapas; 2) última chapa mais vazia (sobra concentrada);
+ * 3) sobras maiores (soma do maior espaço livre de cada chapa).
+ */
+function score(bins: Bin[]): [number, number, number] {
   const last = bins[bins.length - 1];
   const lastArea = last ? last.placed.reduce((s, p) => s + p.w * p.h, 0) : 0;
-  return [bins.length, lastArea];
+  return [bins.length, lastArea, -bins.reduce((s, b) => s + b.largestFree(), 0)];
+}
+
+function isBetter(a: [number, number, number], b: [number, number, number]) {
+  const tol = 1; // mm²
+  if (a[0] !== b[0]) return a[0] < b[0];
+  if (Math.abs(a[1] - b[1]) > tol) return a[1] < b[1];
+  return a[2] < b[2] - tol;
 }
 
 export function optimize(items: OptItem[], sheet: OptSheet, opts: OptOptions = {}): OptResult {
@@ -211,21 +277,31 @@ export function optimize(items: OptItem[], sheet: OptSheet, opts: OptOptions = {
     }
   }
 
+  // Testa várias combinações (ordem das peças × regra de encaixe × estratégia) e fica com a melhor.
   let bestBins: Bin[] | null = null;
-  for (const order of ORDERINGS) {
-    const bins = pack([...fits].sort((a, b) => order(a, b) || (a.key < b.key ? -1 : 1)), W, H, kerf);
-    if (!bestBins) {
-      bestBins = bins;
-      continue;
-    }
-    const [n, last] = score(bins);
-    const [bn, blast] = score(bestBins);
-    if (n < bn || (n === bn && last < blast - EPS)) bestBins = bins;
+  let bestScore: [number, number, number] | null = null;
+  const consider = (bins: Bin[]) => {
+    const sc = score(bins);
+    if (!bestScore || isBetter(sc, bestScore)) [bestBins, bestScore] = [bins, sc];
+  };
+  for (const rule of RULES) {
+    for (const order of ORDERINGS) consider(pack([...fits].sort((a, b) => order(a, b) || (a.key < b.key ? -1 : 1)), W, H, kerf, rule));
+    if (fits.length <= GLOBAL_LIMIT) consider(packGlobal(fits, W, H, kerf, rule));
+  }
+
+  // Se ainda há folga em relação ao mínimo teórico de chapas, tenta ordens com variação aleatória
+  // (sementes fixas: o mesmo lote sempre gera o mesmo plano).
+  const minSheets = Math.ceil(fits.reduce((s, i) => s + (i.length + kerf) * (i.width + kerf), 0) / (W * H));
+  const rnd = seeded(fits.length * 7919 + Math.round(W + H));
+  for (let i = 0; i < RANDOM_TRIES && bestScore && (bestScore as [number, number, number])[0] > minSheets; i++) {
+    const noisy = fits.map((it) => ({ it, k: it.length * it.width * (0.7 + 0.6 * rnd()) }));
+    noisy.sort((a, b) => b.k - a.k);
+    consider(pack(noisy.map((n) => n.it), W, H, kerf, RULES[i % RULES.length]));
   }
 
   const minL = opts.minOffcutLength ?? Infinity;
   const minW = opts.minOffcutWidth ?? Infinity;
-  const sheets: OptSheetResult[] = (bestBins ?? []).map((bin) => {
+  const sheets: OptSheetResult[] = ((bestBins as Bin[] | null) ?? []).map((bin: Bin) => {
     const placements: Placed[] = bin.placed.map((p) => ({
       key: p.key,
       x: round(p.x + margin),

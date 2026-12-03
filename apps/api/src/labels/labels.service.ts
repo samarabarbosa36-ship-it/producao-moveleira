@@ -16,6 +16,13 @@ export function fmtMm(v: Prisma.Decimal | number | null | undefined): string {
   return String(n).replace('.', ',');
 }
 
+/** 0 → A, 25 → Z, 26 → AA. */
+export function letter(i: number): string {
+  let s = '';
+  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+}
+
 const today = () => new Date().toLocaleDateString('pt-BR');
 
 @Injectable()
@@ -123,7 +130,7 @@ export class LabelsService {
     const plan = await this.prisma.cutPlan.findUnique({
       where: { id: planId },
       include: {
-        lot: { select: { code: true, client: true, project: { select: { code: true, name: true } } } },
+        lot: { select: { id: true, code: true, client: true, project: { select: { code: true, name: true } } } },
         sheets: {
           orderBy: { index: 'asc' },
           include: {
@@ -135,6 +142,7 @@ export class LabelsService {
     });
     if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
     const date = today();
+    const envLetter = await this.environmentLetters(plan.lot.id);
     const sheets = plan.sheets
       .filter((s) => !sheetIndex || s.index === sheetIndex)
       .map((s) => ({
@@ -158,6 +166,7 @@ export class LabelsService {
           MOVEL: p.furnitureName ?? '',
           NUM_MOVEL: p.furnitureNumber ?? '',
           AMBIENTE: p.environment ?? '',
+          AMBIENTE_LETRA: envLetter.get((p.environment ?? '').trim()) ?? '',
           PECA_ID: p.externalId,
           PECA_CODIGO: p.pieceCode ?? '',
           PECA_NOME: p.name,
@@ -195,6 +204,26 @@ export class LabelsService {
       });
     }
     return { plan: { id: plan.id, version: plan.version, status: plan.status, lotCode: plan.lot.code }, sheets, items };
+  }
+
+  /**
+   * Letra de cada ambiente do lote (A, B, C... depois AA, AB...), na ordem em que o ambiente aparece
+   * pela primeira vez no CSV, para separar as peças por ambiente.
+   */
+  async environmentLetters(lotId: string): Promise<Map<string, string>> {
+    const pieces = await this.prisma.piece.findMany({
+      where: { lotId, environment: { not: null } },
+      select: { environment: true, importRow: { select: { rowNumber: true } } },
+    });
+    const first = new Map<string, number>();
+    for (const p of pieces) {
+      const e = p.environment!.trim();
+      if (!e) continue;
+      const r = p.importRow.rowNumber;
+      if (!first.has(e) || r < first.get(e)!) first.set(e, r);
+    }
+    const order = [...first.entries()].sort((a, b) => a[1] - b[1]).map(([e]) => e);
+    return new Map(order.map((e, i) => [e, letter(i)]));
   }
 
   /** Dados das etiquetas de retalhos (por lista de ids ou por plano de origem). */

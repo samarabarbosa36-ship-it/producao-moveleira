@@ -368,6 +368,16 @@ describe('Fluxo de importação (banco real)', () => {
       const plan = await prisma.cutPlan.findFirstOrThrow({ where: { lotId: lot.id, status: 'APROVADO' }, include: { sheets: { include: { placements: true } } } });
       const total = plan.sheets.reduce((s, sh) => s + sh.placements.length, 0);
       const all = (await api().get(`/api/cut-plans/${plan.id}/labels`).set(auth(operador)).expect(200)).body;
+      // Cada ambiente do lote ganha uma letra (A, B...) na ordem em que aparece no CSV.
+      const envs = await prisma.piece.findMany({ where: { lotId: lot.id }, select: { environment: true, importRow: { select: { rowNumber: true } } } });
+      const firstRow = new Map<string, number>();
+      for (const e of envs) if (e.environment) firstRow.set(e.environment.trim(), Math.min(firstRow.get(e.environment.trim()) ?? Infinity, e.importRow.rowNumber));
+      const expected = [...firstRow.entries()].sort((a, b) => a[1] - b[1]).map(([e]) => e);
+      for (const it of all.items) {
+        if (!it.vars.AMBIENTE) continue;
+        expect(it.vars.AMBIENTE_LETRA).toBe(String.fromCharCode(65 + expected.indexOf(it.vars.AMBIENTE.trim())));
+      }
+      expect(new Set(all.items.map((i: any) => i.vars.AMBIENTE_LETRA)).size).toBe(Math.min(expected.length, new Set(all.items.map((i: any) => i.vars.AMBIENTE)).size));
       // Peça com usinagem só na face B vai virada; o aviso sai na etiqueta.
       const pieces = await prisma.piece.findMany({ where: { lotId: lot.id }, select: { externalId: true, machining: true } });
       const onlyB = new Set(pieces.filter((p: any) => !(p.machining?.A?.length) && p.machining?.B?.length).map((p) => p.externalId));

@@ -98,7 +98,9 @@ export class OtherSideController {
   /** G-code só da outra face, com a peça virada no zero da máquina, e os batentes para ela não se mexer. */
   @Get(':id/gcode')
   @RequirePermissions('lots.view')
-  async gcode(@Param('id') id: string) {
+  async gcode(@Param('id') id: string, @Query('stop') stop?: string) {
+    // Tamanho do batente que o pessoal do corte tem à mão: 50 ou 70 mm.
+    const stopLen = stop === '50' ? 50 : 70;
     const r = await this.prisma.secondSide.findUnique({ where: { id }, include });
     if (!r) throw new NotFoundException('Registro não encontrado.');
     const { machine, settings } = await loadGcodeMachine(this.prisma);
@@ -108,6 +110,7 @@ export class OtherSideController {
       r.face === 'A' ? 'A' : 'B',
       machine,
       settings,
+      stopLen,
     );
     const clean = (v: string) => v.replace(/[\\/:*?"<>|]+/g, '-').trim();
     return {
@@ -117,6 +120,7 @@ export class OtherSideController {
       warnings: res.warnings,
       stats: res.stats,
       stops: res.stops,
+      stopLenMm: res.stopLenMm,
       piece: res.piece,
       face: r.face,
       table: { x: machine.axisXMm, y: machine.axisYMm },

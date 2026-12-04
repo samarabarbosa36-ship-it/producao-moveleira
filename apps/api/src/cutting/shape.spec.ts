@@ -135,3 +135,31 @@ describe('G-code do formato real', () => {
     expect(at(true, true)).toBe('G0 X110.000 Y360.000 Z50.000');
   });
 });
+
+describe('Pares de peças iguais encaixadas', () => {
+  // Trapézio 690 × 643 com um lado inclinado (largura vai de 520 a 643), como as "Peça Avulsa" do Michael.
+  const trap = pieceShape(690, 643, 15, { A: [{ t: 'C1', z: 1.52, steps: [{ x: 52.0, y: 0 }, { x: 64.3, y: 69.0 }] }] })!;
+  const item = (key: string): OptItem => ({ key, length: 690, width: 643, rotation: 'none', parts: trap.parts, poly: trap.polygon });
+
+  it('dois trapézios iguais saem encaixados (um girado 180°), a uma fresa pelo lado inclinado', () => {
+    const sheet: OptSheet = { length: 720, width: 1210, margin: 10, kerf: 6 };
+    // Separados não cabem (643 + 6 + 643 > 1190); encaixados ocupam 520 + 643 + pouco mais que a fresa.
+    expect(optimize([{ ...item('a'), parts: undefined, poly: undefined }, { ...item('b'), parts: undefined, poly: undefined }], sheet).sheets).toHaveLength(2);
+    const r = optimize([item('a'), item('b')], sheet);
+    expect(r.sheets).toHaveLength(1);
+    const pl = r.sheets[0].placements;
+    expect(pl.map((p) => p.turned).sort()).toEqual([false, true]);
+    expect(checkLayout(pl, sheet)).toEqual([]);
+  });
+
+  it('todas as estratégias dão planos válidos', () => {
+    const sheet: OptSheet = { length: 2750, width: 1840, margin: 10, kerf: 6 };
+    const items = [...Array.from({ length: 9 }, (_, i) => item(`t${i}`)), ...Array.from({ length: 12 }, (_, i): OptItem => ({ key: `r${i}`, length: 400 + i * 20, width: 300, rotation: 'free' }))];
+    for (const strategy of ['min', 'offcuts', 'strips'] as const) {
+      const r = optimize(items, sheet, { strategy, minOffcutLength: 500, minOffcutWidth: 500 });
+      expect(r.unplaced).toEqual([]);
+      expect(r.sheets.reduce((s, x) => s + x.placements.length, 0)).toBe(items.length);
+      for (const s of r.sheets) expect(checkLayout(s.placements, sheet)).toEqual([]);
+    }
+  });
+});

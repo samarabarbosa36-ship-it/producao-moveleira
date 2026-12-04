@@ -148,26 +148,30 @@ function split(poly: P[], path: P[]): P[] | null {
   return area2(keep) < 0 ? keep.reverse() : keep;
 }
 
-/** Recorte de um polígono por uma faixa lo <= coord <= hi (eixo 0 = x, 1 = y). */
-function clipBand(poly: P[], axis: 0 | 1, lo: number, hi: number): P[] {
-  const clipHalf = (pts: P[], keep: (p: P) => boolean, cut: (a: P, b: P) => P) => {
-    const out: P[] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const cur = pts[i];
-      const prev = pts[(i + pts.length - 1) % pts.length];
-      if (keep(cur)) {
-        if (!keep(prev)) out.push(cut(prev, cur));
-        out.push(cur);
-      } else if (keep(prev)) out.push(cut(prev, cur));
+/**
+ * Extensão (no outro eixo) da parte do polígono dentro da faixa lo..hi. Exata: cada aresta conta pelo trecho dela
+ * que entra na faixa; aresta que só encosta no limite (canto do L) não conta.
+ */
+function bandExtent(poly: P[], axis: 0 | 1, lo: number, hi: number): [number, number] | null {
+  const other = axis === 0 ? 1 : 0;
+  let a = Infinity, b = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const u0 = p[axis], u1 = q[axis];
+    if (Math.abs(u1 - u0) < EPS) {
+      if (u0 > lo + EPS && u0 < hi - EPS) [a, b] = [Math.min(a, p[other], q[other]), Math.max(b, p[other], q[other])];
+      continue;
     }
-    return out;
-  };
-  const cutAt = (v: number) => (a: P, b: P): P => {
-    const t = (v - a[axis]) / (b[axis] - a[axis]);
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  };
-  const one = clipHalf(poly, (p) => p[axis] >= lo - EPS, cutAt(lo));
-  return one.length ? clipHalf(one, (p) => p[axis] <= hi + EPS, cutAt(hi)) : one;
+    const t0 = Math.max(0, Math.min((lo - u0) / (u1 - u0), (hi - u0) / (u1 - u0)));
+    const t1 = Math.min(1, Math.max((lo - u0) / (u1 - u0), (hi - u0) / (u1 - u0)));
+    if (t1 - t0 < 1e-9) continue;
+    for (const t of [t0, t1]) {
+      const v = p[other] + (q[other] - p[other]) * t;
+      a = Math.min(a, v);
+      b = Math.max(b, v);
+    }
+  }
+  return a < b ? [a, b] : null;
 }
 
 /** Retângulos que cobrem o polígono, em faixas ao longo de um eixo. Nunca deixam parte da peça de fora. */
@@ -194,11 +198,9 @@ function bands(poly: P[], axis: 0 | 1, step: number): Box[] {
   for (let i = 0; i + 1 < fine.length; i++) {
     const lo = fine[i], hi = fine[i + 1];
     if (hi - lo < 0.01) continue;
-    // Um pouco para dentro da faixa: aresta em cima do limite (canto do L) não conta como parte da faixa.
-    const piece = clipBand(poly, axis, lo + 1e-3, hi - 1e-3);
-    if (piece.length < 3) continue;
-    const a = Math.min(...piece.map((p) => p[other]));
-    const b = Math.max(...piece.map((p) => p[other]));
+    const ext = bandExtent(poly, axis, lo, hi);
+    if (!ext) continue;
+    const [a, b] = ext;
     const last = out[out.length - 1];
     // Faixas vizinhas com a mesma altura viram um retângulo só.
     if (last && Math.abs(last.hi - lo) < 0.01 && Math.abs(last.a - a) < 0.01 && Math.abs(last.b - b) < 0.01) last.hi = hi;
@@ -280,4 +282,37 @@ export function turnBox(b: Box, L: number, W: number, rotated: boolean, turned: 
   const a = turnPoint([b.x, b.y], L, W, rotated, turned);
   const c = turnPoint([b.x + b.length, b.y + b.width], L, W, rotated, turned);
   return { x: Math.min(a[0], c[0]), y: Math.min(a[1], c[1]), length: Math.abs(c[0] - a[0]), width: Math.abs(c[1] - a[1]) };
+}
+
+const segDist = (p: P, a: P, b: P) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  const t = len2 < EPS ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+  return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]);
+};
+
+const cross = (o: P, a: P, b: P) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+const segsCross = (a: P, b: P, c: P, d: P) => {
+  const d1 = cross(c, d, a), d2 = cross(c, d, b), d3 = cross(a, b, c), d4 = cross(a, b, d);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+};
+
+function pointIn(poly: P[], p: P) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+
+/** Menor distância entre dois contornos (0 se se cruzam ou um está dentro do outro). */
+export function polyDistance(A: P[], B: P[]): number {
+  for (let i = 0; i < A.length; i++)
+    for (let j = 0; j < B.length; j++)
+      if (segsCross(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return 0;
+  if (pointIn(A, B[0]) || pointIn(B, A[0])) return 0;
+  let d = Infinity;
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) d = Math.min(d, segDist(A[i], B[j], B[(j + 1) % B.length]), segDist(B[j], A[i], A[(i + 1) % A.length]));
+  return d;
 }

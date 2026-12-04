@@ -345,9 +345,9 @@ interface EditProps {
   onDrop: (pl: any, x: number, y: number) => void;
 }
 
-type R = { x: number; y: number; length: number; width: number; parts?: R[] };
+type R = { x: number; y: number; length: number; width: number; parts?: R[]; outline?: number[][] };
 const rectsOf = (sheet: any, exceptId?: string): R[] =>
-  sheet.placements.filter((o: any) => o.id !== exceptId).map((o: any) => ({ x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm), parts: o.parts }));
+  sheet.placements.filter((o: any) => o.id !== exceptId).map((o: any) => ({ x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm), parts: o.parts, outline: o.outline }));
 /** Retângulos que a peça ocupa de fato (formato real: os do formato; senão, ela inteira). */
 const occ = (r: R): R[] => (r.parts?.length ? r.parts : [r]);
 
@@ -356,8 +356,41 @@ function fits(r: R, others: R[], sheet: any) {
   const L = Number(sheet.lengthMm), W = Number(sheet.widthMm), m = Number(sheet.marginMm), k = Number(sheet.kerfMm);
   const t = 1e-3;
   if (r.x < m - t || r.y < m - t || r.x + r.length > L - m + t || r.y + r.width > W - m + t) return false;
+  if (r.outline) {
+    // Peça com contorno exato (ex.: par de trapézios encaixados): contra outra com contorno, confere pelo contorno.
+    const poly = r.outline;
+    if (!others.every((o) => !o.outline || polyDistance(poly, o.outline) >= k - t)) return false;
+    others = others.filter((o) => !o.outline);
+  }
   return others.every((o) => occ(o).every((q) => occ(r).every((a) =>
     a.x + a.length + k <= q.x + t || q.x + q.length + k <= a.x + t || a.y + a.width + k <= q.y + t || q.y + q.width + k <= a.y + t)));
+}
+
+/** Menor distância entre dois contornos (0 se se cruzam ou um está dentro do outro); igual ao servidor. */
+function polyDistance(A: number[][], B: number[][]): number {
+  const cr = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const crosses = (a: number[], b: number[], c: number[], d: number[]) => {
+    const d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  };
+  const inside = (poly: number[][], p: number[]) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+    }
+    return c;
+  };
+  const seg = (p: number[], a: number[], b: number[]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    const u = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+    return Math.hypot(a[0] + dx * u - p[0], a[1] + dy * u - p[1]);
+  };
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) if (crosses(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return 0;
+  if (inside(A, B[0]) || inside(B, A[0])) return 0;
+  let d = Infinity;
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) d = Math.min(d, seg(A[i], B[j], B[(j + 1) % B.length]), seg(B[j], A[i], A[(i + 1) % A.length]));
+  return d;
 }
 
 /** Encosta na borda útil ou a uma fresa de distância das outras peças, quando estiver perto. */
@@ -420,6 +453,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
   const ghost: R | null = drag && {
     x: drag.x, y: drag.y, length: Number(drag.pl.lengthMm), width: Number(drag.pl.widthMm),
     parts: drag.pl.parts?.map((q: R) => ({ ...q, x: q.x + gdx, y: q.y + gdy })),
+    outline: drag.pl.outline?.map(([a, b]: number[]) => [a + gdx, b + gdy]),
   };
   const ghostOk = ghost ? fits(ghost, others, sheet) : false;
   // Retângulo do plano (x, y, comprimento, largura) na tela em retrato.
@@ -643,20 +677,67 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
   }, []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const run = async () => {
+  const [options, setOptions] = useState<any[] | null>(null);
+  const settings = { minOffcutLengthMm: minL, minOffcutWidthMm: minW, useOffcuts: useStock, useShapes };
+  const run = async (strategy?: string, alternative?: number) => {
     setBusy(true);
     setErr(null);
     try {
-      const r = await api.post(`/lots/${lotId}/cut-plans`, { minOffcutLengthMm: minL, minOffcutWidthMm: minW, useOffcuts: useStock, useShapes });
+      const r = await api.post(`/lots/${lotId}/cut-plans`, { ...settings, ...(strategy ? { strategy, alternative } : {}) });
       onDone(r.id);
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
     }
   };
+  // Monta as opções (nada é salvo); o Michael compara e escolhe uma.
+  const compare = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      setOptions(await api.post<any[]>(`/lots/${lotId}/cut-plans/options`, settings));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (options) {
+    const fewest = Math.min(...options.map((o) => o.sheetCount));
+    // Selo "menos chapas" só quando as opções não empatam.
+    const tie = options.every((o) => o.sheetCount === fewest);
+    return (
+      <Modal title="Escolha a organização do plano" onClose={onClose} wide
+        actions={<><button onClick={() => setOptions(null)} disabled={busy}>← Voltar</button><button onClick={onClose}>Cancelar</button></>}>
+        <ErrorBox error={err} />
+        <p className="small">
+          Cada opção é o lote inteiro organizado de um jeito. Compare as chapas e clique em <b>Usar esta</b>; ela vira a nova versão do plano
+          (dá para mover peças depois, como sempre).{options.length < 3 && ' Opções que deram o mesmo plano aparecem uma vez só.'}
+        </p>
+        <div className="opt-grid">
+          {options.map((o) => (
+            <div key={`${o.strategy}${o.alternative}`} className={`opt-card${o.sheetCount === fewest && !tie ? ' best' : ''}`}>
+              <h3>{o.label}{o.sheetCount === fewest && !tie && <span className="badge ok" style={{ marginLeft: 8 }}>menos chapas</span>}</h3>
+              <span className="muted small">{o.description}</span>
+              <div className="opt-stats">
+                <div>Chapas<b>{o.sheetCount}</b></div>
+                <div>Aproveitamento<b>{pct(o.utilization)}</b></div>
+                <div>Retalhos<b>{o.offcutCount}</b>{o.largestOffcut ? <span className="muted">maior {fmtMm(o.largestOffcut.length)} × {fmtMm(o.largestOffcut.width)}</span> : null}</div>
+              </div>
+              {o.unplacedCount > 0 && <span className="warn-text small">{o.unplacedCount} peça(s) fora do plano</span>}
+              <div className="opt-thumbs">
+                {o.sheets.map((sh: any) => <SheetThumb key={sh.index} sheet={sh} />)}
+              </div>
+              <button className="primary" disabled={busy} onClick={() => run(o.strategy, o.alternative)}>{busy ? 'Salvando…' : 'Usar esta'}</button>
+            </div>
+          ))}
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title="Otimização automática" onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={run}>{busy ? 'Otimizando…' : 'Otimizar'}</button></>}>
+      actions={<><button onClick={onClose}>Cancelar</button><button disabled={busy} onClick={() => run()}>Otimizar direto</button><button className="primary" disabled={busy} onClick={compare}>{busy ? 'Montando opções…' : 'Ver opções'}</button></>}>
       <ErrorBox error={err} />
       <p className="small">
         O sistema posiciona todas as peças sozinho: testa centenas de combinações e escolhe a que usa menos chapas e deixa as sobras mais inteiras.
@@ -682,6 +763,24 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
         <label className="f">largura (mm)<input value={minW} onChange={(e) => setMinW(e.target.value)} inputMode="decimal" style={{ width: 140 }} /></label>
       </div>
     </Modal>
+  );
+}
+
+/** Chapa pequena da comparação de opções: em retrato, como o plano (largura na horizontal). */
+function SheetThumb({ sheet }: { sheet: any }) {
+  const L = sheet.lengthMm, W = sheet.widthMm;
+  return (
+    <svg viewBox={`0 0 ${W} ${L}`} aria-label={`Chapa ${sheet.index}`}>
+      <title>{`Chapa ${sheet.index} · ${sheet.material} · ${sheet.placements.length} peças · ${pct(sheet.usedAreaMm2 / (L * W))}`}</title>
+      <g transform={`matrix(0 -1 1 0 0 ${L})`}>
+        {sheet.offcuts.map((o: any, i: number) => <rect key={`o${i}`} x={o.x} y={o.y} width={o.length} height={o.width} className="t-off" />)}
+        {sheet.placements.map((p: any, i: number) =>
+          p.outline
+            ? <polygon key={i} points={p.outline.map((q: number[]) => q.join(',')).join(' ')} className="t-pc" />
+            : <rect key={i} x={p.x} y={p.y} width={p.length} height={p.width} className="t-pc" />)}
+      </g>
+      <text x={W / 2} y={L - 40} fontSize={130} textAnchor="middle" fill="#374151">{sheet.index}</text>
+    </svg>
   );
 }
 

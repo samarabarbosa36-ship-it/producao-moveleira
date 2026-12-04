@@ -34,7 +34,7 @@
  * aqui a rampa é sempre de 50 mm. O caminho cortado é o mesmo.
  */
 
-import { pieceShape, turnPoint } from './shape';
+import { pieceShape, polyDistance, turnPoint } from './shape';
 import { placedParts } from './optimizer';
 
 export type Pt = [number, number];
@@ -465,6 +465,15 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
   );
   // Caixas das peças na chapa (sistema da máquina), para conferir que nada passa para a peça vizinha.
   // Peça com formato real: os retângulos do formato (o canto que sobra pode ter outra peça).
+  // Contorno exato das peças com formato real, no sistema da máquina.
+  const outlines = sheet.placements.map((pl, i) => {
+    const sh = shapes[i];
+    if (!sh) return null;
+    return sh.polygon.map((p) => {
+      const [a, b] = turnPoint(p, pl.pieceLengthMm, pl.pieceWidthMm, pl.rotated, !!pl.turned);
+      return [pl.yMm + b, pl.xMm + a] as Pt;
+    });
+  });
   const boxes = sheet.placements.map((pl, i) => {
     const L = pl.pieceLengthMm, W = pl.pieceWidthMm;
     const sh = shapes[i];
@@ -482,7 +491,13 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
       for (let k = 1; k <= n; k++) pts.push([path[i - 1][0] + ((path[i][0] - path[i - 1][0]) * k) / n, path[i - 1][1] + ((path[i][1] - path[i - 1][1]) * k) / n]);
     }
     if (pts.some(([x, y]) => x - rad < -EPS || y - rad < -EPS || x + rad > machine.axisXMm + EPS || y + rad > machine.axisYMm + EPS)) return false;
-    return boxes.every((bs, i) => i === self || bs.every((b) => pts.every(([x, y]) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1)) >= rad - 0.01)));
+    return boxes.every((bs, i) => {
+      if (i === self) return true;
+      // Vizinha com formato real: pelo contorno exato (num par encaixado os retângulos de cobertura se cruzam).
+      const poly = outlines[i];
+      if (poly) return pts.every((q) => polyDistance(poly, [q, [q[0] + 1e-3, q[1]], [q[0], q[1] + 1e-3]]) >= rad - 0.01);
+      return bs.every((b) => pts.every(([x, y]) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1)) >= rad - 0.01));
+    });
   };
   const outside = (path: Pt[], W: number, L: number) =>
     Math.max(...path.map(([x, y]) => Math.max(-x, x - W, -y, y - L, 0)));

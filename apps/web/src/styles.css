@@ -472,3 +472,9 @@ tr.lot-avaria td:first-child { box-shadow: inset 4px 0 0 #7c3aed; }
 .lot-kind-filter button + button { border-left: 1px solid var(--border); }
 .lot-kind-filter button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .alert.avaria { background: #ede9fe; color: #4c1d95; border-left: 4px solid #7c3aed; }
+
+/* Aviso do plano: peças com usinagem nos dois lados */
+.os-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.os-found { display: flex; flex-direction: column; border: 1px solid var(--border, #ddd); border-radius: var(--radius); margin-top: 4px; }
+.os-found button { text-align: left; border: 0; border-radius: 0; background: transparent; padding: 6px 10px; }
+.os-found button:hover { background: var(--accent-soft); }

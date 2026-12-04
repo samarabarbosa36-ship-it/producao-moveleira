@@ -318,6 +318,9 @@ model CutPlan {
   params       Json
   // Peças que ficaram fora do plano, com o motivo.
   unplaced     Json
+  // Conferência das peças dos dois lados: { send: [{ pieceId, notes? }], reviewedAt, reviewedById, reviewedByName }.
+  // Vazio = ninguém conferiu; na aprovação vão sozinhas as peças com usinagem nas faces A e B.
+  otherSide    Json?
   notes        String?
   createdById  String
   createdBy    User          @relation("CutPlanCreatedBy", fields: [createdById], references: [id])

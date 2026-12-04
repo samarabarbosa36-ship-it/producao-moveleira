@@ -8,6 +8,7 @@ import { LOT_STATUS_LABELS } from '../lots/lot-status';
 import { offcutsFromPlan } from '../offcuts/offcuts.service';
 import { makeZip } from '../common/zip';
 import { GcodeMachine, gcodeFileName, generateSheetGcode, GcodeTool, needsOtherSide, settingsFrom } from './gcode';
+import { faceUp } from './face-up';
 import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, OptOptions, OptSheet, OptSheetResult, Rotation } from './optimizer';
 
 /** Status do lote em que um plano novo pode ser gerado. Depois de aprovado/liberado, o plano fica travado. */
@@ -52,6 +53,20 @@ export async function loadGcodeMachine(prisma: PrismaService) {
     contourTool: contourRow ? asTool(contourRow) : null,
   };
   return { machine: gm, settings };
+}
+
+type Review = { send: { pieceId: string; notes?: string }[]; reviewedAt: string; reviewedById: string; reviewedByName: string };
+
+function readReview(v: unknown): Review | null {
+  return v && typeof v === 'object' && Array.isArray((v as Review).send) ? (v as Review) : null;
+}
+
+/** Quantos furos, rasgos e contornos a face tem. */
+function faceOps(machining: unknown, face: 'A' | 'B') {
+  const m = machining && typeof machining === 'object' ? (machining as Record<string, unknown>) : {};
+  const ops = Array.isArray(m[face]) ? (m[face] as { t?: string }[]) : [];
+  const n = (c: string) => ops.filter((o) => String(o.t ?? '').startsWith(c)).length;
+  return { holes: n('F'), grooves: n('R'), contours: n('C') };
 }
 
 @Injectable()
@@ -312,14 +327,29 @@ export class CutPlansService {
           }
           await tx.offcut.update({ where: { id: o.id }, data: { status: 'USADO', usedNote: `Lote ${plan.lot.code}, plano v${plan.version}, chapa ${sh.index}` } });
         }
-        // Peças com usinagem nas faces A e B: o plano faz a face A; a face B vai para "Usinar do outro lado".
+        // Usinar do outro lado: o plano faz a face A; a face B vai para a aba. Se alguém conferiu no plano, vale
+        // a escolha (peças tiradas ou acrescentadas); senão vão sozinhas as peças com usinagem nas faces A e B.
         const planPieces = await tx.piece.findMany({ where: { placements: { some: { sheet: { planId } } } }, select: { id: true, machining: true } });
-        const otherSide = planPieces.filter((p) => needsOtherSide(p.machining));
+        const review = readReview(plan.otherSide);
+        const byId = new Map(planPieces.map((p) => [p.id, p]));
+        const chosen = review
+          ? review.send.filter((x) => byId.has(x.pieceId)).map((x) => ({ piece: byId.get(x.pieceId)!, notes: x.notes ?? null }))
+          : planPieces.filter((p) => needsOtherSide(p.machining)).map((piece) => ({ piece, notes: null }));
+        const otherSide = chosen.map(({ piece, notes }) => {
+          const both = needsOtherSide(piece.machining);
+          return { lotId: plan.lotId, pieceId: piece.id, face: both || faceUp(piece.machining) === 'A' ? 'B' : 'A', origin: both ? 'automatico' : 'manual', notes, createdById: me.id };
+        });
         if (otherSide.length) {
-          await tx.secondSide.createMany({
-            data: otherSide.map((p) => ({ lotId: plan.lotId, pieceId: p.id, face: 'B', origin: 'automatico', createdById: me.id })),
-            skipDuplicates: true,
-          });
+          await tx.secondSide.createMany({ data: otherSide, skipDuplicates: true });
+          // Quem conferiu escolheu mandar: uma peça cancelada antes volta para pendente.
+          if (review) {
+            for (const r of otherSide) {
+              await tx.secondSide.updateMany({
+                where: { pieceId: r.pieceId, face: r.face, status: 'CANCELADO' },
+                data: { status: 'PENDENTE', notes: r.notes, createdById: me.id, createdAt: new Date(), doneAt: null, doneById: null },
+              });
+            }
+          }
         }
         // Sobras aproveitáveis do plano entram no estoque de retalhos.
         const retalhos = await offcutsFromPlan(tx, planId, me.id);
@@ -335,6 +365,67 @@ export class CutPlansService {
    * (sheetId de outra chapa do mesmo material, ou "new" para uma chapa nova). Sem x/y, o sistema procura
    * um lugar livre. Recusa sobreposição, distância menor que a fresa, fora do refilo e rotação contra o veio.
    */
+  /**
+   * Peças dos dois lados no plano: quais têm usinagem nas faces A e B (vão para "Usinar do outro lado" ao aprovar),
+   * a escolha de quem conferiu e a lista das outras peças do plano, para acrescentar à mão.
+   */
+  async otherSide(planId: string) {
+    const plan = await this.prisma.cutPlan.findUnique({ where: { id: planId }, select: { id: true, status: true, lotId: true, otherSide: true } });
+    if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
+    const pieces = await this.prisma.piece.findMany({
+      where: { placements: { some: { sheet: { planId } } } },
+      select: { id: true, externalId: true, name: true, furnitureName: true, lengthMm: true, widthMm: true, thicknessMm: true, materialRaw: true, machining: true },
+      orderBy: { externalId: 'asc' },
+    });
+    const review = readReview(plan.otherSide);
+    const sent = new Map((review?.send ?? []).map((x) => [x.pieceId, x.notes ?? null]));
+    const inList = await this.prisma.secondSide.findMany({
+      where: { pieceId: { in: pieces.map((p) => p.id) }, status: { not: 'CANCELADO' } },
+      select: { pieceId: true, status: true },
+    });
+    const listed = new Map(inList.map((r) => [r.pieceId, r.status]));
+    const row = (p: (typeof pieces)[number]) => {
+      const both = needsOtherSide(p.machining);
+      const { machining, ...rest } = p;
+      return {
+        ...rest,
+        both,
+        ops: { A: faceOps(machining, 'A'), B: faceOps(machining, 'B') },
+        send: review ? sent.has(p.id) : both,
+        notes: sent.get(p.id) ?? null,
+        inList: listed.get(p.id) ?? null,
+      };
+    };
+    const rows = pieces.map(row);
+    return {
+      editable: plan.status === 'RASCUNHO',
+      reviewed: review ? { at: review.reviewedAt, by: review.reviewedByName } : null,
+      // Peças com A e B e as acrescentadas à mão.
+      items: rows.filter((r) => r.both || r.send),
+      // O resto do plano, só para buscar e acrescentar.
+      others: rows.filter((r) => !r.both && !r.send).map(({ id, externalId, name, furnitureName }) => ({ id, externalId, name, furnitureName })),
+      pending: rows.filter((r) => r.send).length,
+      both: rows.filter((r) => r.both).length,
+    };
+  }
+
+  /** Guarda a conferência feita no plano. As peças só entram na aba quando o plano é aprovado. */
+  async saveOtherSide(planId: string, body: any, me: AuthUser) {
+    const plan = await this.prisma.cutPlan.findUnique({ where: { id: planId }, select: { id: true, status: true, lotId: true } });
+    if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
+    if (plan.status !== 'RASCUNHO') throw new BadRequestException('Este plano já foi aprovado; as peças já foram para "Usinar do outro lado".');
+    const raw = Array.isArray(body?.send) ? body.send : null;
+    if (!raw) throw new BadRequestException('Informe as peças a enviar.');
+    const send = raw.map((x: any) => ({ pieceId: str(x, 'pieceId', { required: true })!, notes: str(x, 'notes', { max: 500 }) ?? undefined }));
+    const ids = [...new Set(send.map((x: { pieceId: string }) => x.pieceId))] as string[];
+    const found = await this.prisma.piece.count({ where: { id: { in: ids }, placements: { some: { sheet: { planId } } } } });
+    if (found !== ids.length) throw new BadRequestException('Alguma peça escolhida não está neste plano.');
+    const review: Review = { send, reviewedAt: new Date().toISOString(), reviewedById: me.id, reviewedByName: me.name };
+    await this.prisma.cutPlan.update({ where: { id: planId }, data: { otherSide: review as unknown as Prisma.InputJsonValue } });
+    await this.audit.log({ userId: me.id, action: 'conferir_outro_lado', entity: 'cut_plan', entityId: planId, details: { lotId: plan.lotId, pecas: ids.length } });
+    return this.otherSide(planId);
+  }
+
   /**
    * G-code de uma chapa no padrão do Lacut (ver gcode.ts). Só gera; não envia nada para a máquina.
    * O arquivo deve ser conferido no Simulate do NcStudio antes de cortar.

@@ -184,6 +184,8 @@ describe('Fluxo de importação (banco real)', () => {
   describe('Plano de corte', () => {
     let lotId: string;
     let planId: string;
+    let skipped: string; // peça A+B que quem conferiu tirou da lista
+    let added: string; // peça só de um lado que quem conferiu mandou
 
     it('gera o plano do lote 43 com os parâmetros cadastrados no material', async () => {
       lotId = (await prisma.lot.findFirstOrThrow({ where: { code: '43' } })).id;
@@ -261,6 +263,28 @@ describe('Fluxo de importação (banco real)', () => {
       expect(plan.sheets.map((x: any) => x.index)).toEqual(plan.sheets.map((_: any, i: number) => i + 1));
     });
 
+    it('no plano, avisa as peças dos dois lados e guarda a conferência', async () => {
+      let r = (await api().get(`/api/cut-plans/${planId}/other-side`).set(auth(operador)).expect(200)).body;
+      expect(r.editable).toBe(true);
+      expect(r.reviewed).toBeNull();
+      expect(r.both).toBeGreaterThan(1);
+      expect(r.pending).toBe(r.both);
+      expect(r.items.every((x: any) => x.both && x.send && x.ops.A && x.ops.B)).toBe(true);
+      skipped = r.items[0].id;
+      added = r.others[0].id;
+      const send = [...r.items.slice(1).map((x: any) => ({ pieceId: x.id })), { pieceId: added, notes: 'LED embaixo' }];
+      await api().put(`/api/cut-plans/${planId}/other-side`).set(auth(operador)).send({ send }).expect(403);
+      const outside = await prisma.piece.findFirstOrThrow({ where: { NOT: { lotId } } });
+      await api().put(`/api/cut-plans/${planId}/other-side`).set(auth(admin)).send({ send: [{ pieceId: outside.id }] }).expect(400);
+      r = (await api().put(`/api/cut-plans/${planId}/other-side`).set(auth(admin)).send({ send }).expect(200)).body;
+      expect(r.reviewed.by).toBe('Admin');
+      expect(r.pending).toBe(r.both);
+      expect(r.items.find((x: any) => x.id === skipped).send).toBe(false);
+      expect(r.items.find((x: any) => x.id === added)).toMatchObject({ both: false, send: true, notes: 'LED embaixo' });
+      // Nada entra na aba antes de aprovar.
+      expect(await prisma.secondSide.count()).toBe(0);
+    });
+
     it('exige permissão e plano aprovado para seguir à liberação', async () => {
       await api().post(`/api/lots/${lotId}/cut-plans`).set(auth(operador)).send({}).expect(403);
       await api().post(`/api/cut-plans/${planId}/approve`).set(auth(operador)).expect(403);
@@ -296,17 +320,24 @@ describe('Fluxo de importação (banco real)', () => {
 
     it('ao aprovar, peças com usinagem nas faces A e B vão para "Usinar do outro lado"', async () => {
       const placed = await prisma.piece.findMany({ where: { lotId, placements: { some: { sheet: { planId } } } }, select: { id: true, machining: true, externalId: true } });
-      const both = placed.filter((p: any) => p.machining?.A?.length && p.machining?.B?.length);
-      expect(both.length).toBeGreaterThan(0);
+      const allBoth = placed.filter((p: any) => p.machining?.A?.length && p.machining?.B?.length);
+      // Vale a conferência feita no plano: uma peça A+B tirada, uma peça de um lado só acrescentada.
+      const both = allBoth.filter((p: any) => p.id !== skipped);
       const list = (await api().get('/api/other-side?status=PENDENTE').set(auth(operador)).expect(200)).body;
-      expect(list.items.map((r: any) => r.piece.externalId).sort()).toEqual(both.map((p: any) => p.externalId).sort());
-      expect(list.items.every((r: any) => r.origin === 'automatico' && r.face === 'B')).toBe(true);
+      const addedPiece = placed.find((p: any) => p.id === added)!;
+      expect(list.items.map((r: any) => r.piece.externalId).sort()).toEqual([...both, addedPiece].map((p: any) => p.externalId).sort());
+      expect(list.items.filter((r: any) => r.piece.id !== added).every((r: any) => r.origin === 'automatico' && r.face === 'B')).toBe(true);
+      expect(list.items.find((r: any) => r.piece.id === added)).toMatchObject({ origin: 'manual', notes: 'LED embaixo' });
+      const after = (await api().get(`/api/cut-plans/${planId}/other-side`).set(auth(operador)).expect(200)).body;
+      expect(after.editable).toBe(false);
+      expect(after.items.filter((x: any) => x.inList === 'PENDENTE').length).toBe(both.length + 1);
+      await api().put(`/api/cut-plans/${planId}/other-side`).set(auth(admin)).send({ send: [] }).expect(400);
       expect(list.responsibles).toEqual([]); // nenhum gestor de produção cadastrado no teste
-      expect((await api().get('/api/other-side/summary').set(auth(admin)).expect(200)).body).toEqual({ pending: both.length, responsible: true });
+      expect((await api().get('/api/other-side/summary').set(auth(admin)).expect(200)).body).toEqual({ pending: both.length + 1, responsible: true });
       expect((await api().get('/api/other-side/summary').set(auth(operador)).expect(200)).body.responsible).toBe(false);
 
       // G-code da face B, peça virada no zero, sem contorno de corte, com batentes.
-      const id = list.items[0].id;
+      const id = list.items.find((r: any) => r.piece.id !== added).id;
       const g = (await api().get(`/api/other-side/${id}/gcode`).set(auth(operador)).expect(200)).body;
       expect(g.errors).toEqual([]);
       expect(g.content).toContain('%');
@@ -320,12 +351,12 @@ describe('Fluxo de importação (banco real)', () => {
       expect(done).toMatchObject({ status: 'FEITO', doneBy: { name: 'Admin' } });
 
       // Envio à mão de outra peça (ex.: prateleira com rasgo de LED embaixo); repetir não duplica.
-      const other = placed.find((p: any) => !both.some((b: any) => b.id === p.id))!;
+      const other = placed.find((p: any) => !allBoth.some((b: any) => b.id === p.id) && p.id !== added)!;
       const m1 = (await api().post('/api/other-side').set(auth(operador)).send({ pieceId: other.id, notes: 'LED embaixo' }).expect(201)).body;
       const m2 = (await api().post('/api/other-side').set(auth(operador)).send({ pieceId: other.id }).expect(201)).body;
       expect(m2.id).toBe(m1.id);
       expect(m1).toMatchObject({ origin: 'manual', status: 'PENDENTE', notes: 'LED embaixo' });
-      expect((await api().get('/api/other-side/summary').set(auth(admin)).expect(200)).body.pending).toBe(both.length);
+      expect((await api().get('/api/other-side/summary').set(auth(admin)).expect(200)).body.pending).toBe(both.length + 1);
     });
   });
 

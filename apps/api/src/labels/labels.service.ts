@@ -179,10 +179,14 @@ export class LabelsService {
           MATERIAL: s.material.name,
           MATERIAL_CODIGO: s.material.code,
           OBS: p.notes ?? '',
-          FITA_SUP: p.edgeTop ?? '',
-          FITA_INF: p.edgeBottom ?? '',
-          FITA_ESQ: p.edgeLeft ?? '',
-          FITA_DIR: p.edgeRight ?? '',
+          // Na etiqueta a peça fica deitada (comprimento na horizontal): em cima e embaixo são os lados do
+          // comprimento. No Speedy, Left/Right são os lados do comprimento e Top/Bottom os da largura.
+          FITA_SUP: p.edgeLeft ?? '',
+          FITA_INF: p.edgeRight ?? '',
+          FITA_ESQ: p.edgeBottom ?? '',
+          FITA_DIR: p.edgeTop ?? '',
+          FITA_COMP: edgeSummary(p.edgeLeft, p.edgeRight),
+          FITA_LARG: edgeSummary(p.edgeBottom, p.edgeTop),
           QRCODE: p.qrcode || p.externalId,
           CHAPA: String(s.index),
           NUM: String(i + 1),
@@ -200,7 +204,8 @@ export class LabelsService {
           piece: {
             lengthMm: Number(p.lengthMm),
             widthMm: Number(p.widthMm),
-            edges: { top: !!p.edgeTop, bottom: !!p.edgeBottom, left: !!p.edgeLeft, right: !!p.edgeRight },
+            // top/bottom = lados do comprimento (Left/Right do Speedy); left/right = lados da largura.
+            edges: { top: !!p.edgeLeft, bottom: !!p.edgeRight, left: !!p.edgeBottom, right: !!p.edgeTop },
           },
           sheet: { index: s.index, placement: i },
         });
@@ -259,4 +264,11 @@ export class LabelsService {
       })),
     };
   }
+}
+
+/** "2 × Branco 22x0,45", "Branco 22x0,45" ou "" para os dois lados do comprimento (ou da largura). */
+function edgeSummary(a: string | null, b: string | null) {
+  const v = [a, b].map((x) => (x ?? '').trim()).filter(Boolean);
+  if (v.length === 2 && v[0] === v[1]) return `2 × ${v[0]}`;
+  return v.join(' + ');
 }

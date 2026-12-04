@@ -532,13 +532,21 @@ const hasEdge = (v?: string | null) => !!v && v.trim() !== '';
  * Lados com fita. Sem rotação: Top = lado de cima, Bottom = de baixo (ao longo do comprimento),
  * Left/Right = laterais. Com a peça girada 90°, os lados giram junto.
  */
+/** Fitas no sistema do plano (peça deitada): top/bottom = lados do comprimento, left/right = lados da largura. */
+function pieceSides(p: any) {
+  return { top: p.edgeLeft, bottom: p.edgeRight, left: p.edgeBottom, right: p.edgeTop };
+}
+
 function Edges({ pl, flipped, x, y, w, h, t }: { pl: any; flipped?: boolean; x: number; y: number; w: number; h: number; t: number }) {
-  const p0 = pl.piece;
-  // Peça virada (em torno do comprimento): as fitas de cima e de baixo trocam.
-  const pc = flipped ? { ...p0, edgeTop: p0.edgeBottom, edgeBottom: p0.edgeTop } : p0;
+  // No Speedy a peça fica em pé (X = largura, Y = comprimento): Left/Right são os lados do COMPRIMENTO e
+  // Bottom/Top os da LARGURA. No plano a peça é guardada deitada (x = comprimento, y = largura, como o desenho
+  // das usinagens): y = 0 é o Left do Speedy, y = largura o Right, x = 0 o Bottom, x = comprimento o Top.
+  const e = pieceSides(pl.piece);
+  // Peça virada (em torno do comprimento): os dois lados do comprimento trocam.
+  const pc = flipped ? { ...e, top: e.bottom, bottom: e.top } : e;
   const side = pl.rotated
-    ? { top: pc.edgeRight, right: pc.edgeBottom, bottom: pc.edgeLeft, left: pc.edgeTop }
-    : { top: pc.edgeTop, right: pc.edgeRight, bottom: pc.edgeBottom, left: pc.edgeLeft };
+    ? { top: pc.right, right: pc.bottom, bottom: pc.left, left: pc.top }
+    : pc;
   return (
     <>
       {hasEdge(side.top) && <rect x={x} y={y} width={w} height={t} className="edge" />}

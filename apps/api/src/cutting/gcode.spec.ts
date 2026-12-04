@@ -176,17 +176,76 @@ describe('G-code no padrão do Lacut', () => {
     expect(ours).toEqual(section);
   });
 
-  it('contorno aberto ou de rebaixo não sai no arquivo e vira aviso', () => {
-    const A = [
-      { t: 'C1', z: 1.52, d: 0.6, steps: [{ x: 10, y: 0 }, { x: 10, y: 20 }, { x: 5, y: 20 }, { x: 5, y: 0 }] },
-      { t: 'C2', z: 0.75, d: 0.6, fillable: true, steps: [{ x: 5, y: 5 }, { x: 10, y: 5 }, { x: 10, y: 10 }, { x: 5, y: 5 }] },
-    ];
+  it('caminho aberto (rebaixo em linhas da porta pivotante) igual ao Lacut', () => {
+    // Lote 42, peça 103676 (2370 × 847, usinagem só na face B): cada linha do rebaixo é um C2 aberto de 2 pontos.
+    // Lacut (DR LEANDRO PAINEL E PORTA PIVOTANTE, chapa 0001): começa a 50 mm, desce voltando até a ponta, faz a linha.
+    const B = [{ t: 'C2', x: 65.9, y: 0, z: 1.4, d: 0.6, steps: [{ x: 65.9, y: 0 }, { x: 65.9, y: 237 }] }];
+    const r = generateSheetGcode(
+      { marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 2370, pieceWidthMm: 847, xMm: 10, yMm: 10, machining: { B } })] },
+      { ...MACHINE, contourTool: { number: 9, name: 'Fresa 7x26mm', diameterMm: 7, rpm: 20000 } },
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    const i = r.lines.indexOf('(#### Usinagem linha ####)');
+    expect(r.lines.slice(i, i + 13)).toEqual([
+      '(#### Usinagem linha ####)',
+      '(#### TROCA DE FERRAMENTAS ####)',
+      '(#### FERRAMENTA: Fresa 7x26mm - 7.00mm ####)',
+      'M5',
+      'T9 M6',
+      'S20000 M3',
+      'G43 H9 M8',
+      'G0 Z50.0',
+      'G0 X198.000 Y60.000 Z50.000',
+      'G0 Z16.000',
+      'G1 Y10.000 Z1.000 F4000.000',
+      'G1 Y2380.000 F10000.000',
+      'G0 Z50.000',
+    ]);
+  });
+
+  it('rasgo de 16 mm igual ao Lacut (duas voltas, de dentro para fora)', () => {
+    // Lote 59, peça 153121 "Base" 890 × 634: R1 y 61,7 cm, 16 mm, fundo 12 mm. Lacut (ANA ÍRIS 29-10, chapa 0001).
+    const A = [{ t: 'R1', x1: 0, x2: 89, y: 61.7, z: 1.2, d: 1.6 }];
+    const r = generateSheetGcode(
+      { marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 890, pieceWidthMm: 634, xMm: 1542, yMm: 816, machining: { A } })] },
+      MACHINE,
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    const i = r.lines.indexOf('G0 X1443.000 Y1584.000 Z50.000');
+    expect(r.lines.slice(i + 1, i + 13)).toEqual([
+      'G0 Z16.000',
+      'G1 Y1544.000 Z3.000 F4000.000',
+      'G1 Y2430.000 F12000.000',
+      'G1 X1439.000',
+      'G1 Y1544.000',
+      'G1 X1443.000',
+      'G1 X1446.000 Y1541.000',
+      'G1 Y2433.000',
+      'G1 X1436.000',
+      'G1 Y1541.000',
+      'G1 X1446.000',
+      'G0 Z50.000',
+    ]);
+  });
+
+  it('furo de 6 mm sem broca sai como mergulho da fresa no Desbaste (Lacut)', () => {
+    const A = [{ t: 'F1', x: 5, y: 10, z: 1.0, d: 0.6 }];
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10, machining: { A } })] }, MACHINE);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    const i = r.lines.indexOf('(#### Desbaste ####)');
+    expect(r.lines.slice(i + 8, i + 12)).toEqual(['G0 X60.000 Y110.000 Z50.000', 'G0 Z16.000', 'G1 Z5.000 F4000.000', 'G0 Z50.000']);
+    expect(r.stats.holes).toBe(1);
+  });
+
+  it('contorno sem pontos vira aviso', () => {
+    const A = [{ t: 'C1', z: 1.52, d: 0.6, steps: [{ x: 10, y: 0 }] }];
     const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10, machining: { A } })] }, MACHINE);
     expect(r.errors).toEqual([]);
     expect(r.stats.contours).toBe(0);
-    expect(r.lines).not.toContain('(#### Usinagem linha ####)');
-    expect(r.warnings.join('\n')).toMatch(/C1 aberto/);
-    expect(r.warnings.join('\n')).toMatch(/C2 de rebaixo/);
+    expect(r.warnings.join('\n')).toMatch(/C1 sem pontos/);
   });
 
   it('recusa quando o espaço entre peças é menor que a fresa', () => {

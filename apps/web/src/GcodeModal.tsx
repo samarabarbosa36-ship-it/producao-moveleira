@@ -28,7 +28,7 @@ function parse(gcode: string, thickness: number) {
       return m ? Number(m[1]) : undefined;
     };
     const nx = v('X') ?? x, ny = v('Y') ?? y, nz = v('Z') ?? z;
-    if (g[1] === '1' && nx === x && ny === y && nz < z && section.startsWith('Furação')) holes.push({ x, y, z: nz });
+    if (g[1] === '1' && nx === x && ny === y && nz < z && (section.startsWith('Furação') || section === 'Desbaste')) holes.push({ x, y, z: nz });
     else if (nx !== x || ny !== y) {
       const down = g[1] === '1' && Math.min(z, nz) < thickness;
       const kind: Seg['kind'] = !down ? 'g0' : section === 'Desbaste' ? 'groove' : section === 'Usinagem linha' ? 'line' : section === 'Corte Small P1' ? 'skin' : 'cut';

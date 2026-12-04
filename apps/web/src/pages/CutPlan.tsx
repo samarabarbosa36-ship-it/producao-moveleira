@@ -101,7 +101,7 @@ export default function CutPlan() {
             <Link to={`/lotes/${id}`}>← Voltar ao lote</Link> · {l.project.code} · {l.project.name}{l.client ? ` · ${l.client}` : ''}
           </div>
         </div>
-        <div className="row">
+        <div className="cp-actions">
           {versions.data && versions.data.length > 0 && (
             <select value={planId ?? ''} onChange={(e) => setSelected(e.target.value)} aria-label="Versão do plano">
               {versions.data.map((v) => (
@@ -109,11 +109,15 @@ export default function CutPlan() {
               ))}
             </select>
           )}
-          {canGenerate && <button className="primary" onClick={() => setShowGenerate(true)}>⚡ Otimizar automaticamente</button>}
-          {canApprove && <button onClick={() => setShowApprove(true)}>Aprovar plano</button>}
-          {p && <button onClick={() => window.print()}>🖨 Imprimir</button>}
-          {p && <button onClick={() => setShowLabels(true)}>🏷 Etiqueta</button>}
-          {p && <button onClick={() => setShowExport(true)}>⇪ Exportar</button>}
+          {canGenerate && <button className={p ? '' : 'primary'} onClick={() => setShowGenerate(true)}>⚡ Otimizar automaticamente</button>}
+          {canApprove && <button className="primary" onClick={() => setShowApprove(true)}>✔ Aprovar plano</button>}
+          {p && (
+            <div className="btn-group" role="group" aria-label="Saídas do plano">
+              <button onClick={() => window.print()} title="Imprimir o plano (uma chapa por folha)">🖨 Imprimir</button>
+              <button onClick={() => setShowLabels(true)} title="Etiquetas das peças e dos retalhos">🏷 Etiqueta</button>
+              <button onClick={() => setShowExport(true)} title="G-code, ZIP, CSV e outras saídas">⇪ Exportar</button>
+            </div>
+          )}
         </div>
       </div>
       <ErrorBox error={err ?? plan.error} />
@@ -132,15 +136,23 @@ export default function CutPlan() {
       {p && (
         <>
           <div className="cp-info no-print">
-            <span className={`badge ${PLAN_STATUS[p.status][1]}`}>v{p.version} · {PLAN_STATUS[p.status][0]}</span>
-            <span><b>{p.sheets.length}</b> chapas</span>
-            <span>aproveitamento <b>{pct(p.utilization)}</b></span>
-            <span>{p.sheets.reduce((s: number, x: any) => s + x.placements.length, 0)} peças no plano</span>
-            {p.unplaced.length > 0 && <button className="link warn-text" onClick={() => setShowSummary(true)}>{p.unplaced.length} fora do plano</button>}
-            <span className="muted small">gerado por <b>{p.createdBy.name}</b> em {fmtDate(p.createdAt)}</span>
-            {p.approvedBy
-              ? <span className="approved">✔ Aprovado por <b>{p.approvedBy.name}</b> em {fmtDate(p.approvedAt)}</span>
-              : p.status === 'RASCUNHO' && <span className="pending">⏳ Aguardando aprovação</span>}
+            <div className="st">
+              <span>Versão</span>
+              <b>v{p.version} <span className={`badge ${PLAN_STATUS[p.status][1]}`}>{p.approvedBy ? '✔ ' : '⏳ '}{PLAN_STATUS[p.status][0]}</span></b>
+            </div>
+            <div className="st"><span>Chapas</span><b>{p.sheets.length}</b></div>
+            <div className="st"><span>Aproveitamento</span><b>{pct(p.utilization)}</b></div>
+            <div className="st">
+              <span>Peças no plano</span>
+              <b>{p.sheets.reduce((s: number, x: any) => s + x.placements.length, 0)}{p.unplaced.length > 0 && <button className="link warn-text small" onClick={() => setShowSummary(true)}> + {p.unplaced.length} fora</button>}</b>
+            </div>
+            <div className="st grow">
+              <span>Responsáveis</span>
+              <div className="small">
+                Gerado por <b>{p.createdBy.name}</b> em {fmtDate(p.createdAt)}
+                {p.approvedBy && <> · aprovado por <b>{p.approvedBy.name}</b> em {fmtDate(p.approvedAt)}</>}
+              </div>
+            </div>
             <button className="link" onClick={() => setShowSummary(true)}>Resumo por material</button>
           </div>
 
@@ -148,34 +160,54 @@ export default function CutPlan() {
 
           <div className="cp-body no-print">
             <div className="cp-main">
-              <div className="cp-tools">
-                <select value={material} onChange={(e) => setMaterial(e.target.value)} aria-label="Material">
-                  <option value="">Todos os materiais</option>
-                  {materials.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-                <div className="zoom">
-                  <button aria-label="Diminuir zoom" onClick={() => setZoom(ZOOMS[Math.max(0, ZOOMS.indexOf(zoom) - 1)])}>−</button>
-                  <span>{Math.round(zoom * 100)}%</span>
-                  <button aria-label="Aumentar zoom" onClick={() => setZoom(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoom) + 1)])}>+</button>
-                </div>
-                <div className="seg mini" role="group" aria-label="Usinagens">
-                  <button className={machFace === '' ? 'on' : ''} onClick={() => setMachFace('')}>Sem usinagens</button>
-                  <button className={machFace === 'UP' ? 'on' : ''} onClick={() => setMachFace('UP')} title="Usinagens que ficam para cima na máquina (peças com usinagem só na face B vão viradas)">Como vai na máquina</button>
-                  <button className={machFace === 'A' ? 'on' : ''} onClick={() => setMachFace('A')}>Face A</button>
-                  <button className={machFace === 'B' ? 'on' : ''} onClick={() => setMachFace('B')}>Face B</button>
-                </div>
-                {canEdit && (
-                  <button className={editMode ? 'primary' : ''} onClick={() => { setEditMode(!editMode); setSelPl(null); }}>
-                    {editMode ? '✓ Concluir ajustes' : '✋ Mover peças'}
-                  </button>
-                )}
-                {sheet && (
-                  <div className="row" style={{ marginLeft: 'auto' }}>
+              {sheet && (
+                <div className="cp-sheetbar">
+                  <div className="cp-nav">
                     <button disabled={sheetIdx <= 0} onClick={() => setSheetIdx(sheetIdx - 1)} aria-label="Chapa anterior">‹</button>
-                    <span className="small">Chapa <b>{sheet.index}</b> de {p.sheets.length}</span>
+                    <span>Chapa <b>{sheet.index}</b> de {p.sheets.length}</span>
                     <button disabled={sheetIdx >= sheets.length - 1} onClick={() => setSheetIdx(sheetIdx + 1)} aria-label="Próxima chapa">›</button>
                   </div>
-                )}
+                  <div className="cp-sheetinfo">
+                    <b>{sheet.material.name}</b>
+                    <span>{fmtMm(sheet.widthMm)} × {fmtMm(sheet.lengthMm)} mm</span>
+                    <span>{sheet.placements.length} peças</span>
+                    <span>aproveitamento <b>{pct(Number(sheet.usedAreaMm2) / (Number(sheet.lengthMm) * Number(sheet.widthMm)))}</b></span>
+                    {(sheet.offcuts ?? []).length > 0 && <span>{sheet.offcuts.length} retalho(s)</span>}
+                    {sheet.material.grain !== 'NONE' && <span>{GRAIN[sheet.material.grain]}</span>}
+                    {sheet.offcut && <span className="badge ok">Retalho {sheet.offcut.code}{sheet.offcut.location ? ` (${sheet.offcut.location})` : ''}</span>}
+                  </div>
+                  {canEdit && (
+                    <button className={editMode ? 'primary' : ''} onClick={() => { setEditMode(!editMode); setSelPl(null); }}>
+                      {editMode ? '✓ Concluir ajustes' : '✋ Mover peças'}
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="cp-tools">
+                <label className="cp-ctl">
+                  <span>Material</span>
+                  <select value={material} onChange={(e) => setMaterial(e.target.value)} aria-label="Material">
+                    <option value="">Todos os materiais</option>
+                    {materials.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                </label>
+                <div className="cp-ctl">
+                  <span>Usinagens</span>
+                  <div className="seg mini" role="group" aria-label="Usinagens">
+                    <button className={machFace === '' ? 'on' : ''} onClick={() => setMachFace('')}>Esconder</button>
+                    <button className={machFace === 'UP' ? 'on' : ''} onClick={() => setMachFace('UP')} title="Usinagens que ficam para cima na máquina (peças com usinagem só na face B vão viradas)">Como vai na máquina</button>
+                    <button className={machFace === 'A' ? 'on' : ''} onClick={() => setMachFace('A')}>Face A</button>
+                    <button className={machFace === 'B' ? 'on' : ''} onClick={() => setMachFace('B')}>Face B</button>
+                  </div>
+                </div>
+                <div className="cp-ctl">
+                  <span>Zoom</span>
+                  <div className="zoom">
+                    <button aria-label="Diminuir zoom" onClick={() => setZoom(ZOOMS[Math.max(0, ZOOMS.indexOf(zoom) - 1)])}>−</button>
+                    <span>{Math.round(zoom * 100)}%</span>
+                    <button aria-label="Aumentar zoom" onClick={() => setZoom(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoom) + 1)])}>+</button>
+                  </div>
+                </div>
               </div>
               {editMode && sheet && (
                 <div className="cp-edit">
@@ -201,25 +233,27 @@ export default function CutPlan() {
               )}
               {sheet ? (
                 <>
-                  <InfoBoxes lot={l} plan={p} sheet={sheet} />
                   <div className="cp-work">
                     <div className="cp-pieces">
-                      <h4>Lista de peças · chapa {sheet.index}</h4>
+                      <h4>Peças da chapa {sheet.index} <span className="muted small">· clique para ver detalhes e fitas</span></h4>
                       <PieceTable sheet={sheet} hoverId={hover} onHover={setHover} onPiece={editMode ? undefined : setPiece} />
                     </div>
                     <div className="cp-canvas">
-                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed machFace={machFace || undefined} hoverId={hover} onHover={setHover} height={`${Math.round(zoom * 74)}vh`}
+                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed machFace={machFace || undefined} hoverId={hover} onHover={setHover} height={`max(420px, calc(${zoom} * (100vh - 330px)))`}
                         edit={editMode ? { selectedId: selPl, onSelect: (pl) => setSelPl(pl.id), onDrop: (pl, x, y) => move(pl, { xMm: x, yMm: y }) } : undefined} />
                     </div>
                   </div>
                   <div className="legend">
-                    <span><i style={{ background: '#e8eefc', borderColor: '#2b3fd1' }} />Peça (clique para detalhes e usinagens)</span>
-                    <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho aproveitável</span>
-                    <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Lado com fita</span>
-                    <span><i style={{ background: '#fef3c7', borderColor: '#b45309' }} />Peça virada (usinagem da face B)</span>
-                    <span><i style={{ background: '#2563eb', borderColor: '#2563eb', borderRadius: '50%' }} />Origem X0 Y0 da máquina</span>
+                    <span><i style={{ background: '#e8eefc', borderColor: '#2b3fd1' }} />Peça</span>
+                    <span><i style={{ background: '#fef3c7', borderColor: '#b45309' }} />Peça virada (face B para cima)</span>
+                    <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Fita</span>
+                    <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho que sobra</span>
+                    <span><i style={{ background: '#2563eb', borderColor: '#2563eb', borderRadius: '50%' }} />Zero da máquina</span>
                     {machFace && <><span><i className="lg-hole" />Furo</span><span><i className="lg-groove" />Rasgo</span><span><i className="lg-contour" />Contorno</span><span><i style={{ background: '#d92d20', borderColor: '#d92d20' }} />Fora da peça</span></>}
-                    <span>Chapa em pé, como fica na máquina: largura na horizontal, comprimento na vertical, origem embaixo à esquerda (igual ao G-code). Em cada peça: número, código e nome; medidas nas bordas{machFace === 'UP' && '. Usinagens do lado que fica para cima: peça com usinagem só na face B vai VIRADA (fundo amarelo)'}{(machFace === 'A' || machFace === 'B') && `. Usinagens da face ${machFace}, como no projeto (sem virar a peça)`}.</span>
+                    <details>
+                      <summary>Como ler o desenho</summary>
+                      Chapa em pé, como fica na máquina: largura na horizontal, comprimento na vertical, origem embaixo à esquerda (igual ao G-code). Em cada peça: número, código e nome; medidas nas bordas{machFace === 'UP' && '. Usinagens do lado que fica para cima: peça com usinagem só na face B vai VIRADA (fundo amarelo)'}{(machFace === 'A' || machFace === 'B') && `. Usinagens da face ${machFace}, como no projeto (sem virar a peça)`}.
+                    </details>
                   </div>
                 </>
               ) : (
@@ -228,20 +262,21 @@ export default function CutPlan() {
             </div>
 
             <aside className="cp-side">
-              <div className="tabs">
+              <div className="seg mini cp-tabs" role="tablist">
                 <button className={tab === 'chapas' ? 'on' : ''} onClick={() => setTab('chapas')}>Chapas ({sheets.length})</button>
                 <button className={tab === 'retalhos' ? 'on' : ''} onClick={() => setTab('retalhos')}>Retalhos ({offcuts.length})</button>
               </div>
               <div className="cp-list">
                 {tab === 'chapas' && sheets.map((s, i) => (
-                  <button key={s.id} className={`cp-thumb ${s === sheet ? 'on' : ''}`} onClick={() => setSheetIdx(i)}>
-                    <span className="n">Nº {s.index}</span>
-                    <b>{s.material.name}</b>
-                    {s.offcut && <span className="badge ok small">Retalho {s.offcut.code}</span>}
+                  <button key={s.id} className={`cp-thumb ${s === sheet ? 'on' : ''}`} onClick={() => setSheetIdx(i)}
+                    title={`${s.material.name} · ${fmtMm(s.lengthMm)} × ${fmtMm(s.widthMm)} mm${s.material.grain !== 'NONE' ? ` · ${GRAIN[s.material.grain]}` : ''}`}>
                     <SheetSvg sheet={s} />
-                    <span className="small">{fmtMm(s.lengthMm)} × {fmtMm(s.widthMm)} mm · {s.placements.length} peças</span>
-                    <span className="small">Aproveitamento {pct(Number(s.usedAreaMm2) / (Number(s.lengthMm) * Number(s.widthMm)))}</span>
-                    <span className="small muted">{GRAIN[s.material.grain] ?? ''}</span>
+                    <div className="cp-thumb-info">
+                      <b>Chapa {s.index}</b>
+                      <span className="small">{s.material.name}</span>
+                      <span className="small muted">{s.placements.length} peças · {pct(Number(s.usedAreaMm2) / (Number(s.lengthMm) * Number(s.widthMm)))}</span>
+                      {s.offcut && <span className="badge ok small">Retalho {s.offcut.code}</span>}
+                    </div>
                   </button>
                 ))}
                 {tab === 'retalhos' && (offcuts.length ? offcuts.map(({ sheet: s, o, n }) => (
@@ -294,7 +329,7 @@ export default function CutPlan() {
           onCsv={() => { setShowExport(false); exportCsv(l, p); }} />
       )}
       {showGcode && p && sheet && <GcodeModal plan={p} sheetIndex={sheet.index} onClose={() => setShowGcode(false)} />}
-      {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} />}
+      {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} onChanged={() => plan.reload()} />}
     </div>
   );
 }
@@ -528,15 +563,12 @@ function InfoBoxes({ lot, plan, sheet }: { lot: any; plan: any; sheet: any }) {
 
 const hasEdge = (v?: string | null) => !!v && v.trim() !== '';
 
-/**
- * Lados com fita. Sem rotação: Top = lado de cima, Bottom = de baixo (ao longo do comprimento),
- * Left/Right = laterais. Com a peça girada 90°, os lados giram junto.
- */
 /** Fitas no sistema do plano (peça deitada): top/bottom = lados do comprimento, left/right = lados da largura. */
 function pieceSides(p: any) {
   return { top: p.edgeLeft, bottom: p.edgeRight, left: p.edgeBottom, right: p.edgeTop };
 }
 
+/** Lados com fita, no sistema do plano (ver pieceSides). Com a peça girada 90°, os lados giram junto. */
 function Edges({ pl, flipped, x, y, w, h, t }: { pl: any; flipped?: boolean; x: number; y: number; w: number; h: number; t: number }) {
   // No Speedy a peça fica em pé (X = largura, Y = comprimento): Left/Right são os lados do COMPRIMENTO e
   // Bottom/Top os da LARGURA. No plano a peça é guardada deitada (x = comprimento, y = largura, como o desenho

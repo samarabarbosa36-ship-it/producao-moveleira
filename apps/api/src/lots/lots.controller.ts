@@ -113,7 +113,43 @@ export class LotsController {
       include: { material: true, importRow: { select: { rowNumber: true, original: true, overrides: true } } },
     });
     if (!p) throw new NotFoundException('Peça não encontrada.');
-    return p;
+    return { ...p, ...(await this.edgeInfo(id, p.importRow.original)) };
+  }
+
+  /** Fitas que o lote usa (para escolher) e as fitas como vieram do Speedy (para desfazer uma alteração). */
+  private async edgeInfo(lotId: string, original: unknown) {
+    const rows = await this.prisma.piece.findMany({ where: { lotId }, select: { edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true } });
+    const count = new Map<string, number>();
+    for (const r of rows) for (const v of [r.edgeTop, r.edgeLeft, r.edgeRight, r.edgeBottom]) if (v?.trim()) count.set(v.trim(), (count.get(v.trim()) ?? 0) + 1);
+    const o = original && typeof original === 'object' ? (original as Record<string, string>) : {};
+    const get = (k: string) => (o[k] ?? '').trim() || null;
+    return {
+      edgeOptions: [...count.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v),
+      speedyEdges: { edgeTop: get('Top'), edgeLeft: get('Left'), edgeRight: get('Right'), edgeBottom: get('Bottom') },
+    };
+  }
+
+  /**
+   * Alterar as fitas de uma peça. Lados no padrão do Speedy (peça em pé): edgeLeft/edgeRight = lados do
+   * comprimento, edgeTop/edgeBottom = lados da largura. Vazio = sem fita. Fica no log de auditoria.
+   */
+  @Post(':id/pieces/:pieceId/edges')
+  @RequirePermissions('cutplans.manage')
+  async setEdges(@Param('id') id: string, @Param('pieceId') pieceId: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    const p = await this.prisma.piece.findFirst({ where: { id: pieceId, lotId: id }, include: { lot: { select: { status: true } } } });
+    if (!p) throw new NotFoundException('Peça não encontrada.');
+    if (p.lot.status === 'FINALIZADO' || p.lot.status === 'CANCELADO') throw new BadRequestException('O lote já foi encerrado; as fitas não podem mais ser alteradas.');
+    const keys = ['edgeTop', 'edgeLeft', 'edgeRight', 'edgeBottom'] as const;
+    const data: Partial<Record<(typeof keys)[number], string | null>> = {};
+    for (const k of keys) {
+      if (body?.[k] === undefined) continue;
+      data[k] = str(body, k, { max: 100 })?.trim() || null;
+    }
+    const changes = Object.fromEntries(keys.filter((k) => k in data && data[k] !== p[k]).map((k) => [k, { de: p[k], para: data[k] }]));
+    if (!Object.keys(changes).length) return { ok: true, changed: 0 };
+    await this.prisma.piece.update({ where: { id: pieceId }, data });
+    await this.audit.log({ userId: me.id, action: 'alterar_fitas', entity: 'piece', entityId: pieceId, details: { peca: p.externalId, ...changes } });
+    return { ok: true, changed: Object.keys(changes).length };
   }
 
   /** Baixa o arquivo CSV original, exatamente como foi importado. */

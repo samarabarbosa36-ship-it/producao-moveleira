@@ -216,6 +216,7 @@ export default function CutPlan() {
                       <b>Peça {sheet.index}.{selIdx + 1}</b>
                       <span className="small">{sel.piece.externalId}{sel.piece.pieceCode ? ` · ${sel.piece.pieceCode}` : ''} · {sel.piece.name} · {fmtMm(sel.piece.lengthMm)} × {fmtMm(sel.piece.widthMm)}</span>
                       <button disabled={saving} onClick={() => move(sel, { rotated: !sel.rotated })}>↻ Girar 90°</button>
+                      {sel.outline && <button disabled={saving} onClick={() => move(sel, { turned: !sel.turned })} title="Peça com formato real: girar 180° para encaixar em outra">↻ Girar 180°</button>}
                       <select disabled={saving} value="" onChange={(e) => e.target.value && move(sel, { sheetId: e.target.value })} aria-label="Mover para outra chapa">
                         <option value="">Mover para chapa…</option>
                         {p.sheets.filter((s: any) => s.material.id === sheet.material.id && s.id !== sheet.id).map((s: any) => (
@@ -344,16 +345,19 @@ interface EditProps {
   onDrop: (pl: any, x: number, y: number) => void;
 }
 
-const rectsOf = (sheet: any, exceptId?: string) =>
-  sheet.placements.filter((o: any) => o.id !== exceptId).map((o: any) => ({ x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm) }));
+type R = { x: number; y: number; length: number; width: number; parts?: R[] };
+const rectsOf = (sheet: any, exceptId?: string): R[] =>
+  sheet.placements.filter((o: any) => o.id !== exceptId).map((o: any) => ({ x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm), parts: o.parts }));
+/** Retângulos que a peça ocupa de fato (formato real: os do formato; senão, ela inteira). */
+const occ = (r: R): R[] => (r.parts?.length ? r.parts : [r]);
 
 /** Mesma conferência do servidor: dentro da área útil e com a fresa de distância das outras peças. */
-function fits(r: { x: number; y: number; length: number; width: number }, others: any[], sheet: any) {
+function fits(r: R, others: R[], sheet: any) {
   const L = Number(sheet.lengthMm), W = Number(sheet.widthMm), m = Number(sheet.marginMm), k = Number(sheet.kerfMm);
   const t = 1e-3;
   if (r.x < m - t || r.y < m - t || r.x + r.length > L - m + t || r.y + r.width > W - m + t) return false;
-  return others.every((q) =>
-    r.x + r.length + k <= q.x + t || q.x + q.length + k <= r.x + t || r.y + r.width + k <= q.y + t || q.y + q.width + k <= r.y + t);
+  return others.every((o) => occ(o).every((q) => occ(r).every((a) =>
+    a.x + a.length + k <= q.x + t || q.x + q.length + k <= a.x + t || a.y + a.width + k <= q.y + t || q.y + q.width + k <= a.y + t)));
 }
 
 /** Encosta na borda útil ou a uma fresa de distância das outras peças, quando estiver perto. */
@@ -412,7 +416,11 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
     }
     setDrag(null);
   };
-  const ghost = drag && { x: drag.x, y: drag.y, length: Number(drag.pl.lengthMm), width: Number(drag.pl.widthMm) };
+  const gdx = drag ? drag.x - Number(drag.pl.xMm) : 0, gdy = drag ? drag.y - Number(drag.pl.yMm) : 0;
+  const ghost: R | null = drag && {
+    x: drag.x, y: drag.y, length: Number(drag.pl.lengthMm), width: Number(drag.pl.widthMm),
+    parts: drag.pl.parts?.map((q: R) => ({ ...q, x: q.x + gdx, y: q.y + gdy })),
+  };
   const ghostOk = ghost ? fits(ghost, others, sheet) : false;
   // Retângulo do plano (x, y, comprimento, largura) na tela em retrato.
   const scr = (x: number, y: number, w: number, h: number) => ({ sx: y, sy: L - x - w, sw: h, sh: w });
@@ -435,13 +443,27 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
               onPointerDown={edit ? (e) => startDrag(e, pl) : undefined}
               onMouseEnter={onHover ? () => onHover(pl.id) : undefined} onMouseLeave={onHover ? () => onHover(null) : undefined}
               className={`${onPiece || edit ? 'clickable' : ''}${edit?.selectedId === pl.id || hoverId === pl.id ? ' selected' : ''}${drag?.pl.id === pl.id ? ' dragging' : ''}`}>
-              <rect x={x} y={y} width={w} height={h} className={`pc${flipped ? ' flip' : ''}`}>
-                {detailed && <title>{`${pc.externalId} · ${pc.pieceCode ?? ''} ${pc.name}\n${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)} mm${pl.rotated ? ' (girada 90°)' : ''}\n${pc.furnitureName ?? ''} ${pc.moduleCode ?? ''}`}</title>}
-              </rect>
-              {detailed && <Edges pl={pl} flipped={flipped} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />}
+              {pl.outline ? (
+                // Formato real (peça em L, canto cortado): o canto que sobra fica livre para outras peças.
+                <polygon points={pl.outline.map((q: number[]) => q.join(',')).join(' ')} className={`pc${flipped ? ' flip' : ''}`}>
+                  {detailed && <title>{pieceTitle(pl)}</title>}
+                </polygon>
+              ) : (
+                <rect x={x} y={y} width={w} height={h} className={`pc${flipped ? ' flip' : ''}`}>
+                  {detailed && <title>{pieceTitle(pl)}</title>}
+                </rect>
+              )}
+              {detailed && pl.outline && (
+                <clipPath id={`clip-${pl.id}`}><polygon points={pl.outline.map((q: number[]) => q.join(',')).join(' ')} /></clipPath>
+              )}
+              {detailed && (
+                <g clipPath={pl.outline ? `url(#clip-${pl.id})` : undefined}>
+                  <Edges pl={pl} flipped={flipped} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />
+                </g>
+              )}
               {detailed && machFace && (
                 // Sistema da peça (X = comprimento, Y = largura). Girada: mesmo giro usado nas fitas e no G-code.
-                <g transform={pl.rotated ? `translate(${x} ${y + h}) rotate(-90)` : `translate(${x} ${y})`} className="mach">
+                <g transform={machTransform(pl, x, y, w, h)} className="mach">
                   <g transform={machFace === 'UP' && flipped ? `matrix(1 0 0 -1 0 ${Number(pc.widthMm)})` : undefined}>
                     <MachiningShapes machining={pc.machining} face={machFace === 'UP' ? (flipped ? 'B' : 'A') : machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 220} />
                   </g>
@@ -451,7 +473,9 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
           );
         })}
         {ghost && drag?.moved && (
-          <rect x={ghost.x} y={ghost.y} width={ghost.length} height={ghost.width} className={`ghost ${ghostOk ? 'ok' : 'bad'}`} />
+          drag.pl.outline
+            ? <polygon points={drag.pl.outline.map(([a, b]: number[]) => `${a + gdx},${b + gdy}`).join(' ')} className={`ghost ${ghostOk ? 'ok' : 'bad'}`} />
+            : <rect x={ghost.x} y={ghost.y} width={ghost.length} height={ghost.width} className={`ghost ${ghostOk ? 'ok' : 'bad'}`} />
         )}
       </g>
       {detailed && (sheet.offcuts ?? []).map((o: any, i: number) => {
@@ -465,7 +489,9 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
         );
       })}
       {detailed && sheet.placements.map((pl: any, i: number) => {
-        const r = scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));
+        // Formato real: número e nome no maior retângulo do formato (o meio do retângulo pode ser o canto vazio).
+        const big = pl.parts?.length ? pl.parts.reduce((m: R, q: R) => (q.length * q.width > m.length * m.width ? q : m)) : null;
+        const r = big ? scr(big.x, big.y, big.length, big.width) : scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));
         const pc = pl.piece;
         const num = `${sheet.index}.${i + 1}`;
         const flipped = faceUp(pc.machining) === 'B';
@@ -484,7 +510,8 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
         const showSub = fsSub > font * 0.28;
         const fsDim = Math.min(font * 0.75, r.sw * 0.12, r.sh * 0.12);
         const pad = fsDim * 0.6;
-        const hDim = fmtMm(r.sw), vDim = fmtMm(r.sh);
+        const full = scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));
+        const hDim = fmtMm(full.sw), vDim = fmtMm(full.sh); // medidas da peça (retângulo do CSV), mesmo no formato real
         return (
           <g key={`t${pl.id}`} opacity={op}>
             <text x={cx} y={cy} fontSize={fsNum} textAnchor="middle" dominantBaseline="middle" fontWeight={700} transform={rot}
@@ -506,6 +533,18 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
       {detailed && <circle cx={0} cy={L} r={font * 0.45} className="origin-dot" />}
     </svg>
   );
+}
+
+function pieceTitle(pl: any) {
+  const pc = pl.piece;
+  const giro = pl.rotated ? (pl.turned ? ' (girada 270°)' : ' (girada 90°)') : pl.turned ? ' (girada 180°)' : '';
+  return `${pc.externalId} · ${pc.pieceCode ?? ''} ${pc.name}\n${fmtMm(pc.lengthMm)} × ${fmtMm(pc.widthMm)} mm${giro}${pl.outline ? ' · formato real' : ''}\n${pc.furnitureName ?? ''} ${pc.moduleCode ?? ''}`;
+}
+
+/** Sistema da peça → chapa, com giro de 90° (rotated) e/ou 180° (turned), igual ao G-code. */
+function machTransform(pl: any, x: number, y: number, w: number, h: number) {
+  if (pl.rotated) return pl.turned ? `translate(${x + w} ${y}) rotate(90)` : `translate(${x} ${y + h}) rotate(-90)`;
+  return pl.turned ? `translate(${x + w} ${y + h}) rotate(180)` : `translate(${x} ${y})`;
 }
 
 /** Lista das peças da chapa, ao lado do desenho (como no Dinabox). */
@@ -576,9 +615,11 @@ function Edges({ pl, flipped, x, y, w, h, t }: { pl: any; flipped?: boolean; x: 
   const e = pieceSides(pl.piece);
   // Peça virada (em torno do comprimento): os dois lados do comprimento trocam.
   const pc = flipped ? { ...e, top: e.bottom, bottom: e.top } : e;
-  const side = pl.rotated
+  const turned = pl.rotated
     ? { top: pc.right, right: pc.bottom, bottom: pc.left, left: pc.top }
     : pc;
+  // Girada 180°: cada lado vai para o oposto.
+  const side = pl.turned ? { top: turned.bottom, bottom: turned.top, left: turned.right, right: turned.left } : turned;
   return (
     <>
       {hasEdge(side.top) && <rect x={x} y={y} width={w} height={t} className="edge" />}
@@ -593,6 +634,7 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
   const [minL, setMinL] = useState('500');
   const [minW, setMinW] = useState('500');
   const [useStock, setUseStock] = useState(true);
+  const [useShapes, setUseShapes] = useState(true);
   const [stock, setStock] = useState<number | null>(null);
   // Sobra mínima padrão e "trabalhar com retalhos" vêm da máquina (Configurações).
   useEffect(() => {
@@ -605,7 +647,7 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
     setBusy(true);
     setErr(null);
     try {
-      const r = await api.post(`/lots/${lotId}/cut-plans`, { minOffcutLengthMm: minL, minOffcutWidthMm: minW, useOffcuts: useStock });
+      const r = await api.post(`/lots/${lotId}/cut-plans`, { minOffcutLengthMm: minL, minOffcutWidthMm: minW, useOffcuts: useStock, useShapes });
       onDone(r.id);
     } catch (e) {
       setErr((e as Error).message);
@@ -626,6 +668,13 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
         <span className="muted small" style={{ display: 'block', marginLeft: 24 }}>
           Antes de abrir chapa nova, o sistema tenta encaixar peças nos retalhos disponíveis do mesmo material (do menor para o maior){stock !== null ? ` · ${stock} retalho(s) disponível(is) agora` : ''}.
           O retalho usado sai do estoque quando o plano é aprovado.
+        </span>
+      </label>
+      <label className="switch" style={{ margin: '0 0 12px', display: 'block' }}>
+        <input type="checkbox" checked={useShapes} onChange={(e) => setUseShapes(e.target.checked)} /> <b>Encaixar pelo formato real da peça</b>
+        <span className="muted small" style={{ display: 'block', marginLeft: 24 }}>
+          Peça em L ou com canto cortado (contorno passante do Speedy) ocupa só o formato dela; o canto que sobra recebe outras peças
+          e duas peças em L podem ser giradas 180° para se encaixarem. A CNC corta o contorno real.
         </span>
       </label>
       <div className="row">

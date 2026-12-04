@@ -372,6 +372,8 @@ model CutPlanPlacement {
   lengthMm Decimal      @db.Decimal(10, 3)
   widthMm  Decimal      @db.Decimal(10, 3)
   rotated  Boolean
+  // Girada 180° (peças com formato real, ex.: duas peças em L encaixadas). Com rotated = 270°.
+  turned   Boolean      @default(false)
 
   @@index([pieceId])
 }

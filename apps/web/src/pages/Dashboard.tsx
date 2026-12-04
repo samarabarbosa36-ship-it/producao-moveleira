@@ -31,6 +31,8 @@ export default function Dashboard() {
             <Link className="stat" to="/lotes"><div className="v">{s.pieces}</div><div className="l">Peças em lotes ativos</div></Link>
             <Link className="stat" to="/lotes?status=AGUARDANDO_PLANO"><div className="v">{by('AGUARDANDO_PLANO')}</div><div className="l">Lotes aguardando plano de corte</div></Link>
             <Link className="stat" to="/lotes?status=EM_PRODUCAO"><div className="v">{by('EM_PRODUCAO')}</div><div className="l">Lotes em produção</div></Link>
+            <Link className="stat" to="/lotes?tipo=avaria"><div className="v">{s.replacementLots ?? 0}</div><div className="l">Lotes de avaria em andamento</div></Link>
+            <Link className="stat" to="/avarias"><div className="v">{s.openDamages ?? 0}</div><div className="l">Avarias aguardando lote de reposição</div></Link>
             <Link className="stat" to="/lotes?status=FINALIZADO"><div className="v">{by('FINALIZADO')}</div><div className="l">Lotes finalizados</div></Link>
           </div>
           <div className="panel">

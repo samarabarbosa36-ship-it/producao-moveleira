@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
-import { ErrorBox, Loading, Modal, Pager, STATUS_LABEL, StatusBadge } from '../ui';
+import { ErrorBox, Loading, Modal, Pager, STATUS_LABEL, LotKindBadge, StatusBadge } from '../ui';
 import MachiningView from '../MachiningView';
 import ProductionLine, { PHASES, phaseIndex } from '../ProductionLine';
 
@@ -55,7 +55,7 @@ export default function LotDetail() {
     <>
       <div className="spread">
         <div>
-          <h1 style={{ marginBottom: 4 }}>Lote {lot.code} <StatusBadge status={lot.status} /></h1>
+          <h1 style={{ marginBottom: 4 }}>Lote {lot.code} <LotKindBadge lot={lot} short /> <StatusBadge status={lot.status} /></h1>
           <div className="muted">
             Projeto <Link to={`/projetos/${lot.project.id}`}>{lot.project.code}</Link> · {lot.project.name}{lot.client ? ` · ${lot.client}` : ''}
           </div>
@@ -68,7 +68,7 @@ export default function LotDetail() {
         </div>
       </div>
       <ErrorBox error={actionError} />
-      {lot.sourceLot && <div className="alert warn">Lote de reposição: peças avariadas do lote <Link to={`/lotes/${lot.sourceLot.id}`}>{lot.sourceLot.code}</Link>.</div>}
+      {lot.sourceLot && <div className="alert avaria"><b>Lote de avaria.</b> Repõe peças avariadas do lote <Link to={`/lotes/${lot.sourceLot.id}`}>{lot.sourceLot.code}</Link>.</div>}
       {(lot.replacements?.length > 0 || lot._count?.damages > 0) && (
         <div className="alert info">
           {lot.replacements?.length > 0 && <>Lotes de reposição: {lot.replacements.map((r: any, i: number) => <span key={r.id}>{i > 0 && ', '}<Link to={`/lotes/${r.id}`}>{r.code}</Link></span>)}. </>}

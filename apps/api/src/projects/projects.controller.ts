@@ -26,7 +26,7 @@ export class ProjectsController {
   async get(@Param('id') id: string) {
     const p = await this.prisma.project.findUnique({
       where: { id },
-      include: { lots: { include: { _count: { select: { pieces: true } } }, orderBy: { createdAt: 'desc' } } },
+      include: { lots: { include: { sourceLot: { select: { id: true, code: true } }, _count: { select: { pieces: true } } }, orderBy: { createdAt: 'desc' } } },
     });
     if (!p) throw new NotFoundException('Projeto não encontrado.');
     return p;

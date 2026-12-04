@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
-import { ErrorBox, Loading, Modal, StatusBadge } from '../ui';
+import { ErrorBox, Loading, Modal, LotKindBadge, StatusBadge } from '../ui';
 import { PieceModal } from './LotDetail';
 import { MachiningShapes } from '../MachiningView';
 import { faceUp } from '../faceUp';
@@ -498,7 +498,7 @@ function InfoBoxes({ lot, plan, sheet }: { lot: any; plan: any; sheet: any }) {
     <div className="cp-boxes">
       <div>
         <h4>Lote</h4>
-        <div>Lote <b>{lot.code}</b> · plano v{plan.version}</div>
+        <div>Lote <b>{lot.code}</b> · plano v{plan.version} <LotKindBadge lot={lot} /></div>
         <div>{lot.project.name}{lot.client ? ` · ${lot.client}` : ''}</div>
         <div>{plan.approvedBy ? <>Aprovado por <b>{plan.approvedBy.name}</b></> : <b className="warn-text">Plano não aprovado</b>}</div>
       </div>

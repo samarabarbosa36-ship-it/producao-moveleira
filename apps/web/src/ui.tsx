@@ -38,6 +38,18 @@ export const STATUS_LABEL: Record<string, string> = {
   FINALIZADO: 'Finalizado', COM_PENDENCIAS: 'Com pendências', CANCELADO: 'Cancelado',
 };
 
+/** Tipo do lote: produção normal (veio do CSV) ou avaria (lote de reposição criado na tela Avarias). */
+export function LotKindBadge({ lot, short }: { lot: { sourceLot?: { code: string } | null; sourceLotId?: string | null }; short?: boolean }) {
+  const avaria = !!(lot.sourceLot || lot.sourceLotId);
+  if (avaria) {
+    const title = lot.sourceLot ? `Lote de avaria: repõe peças avariadas do lote ${lot.sourceLot.code}` : 'Lote de avaria (reposição)';
+    return <span className="badge lot-kind avaria" title={title}>⚠ Avaria{!short && lot.sourceLot ? ` · lote ${lot.sourceLot.code}` : ''}</span>;
+  }
+  return <span className="badge lot-kind normal" title="Lote de produção normal, importado do CSV do Speedy">Produção</span>;
+}
+
+export const isAvariaLot = (lot: { sourceLot?: unknown; sourceLotId?: string | null }) => !!(lot.sourceLot || lot.sourceLotId);
+
 export function StatusBadge({ status }: { status: string }) {
   return <span className={`badge ${STATUS_CLASS[status] ?? ''}`}>{STATUS_LABEL[status] ?? status}</span>;
 }

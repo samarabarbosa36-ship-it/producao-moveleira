@@ -20,10 +20,17 @@ export class LotsController {
 
   @Get()
   @RequirePermissions('lots.view')
-  async list(@Query('status') status?: string, @Query('projectId') projectId?: string, @Query('q') q?: string) {
+  async list(
+    @Query('status') status?: string,
+    @Query('projectId') projectId?: string,
+    @Query('q') q?: string,
+    @Query('tipo') tipo?: string,
+  ) {
     const where: Prisma.LotWhereInput = {
       status: status && status in LOT_STATUS_LABELS ? (status as LotStatus) : undefined,
       projectId: projectId || undefined,
+      // tipo=avaria: só lotes de reposição (criados na tela Avarias); tipo=normal: só lotes vindos do CSV.
+      sourceLotId: tipo === 'avaria' ? { not: null } : tipo === 'normal' ? null : undefined,
       OR: q
         ? [
             { code: { contains: q, mode: 'insensitive' } },
@@ -38,6 +45,7 @@ export class LotsController {
       include: {
         project: { select: { id: true, code: true, name: true } },
         import: { select: { createdBy: { select: { name: true } }, file: { select: { fileName: true } } } },
+        sourceLot: { select: { id: true, code: true } },
         _count: { select: { pieces: true } },
       },
       orderBy: { createdAt: 'desc' },

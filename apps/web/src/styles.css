@@ -458,3 +458,15 @@ button.big { padding: 10px 20px; font-size: 15px; }
   .print-work .cp-ptable { font-size: 8px; }
   .print-draw .sheet-svg { height: 222mm; width: auto; max-width: 100%; margin: 0 auto; }
 }
+
+/* Tipo do lote: produção normal x avaria (reposição). Roxo para não confundir com as cores de status. */
+.badge.lot-kind { font-weight: 600; letter-spacing: .02em; }
+.badge.lot-kind.normal { background: #e0f2fe; color: #075985; }
+.badge.lot-kind.avaria { background: #ede9fe; color: #6d28d9; }
+tr.lot-avaria td { background: #faf8ff; }
+tr.lot-avaria td:first-child { box-shadow: inset 4px 0 0 #7c3aed; }
+.lot-kind-filter { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.lot-kind-filter button { border: 0; border-radius: 0; background: transparent; padding: 6px 12px; }
+.lot-kind-filter button + button { border-left: 1px solid var(--border); }
+.lot-kind-filter button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.alert.avaria { background: #ede9fe; color: #4c1d95; border-left: 4px solid #7c3aed; }

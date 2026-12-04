@@ -368,6 +368,7 @@ describe('Fluxo de importação (banco real)', () => {
       const plan = await prisma.cutPlan.findFirstOrThrow({ where: { lotId: lot.id, status: 'APROVADO' }, include: { sheets: { include: { placements: true } } } });
       const total = plan.sheets.reduce((s, sh) => s + sh.placements.length, 0);
       const all = (await api().get(`/api/cut-plans/${plan.id}/labels`).set(auth(operador)).expect(200)).body;
+      expect(all.items[0].vars).toMatchObject({ TIPO_LOTE: 'PRODUÇÃO', REPOSICAO: '' });
       // Cada ambiente do lote ganha uma letra (A, B...) na ordem em que aparece no CSV.
       const envs = await prisma.piece.findMany({ where: { lotId: lot.id }, select: { environment: true, importRow: { select: { rowNumber: true } } } });
       const firstRow = new Map<string, number>();
@@ -503,6 +504,14 @@ describe('Fluxo de importação (banco real)', () => {
       const nl = (await api().get(`/api/lots/${r.body.id}`).set(auth(admin)).expect(200)).body;
       expect(nl).toMatchObject({ status: 'IMPORTADO', sourceLot: { code: '43' } });
       expect(nl.pieces.map((x: any) => x.externalId).sort()).toEqual([p1.externalId, p2.externalId].sort());
+      // Lotes de avaria separados dos lotes de produção normal na lista, no painel e nas etiquetas.
+      const avarias = (await api().get('/api/lots?tipo=avaria').set(auth(admin)).expect(200)).body;
+      expect(avarias.map((x: any) => x.code)).toEqual(['43-R1']);
+      expect(avarias[0].sourceLot).toMatchObject({ code: '43' });
+      const normais = (await api().get('/api/lots?tipo=normal').set(auth(admin)).expect(200)).body;
+      expect(normais.map((x: any) => x.code)).toContain('43');
+      expect(normais.map((x: any) => x.code)).not.toContain('43-R1');
+      expect((await api().get('/api/dashboard').set(auth(admin)).expect(200)).body).toMatchObject({ replacementLots: 1, openDamages: 0 });
       const np = await prisma.piece.findFirstOrThrow({ where: { lotId: r.body.id, externalId: p1.externalId } });
       expect([np.name, Number(np.lengthMm), np.materialId, np.edgeTop]).toEqual([p1.name, Number(p1.lengthMm), p1.materialId, p1.edgeTop]);
       expect(np.machining).toEqual(p1.machining);
@@ -530,6 +539,8 @@ describe('Fluxo de importação (banco real)', () => {
         expect(gc.errors).toEqual([]);
       }
       expect(g.offcutsUsed).toBeGreaterThan(0);
+      const lbl = (await api().get(`/api/cut-plans/${g.id}/labels`).set(auth(admin)).expect(200)).body;
+      expect(lbl.items[0].vars).toMatchObject({ LOTE: '43-R1', TIPO_LOTE: 'AVARIA', REPOSICAO: 'REPOSIÇÃO lote 43', LOTE_ORIGEM: '43' });
       const plan = (await api().get(`/api/cut-plans/${g.id}`).set(auth(admin)).expect(200)).body;
       const fromStock = plan.sheets.filter((s: any) => s.offcut);
       expect(fromStock.length).toBe(g.offcutsUsed);

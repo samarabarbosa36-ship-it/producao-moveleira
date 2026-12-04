@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
-import { ErrorBox, Loading, StatusBadge } from '../ui';
+import { ErrorBox, isAvariaLot, Loading, LotKindBadge, StatusBadge } from '../ui';
 import { ProjectForm } from './Projects';
 
 export default function ProjectDetail() {
@@ -25,12 +25,12 @@ export default function ProjectDetail() {
       <div className="panel">
         <h2>Lotes</h2>
         <table>
-          <thead><tr><th>Lote</th><th>Status</th><th className="num">Peças</th><th>Criado em</th></tr></thead>
+          <thead><tr><th>Lote</th><th>Tipo</th><th>Status</th><th className="num">Peças</th><th>Criado em</th></tr></thead>
           <tbody>
             {p.lots.map((l: any) => (
-              <tr key={l.id}><td><Link to={`/lotes/${l.id}`}>{l.code}</Link></td><td><StatusBadge status={l.status} /></td><td className="num">{l._count.pieces}</td><td>{fmtDate(l.createdAt)}</td></tr>
+              <tr key={l.id} className={isAvariaLot(l) ? 'lot-avaria' : ''}><td><Link to={`/lotes/${l.id}`}>{l.code}</Link></td><td><LotKindBadge lot={l} /></td><td><StatusBadge status={l.status} /></td><td className="num">{l._count.pieces}</td><td>{fmtDate(l.createdAt)}</td></tr>
             ))}
-            {p.lots.length === 0 && <tr><td colSpan={4} className="muted">Nenhum lote.</td></tr>}
+            {p.lots.length === 0 && <tr><td colSpan={5} className="muted">Nenhum lote.</td></tr>}
           </tbody>
         </table>
       </div>

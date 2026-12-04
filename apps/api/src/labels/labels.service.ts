@@ -130,7 +130,7 @@ export class LabelsService {
     const plan = await this.prisma.cutPlan.findUnique({
       where: { id: planId },
       include: {
-        lot: { select: { id: true, code: true, client: true, project: { select: { code: true, name: true } } } },
+        lot: { select: { id: true, code: true, client: true, project: { select: { code: true, name: true } }, sourceLot: { select: { code: true } } } },
         sheets: {
           orderBy: { index: 'asc' },
           include: {
@@ -162,6 +162,9 @@ export class LabelsService {
           PROJETO_CODIGO: plan.lot.project.code,
           PROJETO_NOME: plan.lot.project.name,
           LOTE: plan.lot.code,
+          TIPO_LOTE: plan.lot.sourceLot ? 'AVARIA' : 'PRODUÇÃO',
+          REPOSICAO: plan.lot.sourceLot ? `REPOSIÇÃO lote ${plan.lot.sourceLot.code}` : '',
+          LOTE_ORIGEM: plan.lot.sourceLot?.code ?? plan.lot.code,
           MODULO: p.moduleCode ?? '',
           MOVEL: p.furnitureName ?? '',
           NUM_MOVEL: p.furnitureNumber ?? '',

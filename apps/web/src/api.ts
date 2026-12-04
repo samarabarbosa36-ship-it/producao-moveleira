@@ -52,6 +52,8 @@ export const api = {
     fetch(`/api${url}`, { method: 'POST', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}) }).then(handle),
   patch: <T = any>(url: string, body: unknown): Promise<T> =>
     fetch(`/api${url}`, { method: 'PATCH', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) }).then(handle),
+  put: <T = any>(url: string, body: unknown): Promise<T> =>
+    fetch(`/api${url}`, { method: 'PUT', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) }).then(handle),
   del: <T = any>(url: string, body?: unknown): Promise<T> =>
     fetch(`/api${url}`, { method: 'DELETE', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body ?? {}) }).then(handle),
   upload: <T = any>(url: string, form: FormData): Promise<T> =>

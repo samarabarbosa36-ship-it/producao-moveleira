@@ -27,6 +27,8 @@ export default function CutPlan() {
   const [selected, setSelected] = useState<string | null>(null);
   const planId = selected ?? versions.data?.[0]?.id ?? null;
   const plan = useLoad(() => (planId ? api.get(`/cut-plans/${planId}`) : Promise.resolve(null)), [planId]);
+  const other = useLoad(() => (planId ? api.get(`/cut-plans/${planId}/other-side`) : Promise.resolve(null)), [planId]);
+  const [showOther, setShowOther] = useState(false);
   const [material, setMaterial] = useState('');
   const [sheetIdx, setSheetIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -85,7 +87,7 @@ export default function CutPlan() {
 
   const afterChange = async (newPlan?: string) => {
     if (newPlan) setSelected(newPlan);
-    await Promise.all([versions.reload(), lot.reload(), plan.reload()]);
+    await Promise.all([versions.reload(), lot.reload(), plan.reload(), other.reload()]);
   };
 
   return (
@@ -141,6 +143,8 @@ export default function CutPlan() {
               : p.status === 'RASCUNHO' && <span className="pending">⏳ Aguardando aprovação</span>}
             <button className="link" onClick={() => setShowSummary(true)}>Resumo por material</button>
           </div>
+
+          <OtherSideBanner data={other.data as any} plan={p} onOpen={() => setShowOther(true)} />
 
           <div className="cp-body no-print">
             <div className="cp-main">
@@ -274,7 +278,11 @@ export default function CutPlan() {
       )}
 
       {showGenerate && <GenerateModal lotId={id!} hasPlan={!!p} onClose={() => setShowGenerate(false)} onDone={(newId) => { setShowGenerate(false); setErr(null); afterChange(newId); }} />}
-      {showApprove && p && <ApproveModal plan={p} onClose={() => setShowApprove(false)} onDone={() => { setShowApprove(false); afterChange(); }} />}
+      {showOther && p && other.data && (
+        <OtherSideModal plan={p} data={other.data as any} canEdit={can('cutplans.manage')} onPiece={setPiece}
+          onClose={() => setShowOther(false)} onSaved={() => { setShowOther(false); other.reload(); }} />
+      )}
+      {showApprove && p && <ApproveModal plan={p} otherSide={(other.data as any)?.pending ?? 0} onClose={() => setShowApprove(false)} onDone={() => { setShowApprove(false); afterChange(); }} />}
       {showSummary && p && <SummaryModal plan={p} onPiece={(pid) => { setShowSummary(false); setPiece(pid); }} onClose={() => setShowSummary(false)} />}
       {showLabels && p && <LabelsModal plan={p} sheetIndex={sheet?.index} sheetCount={sheet?.placements.length ?? 0} onClose={() => setShowLabels(false)} />}
       {showExport && p && (
@@ -637,7 +645,7 @@ function LabelsModal({ plan, sheetIndex, sheetCount, onClose }: { plan: any; she
   );
 }
 
-function ApproveModal({ plan, onClose, onDone }: { plan: any; onClose: () => void; onDone: () => void }) {
+function ApproveModal({ plan, otherSide, onClose, onDone }: { plan: any; otherSide: number; onClose: () => void; onDone: () => void }) {
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -659,8 +667,128 @@ function ApproveModal({ plan, onClose, onDone }: { plan: any; onClose: () => voi
       <ErrorBox error={err} />
       <p>Depois de aprovado, o lote segue para <b>Aguardando liberação</b> e o plano não pode mais ser regerado sem voltar o lote.</p>
       <p className="small">As sobras aproveitáveis do plano entram no estoque de <b>Retalhos</b>, cada uma com seu código.</p>
+      {otherSide > 0 && <p className="small">{otherSide} peça(s) vão para <b>Usinar do outro lado</b> e os gestores de produção são avisados.</p>}
       {n > 0 && (
         <label className="small"><input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} /> As {n} peças fora do plano serão cortadas por fora (ex.: de retalho)</label>
+      )}
+    </Modal>
+  );
+}
+
+const opsText = (o: { holes: number; grooves: number; contours: number }) =>
+  [o.holes && `${o.holes} furo(s)`, o.grooves && `${o.grooves} rasgo(s)`, o.contours && `${o.contours} contorno(s)`].filter(Boolean).join(', ') || '—';
+
+/** Aviso no plano: peças com usinagem nas faces A e B. O plano faz a A; a B vai para "Usinar do outro lado". */
+function OtherSideBanner({ data, plan, onOpen }: { data: any; plan: any; onOpen: () => void }) {
+  if (!data || (data.both === 0 && data.pending === 0)) return null;
+  if (plan.status !== 'RASCUNHO') {
+    const sent = data.items.filter((x: any) => x.inList).length;
+    return (
+      <div className="alert ok small no-print">
+        {sent} peça(s) deste plano estão em <Link to="/outro-lado">Usinar do outro lado</Link>.{' '}
+        <button className="link" onClick={onOpen}>Ver peças</button>
+      </div>
+    );
+  }
+  if (data.reviewed) {
+    return (
+      <div className="alert info small no-print">
+        ✔ Conferido por <b>{data.reviewed.by}</b> em {fmtDate(data.reviewed.at)}: {data.pending} peça(s) vão para <b>Usinar do outro lado</b> quando o plano for aprovado.{' '}
+        <button className="link" onClick={onOpen}>Ver ou alterar</button>
+      </div>
+    );
+  }
+  return (
+    <div className="alert warn no-print os-banner">
+      <div>
+        <b>⚠ Atenção:</b> {data.both} peça(s) têm usinagem nos dois lados (faces A e B). O plano faz a <b>face A</b>; a <b>face B</b> vai
+        para <b>Usinar do outro lado</b> quando o plano for aprovado.
+      </div>
+      <button className="primary" onClick={onOpen}>Conferir peças</button>
+    </div>
+  );
+}
+
+function OtherSideModal({ plan, data, canEdit, onPiece, onClose, onSaved }: {
+  plan: any; data: any; canEdit: boolean; onPiece: (id: string) => void; onClose: () => void; onSaved: () => void;
+}) {
+  const editable = data.editable && canEdit;
+  const [items, setItems] = useState<any[]>(data.items);
+  const [send, setSend] = useState<Record<string, boolean>>(() => Object.fromEntries(data.items.map((x: any) => [x.id, x.send])));
+  const [notes, setNotes] = useState<Record<string, string>>(() => Object.fromEntries(data.items.map((x: any) => [x.id, x.notes ?? ''])));
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const found = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (t.length < 2) return [];
+    return data.others
+      .filter((o: any) => !items.some((x) => x.id === o.id))
+      .filter((o: any) => `${o.externalId} ${o.name} ${o.furnitureName ?? ''}`.toLowerCase().includes(t))
+      .slice(0, 8);
+  }, [q, data.others, items]);
+  const add = (o: any) => {
+    setItems([...items, { ...o, both: false, added: true }]);
+    setSend({ ...send, [o.id]: true });
+    setQ('');
+  };
+  const count = items.filter((x) => send[x.id]).length;
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.put(`/cut-plans/${plan.id}/other-side`, { send: items.filter((x) => send[x.id]).map((x) => ({ pieceId: x.id, notes: notes[x.id]?.trim() || undefined })) });
+      onSaved();
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="Peças dos dois lados" onClose={onClose}
+      actions={editable
+        ? <><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={save}>Confirmar ({count} peça(s))</button></>
+        : <><Link to="/outro-lado">Abrir Usinar do outro lado</Link><button onClick={onClose}>Fechar</button></>}>
+      <ErrorBox error={err} />
+      <p className="small">
+        O plano sempre faz a <b>face A</b>. As peças marcadas vão para <b>Usinar do outro lado</b> para fazer a <b>face B</b>, e os
+        gestores de produção são avisados{data.editable ? ' quando o plano for aprovado' : ''}.
+      </p>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Peça</th><th className="num">Comp. × Larg.</th><th>Face A (no plano)</th><th>Face B (outro lado)</th><th>Observação</th><th></th></tr></thead>
+          <tbody>
+            {items.map((x) => (
+              <tr key={x.id} className={send[x.id] ? '' : 'muted'}>
+                <td><input type="checkbox" aria-label={`Mandar a peça ${x.externalId}`} disabled={!editable} checked={!!send[x.id]} onChange={(e) => setSend({ ...send, [x.id]: e.target.checked })} /></td>
+                <td><span className="mono">{x.externalId}</span> {x.name}<div className="small muted">{x.furnitureName}{x.added || !x.both ? ' · acrescentada à mão' : ''}</div></td>
+                <td className="num">{x.lengthMm ? `${fmtMm(x.lengthMm)} × ${fmtMm(x.widthMm)}` : ''}</td>
+                <td className="small">{x.ops ? opsText(x.ops.A) : ''}</td>
+                <td className="small">{x.ops ? opsText(x.ops.B) : ''}</td>
+                <td>
+                  {editable && send[x.id]
+                    ? <input value={notes[x.id] ?? ''} placeholder="ex.: suporte invisível" onChange={(e) => setNotes({ ...notes, [x.id]: e.target.value })} />
+                    : <span className="small">{notes[x.id]}</span>}
+                  {x.inList && <div className="small muted">Na aba: {x.inList === 'FEITO' ? 'feita' : 'pendente'}</div>}
+                </td>
+                <td style={{ whiteSpace: 'nowrap' }}><button className="link" onClick={() => onPiece(x.id)}>Ver peça</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {editable && (
+        <div style={{ marginTop: 12 }}>
+          <label className="small"><b>Acrescentar outra peça do plano</b> (ex.: prateleira com rasgo de LED embaixo e suporte invisível)</label>
+          <input value={q} placeholder="Código ou nome da peça" onChange={(e) => setQ(e.target.value)} style={{ width: '100%' }} />
+          {found.length > 0 && (
+            <div className="os-found">
+              {found.map((o: any) => (
+                <button key={o.id} onClick={() => add(o)}>+ <span className="mono">{o.externalId}</span> {o.name} <span className="muted small">{o.furnitureName}</span></button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </Modal>
   );

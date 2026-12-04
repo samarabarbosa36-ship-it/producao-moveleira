@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Put, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { CutPlansService } from './cut-plans.service';
@@ -44,6 +44,18 @@ export class CutPlansController {
   @RequirePermissions('cutplans.approve')
   approve(@Param('planId') planId: string, @Body() body: any, @CurrentUser() me: AuthUser) {
     return this.plans.approve(planId, body, me);
+  }
+
+  @Get('cut-plans/:planId/other-side')
+  @RequirePermissions('lots.view')
+  otherSide(@Param('planId') planId: string) {
+    return this.plans.otherSide(planId);
+  }
+
+  @Put('cut-plans/:planId/other-side')
+  @RequirePermissions('cutplans.manage')
+  saveOtherSide(@Param('planId') planId: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.plans.saveOtherSide(planId, body, me);
   }
 
   @Patch('cut-plans/:planId/placements/:placementId')

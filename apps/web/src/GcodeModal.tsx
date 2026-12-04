@@ -10,7 +10,7 @@ import { ErrorBox, Loading, Modal } from './ui';
 interface Seg { x1: number; y1: number; x2: number; y2: number; kind: 'g0' | 'cut' | 'skin' | 'groove' | 'line' }
 interface Hole { x: number; y: number; z: number }
 
-function parse(gcode: string, thickness: number) {
+export function parse(gcode: string, thickness: number) {
   const segs: Seg[] = [];
   const holes: Hole[] = [];
   let x = 0, y = 0, z = 50, section = '';
@@ -39,7 +39,7 @@ function parse(gcode: string, thickness: number) {
   return { segs, holes };
 }
 
-function saveText(name: string, content: string) {
+export function saveText(name: string, content: string) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
   a.download = name;

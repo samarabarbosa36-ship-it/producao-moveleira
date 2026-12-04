@@ -293,6 +293,40 @@ describe('Fluxo de importação (banco real)', () => {
       }
       expect(new Set(list.map((o: any) => o.code)).size).toBe(list.length);
     });
+
+    it('ao aprovar, peças com usinagem nas faces A e B vão para "Usinar do outro lado"', async () => {
+      const placed = await prisma.piece.findMany({ where: { lotId, placements: { some: { sheet: { planId } } } }, select: { id: true, machining: true, externalId: true } });
+      const both = placed.filter((p: any) => p.machining?.A?.length && p.machining?.B?.length);
+      expect(both.length).toBeGreaterThan(0);
+      const list = (await api().get('/api/other-side?status=PENDENTE').set(auth(operador)).expect(200)).body;
+      expect(list.items.map((r: any) => r.piece.externalId).sort()).toEqual(both.map((p: any) => p.externalId).sort());
+      expect(list.items.every((r: any) => r.origin === 'automatico' && r.face === 'B')).toBe(true);
+      expect(list.responsibles).toEqual([]); // nenhum gestor de produção cadastrado no teste
+      expect((await api().get('/api/other-side/summary').set(auth(admin)).expect(200)).body).toEqual({ pending: both.length, responsible: true });
+      expect((await api().get('/api/other-side/summary').set(auth(operador)).expect(200)).body.responsible).toBe(false);
+
+      // G-code da face B, peça virada no zero, sem contorno de corte, com batentes.
+      const id = list.items[0].id;
+      const g = (await api().get(`/api/other-side/${id}/gcode`).set(auth(operador)).expect(200)).body;
+      expect(g.errors).toEqual([]);
+      expect(g.content).toContain('%');
+      expect(g.content).not.toContain('(#### Corte ####)');
+      expect(g.fileName).toMatch(/^L43_OUTRO_LADO_.*_FACE_B\.nc$/);
+      expect(g.stops.length).toBeGreaterThan(0);
+
+      // Só o responsável marca como feito.
+      await api().post(`/api/other-side/${id}/status`).set(auth(operador)).send({ status: 'FEITO' }).expect(403);
+      const done = (await api().post(`/api/other-side/${id}/status`).set(auth(admin)).send({ status: 'FEITO' }).expect(201)).body;
+      expect(done).toMatchObject({ status: 'FEITO', doneBy: { name: 'Admin' } });
+
+      // Envio à mão de outra peça (ex.: prateleira com rasgo de LED embaixo); repetir não duplica.
+      const other = placed.find((p: any) => !both.some((b: any) => b.id === p.id))!;
+      const m1 = (await api().post('/api/other-side').set(auth(operador)).send({ pieceId: other.id, notes: 'LED embaixo' }).expect(201)).body;
+      const m2 = (await api().post('/api/other-side').set(auth(operador)).send({ pieceId: other.id }).expect(201)).body;
+      expect(m2.id).toBe(m1.id);
+      expect(m1).toMatchObject({ origin: 'manual', status: 'PENDENTE', notes: 'LED embaixo' });
+      expect((await api().get('/api/other-side/summary').set(auth(admin)).expect(200)).body.pending).toBe(both.length);
+    });
   });
 
   describe('Retalhos', () => {

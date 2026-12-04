@@ -478,3 +478,65 @@ tr.lot-avaria td:first-child { box-shadow: inset 4px 0 0 #7c3aed; }
 .os-found { display: flex; flex-direction: column; border: 1px solid var(--border, #ddd); border-radius: var(--radius); margin-top: 4px; }
 .os-found button { text-align: left; border: 0; border-radius: 0; background: transparent; padding: 6px 10px; }
 .os-found button:hover { background: var(--accent-soft); }
+
+/* Fitas: escolher o lado clicando no desenho da peça */
+.edge-editor { margin: 8px 0 4px; }
+.edge-svg { width: 100%; max-height: 240px; display: block; background: #faf8f5; border: 1px solid var(--border, #e5e7eb); border-radius: var(--radius); margin-bottom: 8px; }
+.edge-svg .edge-piece { fill: #f5e9d6; stroke: #a07d4f; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.edge-svg .edge-dim { fill: #8a6f4a; }
+.edge-svg text { fill: #6b7280; pointer-events: none; }
+.edge-svg .edge-hit { fill: transparent; }
+.edge-svg .edge-bar { fill: none; stroke: #9ca3af; stroke-width: 1.5; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
+.edge-svg .edge-side.on .edge-bar { fill: #e4642c; stroke: none; }
+.edge-svg .edge-side.on text { fill: #b4441a; font-weight: 600; }
+.edge-svg .edge-side.clickable { cursor: pointer; }
+.edge-svg .edge-side.clickable:hover .edge-hit { fill: rgba(228, 100, 44, .1); }
+.edge-svg .mach .mop { vector-effect: non-scaling-stroke; pointer-events: none; }
+.edge-svg .mach circle.hole { fill: #1f2937; fill-opacity: .55; }
+.edge-svg .mach line.groove { stroke: #7c3aed; stroke-opacity: .5; vector-effect: none; }
+.edge-svg .mach polyline.contour { fill: none; stroke: #0891b2; stroke-opacity: .6; vector-effect: none; }
+.edge-svg .mach .out { fill: #d92d20; stroke: #d92d20; }
+.ok-text { color: var(--ok); }
+
+/* Plano de corte: tela mais limpa */
+.cp-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.btn-group { display: inline-flex; }
+.btn-group > button { border-radius: 0; margin-left: -1px; }
+.btn-group > button:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
+.btn-group > button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.cp-info { gap: 0; padding: 0; align-items: stretch; }
+.cp-info .st { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px 16px; border-right: 1px solid var(--border); }
+.cp-info .st > span { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.cp-info .st > b { font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.cp-info .st > b .badge { font-size: 12px; font-weight: 500; }
+.cp-info .st.grow { flex: 1; min-width: 220px; }
+.cp-info > .link { padding: 0 16px; align-self: center; }
+.cp-sheetbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
+.cp-nav { display: inline-flex; align-items: center; gap: 6px; font-size: 16px; }
+.cp-nav button { padding: 2px 10px; font-size: 16px; }
+.cp-sheetinfo { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; flex: 1; font-size: 13px; color: #4b5563; }
+.cp-tools { gap: 18px; margin-bottom: 10px; }
+.cp-ctl { display: flex; align-items: center; gap: 8px; }
+.cp-ctl > span { font-size: 12px; color: var(--muted); }
+.cp-ctl select { max-width: 220px; }
+.legend details { flex-basis: 100%; }
+.legend summary { cursor: pointer; color: var(--accent); }
+.cp-thumb { flex-direction: row; align-items: center; gap: 10px; padding: 8px; }
+.cp-thumb .sheet-svg.mini { height: 92px; flex: none; }
+.cp-thumb-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cp-thumb-info b { font-size: 14px; }
+.cp-tabs { margin-bottom: 10px; }
+.cp-tabs button { flex: 1; }
+.cp-list { max-height: calc(100vh - 300px); }
+.cp-thumb.on { background: var(--accent-soft); border-color: var(--accent); }
+@media (max-width: 1000px) {
+  .cp-body { grid-template-columns: minmax(0, 1fr); }
+  .cp-side { order: -1; }
+  .cp-list { flex-direction: row; overflow-x: auto; max-height: none; }
+  .cp-thumb { flex: none; width: 220px; }
+  .cp-info .st { border-right: 0; padding: 6px 12px; }
+}
+@media (max-width: 600px) {
+  .cp-ctl { flex-wrap: wrap; }
+  .cp-tools .seg.mini { flex-wrap: wrap; }
+}

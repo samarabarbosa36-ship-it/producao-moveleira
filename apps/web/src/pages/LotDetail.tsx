@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal, Pager, STATUS_LABEL, LotKindBadge, StatusBadge } from '../ui';
 import MachiningView from '../MachiningView';
+import EdgeEditor from '../EdgeEditor';
 import ProductionLine, { PHASES, phaseIndex } from '../ProductionLine';
 
 const PAGE = 100;
@@ -161,14 +162,15 @@ export default function LotDetail() {
         </div>
         <Pager page={page} total={pieces.length} size={PAGE} onPage={setPage} />
       </div>
-      {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} />}
+      {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} onChanged={reload} />}
     </>
   );
 }
 
-export function PieceModal({ lotId, pieceId, onClose }: { lotId: string; pieceId: string; onClose: () => void }) {
-  const { data, error } = useLoad(() => api.get(`/lots/${lotId}/pieces/${pieceId}`), [pieceId]);
+export function PieceModal({ lotId, pieceId, onClose, onChanged }: { lotId: string; pieceId: string; onClose: () => void; onChanged?: () => void }) {
+  const { data, error, reload } = useLoad(() => api.get(`/lots/${lotId}/pieces/${pieceId}`), [pieceId]);
   const p = data as any;
+  const { can } = useAuth();
   const ops: [string, any][] = [];
   if (p?.machining && typeof p.machining === 'object') {
     for (const [face, list] of Object.entries(p.machining)) if (Array.isArray(list)) for (const op of list) ops.push([face, op]);
@@ -209,13 +211,14 @@ export function PieceModal({ lotId, pieceId, onClose }: { lotId: string; pieceId
             <dt>Ambiente</dt><dd>{p.environment}</dd>
             <dt>Cliente</dt><dd>{p.client}</dd>
             <dt>Observação</dt><dd>{p.notes}</dd>
-            <dt>Fitas</dt><dd>Comprimento: {p.edgeLeft ?? '—'} / {p.edgeRight ?? '—'} · Largura: {p.edgeBottom ?? '—'} / {p.edgeTop ?? '—'}</dd>
             <dt>Rotação</dt><dd>(0,90): {String(p.rotation90 ?? '—')} · (0,1): {String(p.rotationFlag ?? '—')}</dd>
             <dt>Fabricante / linha</dt><dd>{p.manufacturer} {p.productLine}</dd>
             {p.drillingB && <><dt>Furação B</dt><dd>{p.drillingB}</dd></>}
             {p.qrcode && <><dt>QR Code</dt><dd className="mono">{p.qrcode.startsWith('http') ? <a href={p.qrcode} target="_blank" rel="noreferrer">{p.qrcode}</a> : p.qrcode}</dd></>}
             <dt>Linha no arquivo</dt><dd>{p.importRow.rowNumber}</dd>
           </dl>
+          <h3 style={{ marginTop: 16 }}>Fitas</h3>
+          <EdgeEditor key={p.id} lotId={lotId} piece={p} canEdit={can('cutplans.manage')} onSaved={() => { reload(); onChanged?.(); }} />
           <h3 style={{ marginTop: 16 }}>Usinagens ({ops.length})</h3>
           {ops.length > 0 && <MachiningView piece={p} />}
           <p className="muted small">Tabela com os valores exatamente como vieram do arquivo.</p>

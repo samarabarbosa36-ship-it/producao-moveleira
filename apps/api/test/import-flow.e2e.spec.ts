@@ -468,6 +468,22 @@ describe('Fluxo de importação (banco real)', () => {
       expect(fi.vars.FITA_COMP).toBe(front.edgeLeft);
       expect(fi.vars.FITA_LARG).toBe('');
 
+      // Alterar as fitas à mão: escolher o lado no desenho da peça. Vale para etiqueta e plano; dá para desfazer.
+      const url = `/api/lots/${lot.id}/pieces/${front.id}`;
+      const before = (await api().get(url).set(auth(operador)).expect(200)).body;
+      expect(before.speedyEdges).toEqual({ edgeTop: null, edgeLeft: front.edgeLeft, edgeRight: null, edgeBottom: null });
+      expect(before.edgeOptions).toContain(front.edgeLeft);
+      await api().post(`${url}/edges`).set(auth(operador)).send({ edgeRight: front.edgeLeft }).expect(403);
+      const ch = (await api().post(`${url}/edges`).set(auth(admin)).send({ edgeRight: front.edgeLeft, edgeTop: '  ' }).expect(201)).body;
+      expect(ch).toEqual({ ok: true, changed: 1 });
+      const relabel = (await api().get(`/api/cut-plans/${plan.id}/labels`).set(auth(operador)).expect(200)).body.items.find((it: any) => it.vars.PECA_ID === front.externalId);
+      expect(relabel.piece.edges).toEqual({ top: true, bottom: true, left: false, right: false });
+      expect(relabel.vars.FITA_COMP).toBe(`2 × ${front.edgeLeft}`);
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'alterar_fitas', entityId: front.id } });
+      expect(log.details).toMatchObject({ edgeRight: { de: null, para: front.edgeLeft } });
+      await api().post(`${url}/edges`).set(auth(admin)).send(before.speedyEdges).expect(201);
+      expect((await prisma.piece.findUniqueOrThrow({ where: { id: front.id } })).edgeRight).toBeNull();
+
       const off = (await api().get(`/api/offcut-labels?planId=${plan.id}`).set(auth(operador)).expect(200)).body;
       expect(off.items.length).toBe(await prisma.offcut.count({ where: { sourcePlanId: plan.id } }));
       expect(off.items[0].vars.CODIGO).toMatch(/^R-/);

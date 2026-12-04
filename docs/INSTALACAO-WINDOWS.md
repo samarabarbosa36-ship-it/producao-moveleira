@@ -86,6 +86,9 @@ Se não abrir de outro computador:
   confira se a rede do servidor está como **Privada** ou **Domínio** (não "Pública");
 - se não abrir nem no servidor, veja o log em `C:\ProducaoMoveleira\logs\sistema.log`.
 
+**Fora da fábrica (celular no 4G, casa):** veja [ACESSO-EXTERNO.md](ACESSO-EXTERNO.md) (Tailscale, grátis,
+e com HTTPS o microfone dos chamados funciona sem liberar nada).
+
 ### Gravar áudio nos chamados (liberar o microfone)
 
 Chrome e Edge só deixam um site usar o microfone quando ele está em HTTPS. Como o sistema roda em

@@ -8,7 +8,7 @@ export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO', LabelItem> = {
       CLIENTE: 'Cliente exemplo', PROJETO_CODIGO: '1234', PROJETO_NOME: 'Cozinha', LOTE: '76', TIPO_LOTE: 'PRODUÇÃO', REPOSICAO: '', LOTE_ORIGEM: '76', MODULO: '12', MOVEL: 'Balcão pia', NUM_MOVEL: '3',
       AMBIENTE: 'Cozinha', AMBIENTE_LETRA: 'A', PECA_ID: '222651', PECA_CODIGO: 'P4', PECA_NOME: 'Lateral direita', COMPRIMENTO: '720', LARGURA: '560', ESPESSURA: '15',
       MATERIAL: 'MDF Branco TX 15mm', MATERIAL_CODIGO: 'MDF-BR-15', OBS: 'Furação para dobradiça', FITA_SUP: 'Branco 22x0,45', FITA_INF: '', FITA_ESQ: 'Branco 22x0,45',
-      FITA_DIR: '', QRCODE: 'https://www.dinabox.app/apps/3d/module-viewer/?qrcode=EXEMPLO-0000000-000000', CHAPA: '3', NUM: '12', INDICE: '3.12', TOTAL_CHAPAS: '8', COPIA: '1/2', PLANO_VERSAO: '1', FACE_CIMA: 'B', VIRADA: 'VIRADA (face B p/ cima)', DATA: new Date().toLocaleDateString('pt-BR'),
+      FITA_DIR: '', FITA_COMP: 'Branco 22x0,45', FITA_LARG: 'Branco 22x0,45', QRCODE: 'https://www.dinabox.app/apps/3d/module-viewer/?qrcode=EXEMPLO-0000000-000000', CHAPA: '3', NUM: '12', INDICE: '3.12', TOTAL_CHAPAS: '8', COPIA: '1/2', PLANO_VERSAO: '1', FACE_CIMA: 'B', VIRADA: 'VIRADA (face B p/ cima)', DATA: new Date().toLocaleDateString('pt-BR'),
     },
     piece: { lengthMm: 720, widthMm: 560, edges: { top: true, bottom: false, left: true, right: false } },
     sheet: { index: 3, placement: 1 },

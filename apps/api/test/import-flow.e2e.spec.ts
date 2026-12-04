@@ -458,7 +458,15 @@ describe('Fluxo de importação (banco real)', () => {
       const piece = await prisma.piece.findFirstOrThrow({ where: { lotId: lot.id, externalId: one.items[0].vars.PECA_ID } });
       expect(one.items[0].vars.PECA_NOME).toBe(piece.name);
       expect(one.items[0].vars.COMPRIMENTO).toBe(String(Number(piece.lengthMm)).replace('.', ','));
-      expect(one.items[0].vars.FITA_SUP).toBe(piece.edgeTop ?? '');
+      // Etiqueta com a peça deitada: em cima/embaixo = lados do comprimento (Left/Right do Speedy).
+      expect(one.items[0].vars.FITA_SUP).toBe(piece.edgeLeft ?? '');
+      expect(one.items[0].vars.FITA_ESQ).toBe(piece.edgeBottom ?? '');
+      // Prateleira/lateral com fita só na frente: no Speedy vem em Left, que é um lado do comprimento.
+      const front = await prisma.piece.findFirstOrThrow({ where: { lotId: lot.id, edgeLeft: { not: null }, edgeTop: null, edgeBottom: null, edgeRight: null } });
+      const fi = all.items.find((it: any) => it.vars.PECA_ID === front.externalId);
+      expect(fi.piece.edges).toEqual({ top: true, bottom: false, left: false, right: false });
+      expect(fi.vars.FITA_COMP).toBe(front.edgeLeft);
+      expect(fi.vars.FITA_LARG).toBe('');
 
       const off = (await api().get(`/api/offcut-labels?planId=${plan.id}`).set(auth(operador)).expect(200)).body;
       expect(off.items.length).toBe(await prisma.offcut.count({ where: { sourcePlanId: plan.id } }));

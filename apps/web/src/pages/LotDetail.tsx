@@ -209,7 +209,7 @@ export function PieceModal({ lotId, pieceId, onClose }: { lotId: string; pieceId
             <dt>Ambiente</dt><dd>{p.environment}</dd>
             <dt>Cliente</dt><dd>{p.client}</dd>
             <dt>Observação</dt><dd>{p.notes}</dd>
-            <dt>Fitas</dt><dd>Sup.: {p.edgeTop ?? '—'} · Esq.: {p.edgeLeft ?? '—'} · Dir.: {p.edgeRight ?? '—'} · Inf.: {p.edgeBottom ?? '—'}</dd>
+            <dt>Fitas</dt><dd>Comprimento: {p.edgeLeft ?? '—'} / {p.edgeRight ?? '—'} · Largura: {p.edgeBottom ?? '—'} / {p.edgeTop ?? '—'}</dd>
             <dt>Rotação</dt><dd>(0,90): {String(p.rotation90 ?? '—')} · (0,1): {String(p.rotationFlag ?? '—')}</dd>
             <dt>Fabricante / linha</dt><dd>{p.manufacturer} {p.productLine}</dd>
             {p.drillingB && <><dt>Furação B</dt><dd>{p.drillingB}</dd></>}

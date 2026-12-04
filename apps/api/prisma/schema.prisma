@@ -43,6 +43,8 @@ model User {
   ticketsAssigned  Ticket[]           @relation("TicketAssignee")
   ticketFiles      TicketAttachment[]
   ticketComments   TicketComment[]
+  secondSidesSent  SecondSide[]       @relation("SecondSideCreatedBy")
+  secondSidesDone  SecondSide[]       @relation("SecondSideDoneBy")
 }
 
 model AuditLog {
@@ -227,10 +229,11 @@ model Lot {
 
   // Lote de reposição: criado a partir de avarias de outro lote.
   sourceLotId  String?
-  sourceLot    Lot?     @relation("LotReplacement", fields: [sourceLotId], references: [id])
-  replacements Lot[]    @relation("LotReplacement")
-  damages      Damage[] @relation("DamageLot")
-  replacing    Damage[] @relation("DamageReplacementLot")
+  sourceLot    Lot?         @relation("LotReplacement", fields: [sourceLotId], references: [id])
+  replacements Lot[]        @relation("LotReplacement")
+  damages      Damage[]     @relation("DamageLot")
+  replacing    Damage[]     @relation("DamageReplacementLot")
+  secondSides  SecondSide[]
 
   @@index([code])
 }
@@ -288,8 +291,9 @@ model Piece {
   productLine   String?
   createdAt     DateTime  @default(now())
 
-  placements CutPlanPlacement[]
-  damages    Damage[]
+  placements  CutPlanPlacement[]
+  damages     Damage[]
+  secondSides SecondSide[]
 
   @@unique([lotId, externalId])
   @@index([externalId])
@@ -380,26 +384,26 @@ enum OffcutStatus {
 
 // Retalho físico em estoque. Entra ao aprovar um plano (sobras acima do mínimo) ou cadastrado à mão.
 model Offcut {
-  id            String       @id @default(uuid())
-  code          String       @unique // R-000001
+  id            String         @id @default(uuid())
+  code          String         @unique // R-000001
   materialId    String
-  material      Material     @relation(fields: [materialId], references: [id])
-  lengthMm      Decimal      @db.Decimal(10, 3)
-  widthMm       Decimal      @db.Decimal(10, 3)
-  status        OffcutStatus @default(DISPONIVEL)
+  material      Material       @relation(fields: [materialId], references: [id])
+  lengthMm      Decimal        @db.Decimal(10, 3)
+  widthMm       Decimal        @db.Decimal(10, 3)
+  status        OffcutStatus   @default(DISPONIVEL)
   location      String? // colmeia / prateleira
   notes         String?
   // Origem (quando veio de um plano de corte).
   sourcePlanId  String?
-  sourcePlan    CutPlan?     @relation(fields: [sourcePlanId], references: [id])
+  sourcePlan    CutPlan?       @relation(fields: [sourcePlanId], references: [id])
   sourceSheet   Int?
   sourceLotCode String?
   usedNote      String?
   usedInSheets  CutPlanSheet[] @relation("OffcutCutFrom")
   createdById   String
-  createdBy     User         @relation("OffcutCreatedBy", fields: [createdById], references: [id])
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  createdBy     User           @relation("OffcutCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@index([materialId, status])
 }
@@ -612,4 +616,35 @@ model TicketComment {
   createdAt DateTime @default(now())
 
   @@index([ticketId])
+}
+
+// ---------- Peças que precisam usinar do outro lado ----------
+
+enum SecondSideStatus {
+  PENDENTE // a face A sai no plano; falta a outra face
+  FEITO
+  CANCELADO
+}
+
+// Peça com usinagem nas duas faces (ou enviada à mão): o plano faz a face A e a outra face é feita depois,
+// com a peça virada no zero da máquina. Os gestores de produção são avisados.
+model SecondSide {
+  id          String           @id @default(uuid())
+  lotId       String
+  lot         Lot              @relation(fields: [lotId], references: [id])
+  pieceId     String
+  piece       Piece            @relation(fields: [pieceId], references: [id])
+  face        String           @default("B") // face que falta usinar
+  origin      String // "automatico" (aprovação do plano) ou "manual"
+  status      SecondSideStatus @default(PENDENTE)
+  notes       String?
+  createdById String?
+  createdBy   User?            @relation("SecondSideCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime         @default(now())
+  doneById    String?
+  doneBy      User?            @relation("SecondSideDoneBy", fields: [doneById], references: [id])
+  doneAt      DateTime?
+
+  @@unique([pieceId, face])
+  @@index([status])
 }

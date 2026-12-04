@@ -7,7 +7,7 @@ import { bool, num, str } from '../common/http';
 import { LOT_STATUS_LABELS } from '../lots/lot-status';
 import { offcutsFromPlan } from '../offcuts/offcuts.service';
 import { makeZip } from '../common/zip';
-import { gcodeFileName, generateSheetGcode, GcodeTool, settingsFrom } from './gcode';
+import { GcodeMachine, gcodeFileName, generateSheetGcode, GcodeTool, needsOtherSide, settingsFrom } from './gcode';
 import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, OptOptions, OptSheet, OptSheetResult, Rotation } from './optimizer';
 
 /** Status do lote em que um plano novo pode ser gerado. Depois de aprovado/liberado, o plano fica travado. */
@@ -25,6 +25,33 @@ export function rotationFor(grain: GrainDirection, csvRotation: boolean | null):
   if (grain === 'WIDTH') return 'forced';
   // Sem veio: gira livremente, a não ser que o CSV diga que a rotação não é permitida.
   return csvRotation === false ? 'none' : 'free';
+}
+
+/** Máquina padrão com as ferramentas, no formato do gerador de G-code. */
+export async function loadGcodeMachine(prisma: PrismaService) {
+  const machine = await prisma.machine.findFirst({
+    orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
+    include: { tools: { where: { active: true } } },
+  });
+  if (!machine) throw new BadRequestException('Cadastre a máquina em Máquina e ferramentas.');
+  const asTool = (t: { position: number | null; name: string; diameterMm: Prisma.Decimal; rpm: number | null }): GcodeTool | null =>
+    t.position ? { number: t.position, name: t.name, diameterMm: Number(t.diameterMm), rpm: t.rpm ?? 0 } : null;
+  const routerRow = machine.tools.find((t) => t.defaultFor === 'CORTE');
+  const contourRow = machine.tools.find((t) => t.defaultFor === 'CONTORNO');
+  const drills = machine.tools
+    .filter((t) => t.type === 'BROCA')
+    .map(asTool)
+    .filter((t): t is GcodeTool => !!t && t.rpm > 0);
+  const saved = (machine.machining as Record<string, unknown> | null)?.gcode;
+  const settings = settingsFrom(saved, machine.axisYMm ? Number(machine.axisYMm) : null);
+  const gm: GcodeMachine = {
+    axisXMm: Number(machine.axisXMm ?? machine.sheetWidthMm),
+    axisYMm: Number(machine.axisYMm ?? machine.sheetLengthMm),
+    drills,
+    router: routerRow ? asTool(routerRow) : null,
+    contourTool: contourRow ? asTool(contourRow) : null,
+  };
+  return { machine: gm, settings };
 }
 
 @Injectable()
@@ -285,10 +312,19 @@ export class CutPlansService {
           }
           await tx.offcut.update({ where: { id: o.id }, data: { status: 'USADO', usedNote: `Lote ${plan.lot.code}, plano v${plan.version}, chapa ${sh.index}` } });
         }
+        // Peças com usinagem nas faces A e B: o plano faz a face A; a face B vai para "Usinar do outro lado".
+        const planPieces = await tx.piece.findMany({ where: { placements: { some: { sheet: { planId } } } }, select: { id: true, machining: true } });
+        const otherSide = planPieces.filter((p) => needsOtherSide(p.machining));
+        if (otherSide.length) {
+          await tx.secondSide.createMany({
+            data: otherSide.map((p) => ({ lotId: plan.lotId, pieceId: p.id, face: 'B', origin: 'automatico', createdById: me.id })),
+            skipDuplicates: true,
+          });
+        }
         // Sobras aproveitáveis do plano entram no estoque de retalhos.
         const retalhos = await offcutsFromPlan(tx, planId, me.id);
-        await this.audit.log({ userId: me.id, action: 'aprovar_plano', entity: 'cut_plan', entityId: planId, details: { lotId: plan.lotId, version: plan.version, foraDoPlano: unplaced, retalhos } }, tx);
-        return { ok: true, offcuts: retalhos };
+        await this.audit.log({ userId: me.id, action: 'aprovar_plano', entity: 'cut_plan', entityId: planId, details: { lotId: plan.lotId, version: plan.version, foraDoPlano: unplaced, retalhos, outroLado: otherSide.length } }, tx);
+        return { ok: true, offcuts: retalhos, otherSide: otherSide.length };
       },
       { isolationLevel: 'Serializable' },
     );
@@ -317,21 +353,7 @@ export class CutPlansService {
       },
     });
     if (!sheet) throw new NotFoundException('Chapa não encontrada neste plano.');
-    const machine = await this.prisma.machine.findFirst({
-      orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
-      include: { tools: { where: { active: true } } },
-    });
-    if (!machine) throw new BadRequestException('Cadastre a máquina em Máquina e ferramentas.');
-    const asTool = (t: { position: number | null; name: string; diameterMm: Prisma.Decimal; rpm: number | null }): GcodeTool | null =>
-      t.position ? { number: t.position, name: t.name, diameterMm: Number(t.diameterMm), rpm: t.rpm ?? 0 } : null;
-    const routerRow = machine.tools.find((t) => t.defaultFor === 'CORTE');
-    const contourRow = machine.tools.find((t) => t.defaultFor === 'CONTORNO');
-    const drills = machine.tools
-      .filter((t) => t.type === 'BROCA')
-      .map(asTool)
-      .filter((t): t is GcodeTool => !!t && t.rpm > 0);
-    const saved = (machine.machining as Record<string, unknown> | null)?.gcode;
-    const settings = settingsFrom(saved, machine.axisYMm ? Number(machine.axisYMm) : null);
+    const { machine: gm, settings } = await loadGcodeMachine(this.prisma);
     const result = generateSheetGcode(
       {
         marginMm: Number(sheet.marginMm),
@@ -347,13 +369,7 @@ export class CutPlansService {
           rotated: pl.rotated,
         })),
       },
-      {
-        axisXMm: Number(machine.axisXMm ?? machine.sheetWidthMm),
-        axisYMm: Number(machine.axisYMm ?? machine.sheetLengthMm),
-        drills,
-        router: routerRow ? asTool(routerRow) : null,
-        contourTool: contourRow ? asTool(contourRow) : null,
-      },
+      gm,
       settings,
     );
     return {

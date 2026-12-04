@@ -5,6 +5,7 @@ import { ErrorBox, Loading, STATUS_LABEL } from '../ui';
 
 export default function Dashboard() {
   const { data, error, loading } = useLoad(() => api.get('/dashboard'), []);
+  const other = useLoad(() => api.get<{ pending: number; responsible: boolean }>('/other-side/summary'), []);
   const s = data as any;
   const by = (k: string) => s?.lotsByStatus?.[k] ?? 0;
   return (
@@ -21,6 +22,11 @@ export default function Dashboard() {
         <Link className="step" to="/lotes"><span className="n">3</span><div><b>Plano de corte</b><span>No lote, ⚡ Otimizar automaticamente e aprovar</span></div></Link>
         <Link className="step" to="/lotes"><span className="n">4</span><div><b>Etiquetas</b><span>No plano, botão 🏷 Etiquetas</span></div></Link>
       </div>
+      {other.data?.responsible && other.data.pending > 0 && (
+        <Link className="alert warn" to="/outro-lado" style={{ display: 'block' }}>
+          <b>Atenção:</b> {other.data.pending} peça(s) precisam usinar do outro lado. Ver a lista →
+        </Link>
+      )}
       <ErrorBox error={error} />
       <Loading show={loading} />
       {s && (

@@ -18,6 +18,7 @@ import Audit from './pages/Audit';
 import Offcuts from './pages/Offcuts';
 import MachineSettings from './pages/MachineSettings';
 import Damages from './pages/Damages';
+import OtherSide from './pages/OtherSide';
 import { Icon } from './icons';
 import LabelTemplates from './labels/LabelTemplates';
 import LabelEditor from './labels/LabelEditor';
@@ -34,11 +35,21 @@ export default function App() {
   const { me, loading, logout, can } = useAuth();
   const loc = useLocation();
   const [mine, setMine] = useState(0);
+  const [otherSide, setOtherSide] = useState(0);
   const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
   useEffect(() => {
     if (!me || !can('tickets.handle')) return;
     const load = () => api.get<{ assignedOpen: number }>('/tickets/summary').then((r) => setMine(r.assignedOpen)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, loc.pathname]);
+  // Peças para usinar do outro lado: contador para os responsáveis (gestores de produção).
+  useEffect(() => {
+    if (!me || !can('otherside.handle')) return;
+    const load = () => api.get<{ pending: number }>('/other-side/summary').then((r) => setOtherSide(r.pending)).catch(() => undefined);
     load();
     const t = window.setInterval(load, 60_000);
     return () => window.clearInterval(t);
@@ -57,6 +68,7 @@ export default function App() {
       ['/lotes', 'Lotes', 'lotes', can('lots.view')],
       ['/projetos', 'Projetos', 'projetos', can('projects.view')],
       ['/avarias', 'Avarias', 'avarias', can('lots.view')],
+      ['/outro-lado', 'Usinar outro lado', 'outrolado', can('lots.view')],
       ['/chamados', 'Chamados', 'chamados', seeTickets],
     ]],
     ['Estoque', [
@@ -83,7 +95,7 @@ export default function App() {
               <div key={g} style={{ display: 'contents' }}>
                 <div className="group">{g}</div>
                 {ok.map(([to, label, icon]) => (
-                  <NavLink key={to} to={to} end={to === '/'}><Icon name={icon} />{label}{to === '/chamados' && mine > 0 && <span className="nav-count">{mine}</span>}</NavLink>
+                  <NavLink key={to} to={to} end={to === '/'}><Icon name={icon} />{label}{to === '/chamados' && mine > 0 && <span className="nav-count">{mine}</span>}{to === '/outro-lado' && otherSide > 0 && <span className="nav-count">{otherSide}</span>}</NavLink>
                 ))}
               </div>
             );
@@ -109,6 +121,7 @@ export default function App() {
           <Route path="/retalhos" element={<Offcuts />} />
           <Route path="/configuracoes" element={<MachineSettings />} />
           <Route path="/avarias" element={<Damages />} />
+          <Route path="/outro-lado" element={<OtherSide />} />
           <Route path="/chamados" element={<Tickets />} />
           <Route path="/chamados/novo" element={<TicketNew />} />
           <Route path="/chamados/:id" element={<TicketDetail />} />

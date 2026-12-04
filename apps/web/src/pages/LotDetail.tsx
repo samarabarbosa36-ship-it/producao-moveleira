@@ -173,9 +173,32 @@ export function PieceModal({ lotId, pieceId, onClose }: { lotId: string; pieceId
   if (p?.machining && typeof p.machining === 'object') {
     for (const [face, list] of Object.entries(p.machining)) if (Array.isArray(list)) for (const op of list) ops.push([face, op]);
   }
+  const [sent, setSent] = useState<string | null>(null);
+  const [sendErr, setSendErr] = useState<string | null>(null);
+  const sendOtherSide = async () => {
+    const notes = window.prompt('Enviar para "Usinar do outro lado". Observação para o gestor (opcional):', '');
+    if (notes === null) return;
+    setSendErr(null);
+    try {
+      const r = await api.post('/other-side', { pieceId, notes });
+      setSent(`Peça enviada para "Usinar do outro lado" (face ${r.face}). Os gestores de produção veem o aviso.`);
+    } catch (e) {
+      setSendErr((e as Error).message);
+    }
+  };
   return (
-    <Modal title={p ? `Peça ${p.externalId} · ${p.name}` : 'Peça'} onClose={onClose} actions={<button onClick={onClose}>Fechar</button>}>
-      <ErrorBox error={error} />
+    <Modal
+      title={p ? `Peça ${p.externalId} · ${p.name}` : 'Peça'}
+      onClose={onClose}
+      actions={
+        <>
+          {p && <button onClick={sendOtherSide}>↺ Enviar para usinar do outro lado</button>}
+          <button onClick={onClose}>Fechar</button>
+        </>
+      }
+    >
+      <ErrorBox error={error ?? sendErr} />
+      {sent && <div className="alert ok small">{sent} <Link to="/outro-lado">Ver a lista</Link></div>}
       {p && (
         <>
           <dl className="kv">

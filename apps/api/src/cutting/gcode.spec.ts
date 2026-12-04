@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { GcodeMachine, GcodePlacement, generateSheetGcode, LACUT_DEFAULTS } from './gcode';
+import { GcodeMachine, GcodePlacement, generateOtherSideGcode, generateSheetGcode, LACUT_DEFAULTS, needsOtherSide } from './gcode';
 
 /**
  * Comparação linha a linha com os arquivos que o Lacut gerou para a ALCA em 03/12 (fixtures/gcode).
@@ -246,6 +246,34 @@ describe('G-code no padrão do Lacut', () => {
     expect(r.errors).toEqual([]);
     expect(r.stats.contours).toBe(0);
     expect(r.warnings.join('\n')).toMatch(/C1 sem pontos/);
+  });
+
+  it('peça com faces A e B: a chapa faz a face A e avisa; a outra face sai sozinha, virada no zero, com batentes', () => {
+    // Prateleira 600 × 400: furo na face A e rasgo de LED (contorno aberto) na face B.
+    const machining = {
+      A: [{ t: 'F1', x: 5, y: 10, z: 0.2, d: 0.3 }],
+      B: [{ t: 'C2', x: 10, y: 5, z: 0.8, d: 0.6, steps: [{ x: 10, y: 5 }, { x: 10, y: 55 }] }],
+    };
+    expect(needsOtherSide(machining)).toBe(true);
+    const sheet = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ label: 'P', pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10, machining })] }, MACHINE);
+    expect(sheet.stats.otherSide).toBe(1);
+    expect(sheet.lines).not.toContain('(#### Usinagem linha ####)');
+    expect(sheet.warnings.join('\n')).toMatch(/Usinar do outro lado/);
+
+    const r = generateOtherSideGcode({ label: 'P', lengthMm: 600, widthMm: 400, thicknessMm: 15, machining }, 'B', MACHINE);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect(r.lines).not.toContain('(#### Corte ####)');
+    expect(r.lines).not.toContain('(#### Furação B3mm ####)');
+    // Virada pelo comprimento: x 100 vira 400 − 100 = 300; canto em X20 Y20 (batentes de 20 mm no zero).
+    // Linha de 50 a 550 em Y → 70 a 570.
+    const i = r.lines.indexOf('(#### Usinagem linha ####)');
+    expect(r.lines.slice(i + 8, i + 13)).toEqual(['G0 X320.000 Y120.000 Z50.000', 'G0 Z16.000', 'G1 Y70.000 Z7.000 F4000.000', 'G1 Y570.000 F10000.000', 'G0 Z50.000']);
+    expect(r.piece).toEqual({ x0: 20, y0: 20, x1: 420, y1: 620 });
+    expect(r.stops.filter((st) => st.side === 'esquerda').length).toBe(2);
+    expect(r.stops.filter((st) => st.side === 'baixo').length).toBe(2);
+    expect(r.stops.every((st) => st.x1 <= 20 || st.y1 <= 20 || st.x0 >= 420 || st.y0 >= 620)).toBe(true);
+    expect(r.stops.filter((st) => st.side === 'esquerda').every((st) => st.x0 === 0)).toBe(true);
   });
 
   it('recusa quando o espaço entre peças é menor que a fresa', () => {

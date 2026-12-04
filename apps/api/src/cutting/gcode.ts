@@ -54,6 +54,10 @@ export interface GcodeSettings {
   smallMaxAreaM2: number;
   parkX: number; // Lacut: 0
   parkY: number; // Lacut: 2750
+  // Usinar do outro lado: canto da peça virada em relação ao zero da máquina. Padrão 20 mm: os batentes de
+  // 20 mm ficam encostados no zero e a peça encosta neles (sem a fresa passar do zero para fora da mesa).
+  secondSideX0: number;
+  secondSideY0: number;
 }
 
 export const LACUT_DEFAULTS: GcodeSettings = {
@@ -75,6 +79,8 @@ export const LACUT_DEFAULTS: GcodeSettings = {
   smallMaxAreaM2: 0.09,
   parkX: 0,
   parkY: 2750,
+  secondSideX0: 20,
+  secondSideY0: 20,
 };
 
 /** Junta o que estiver salvo em machine.machining.gcode com os padrões do Lacut. */
@@ -104,6 +110,8 @@ export interface GcodePlacement {
   xMm: number; // posição no plano: ao longo do comprimento da chapa
   yMm: number; // ao longo da largura
   rotated: boolean;
+  face?: 'A' | 'B'; // força a face de cima (usinar do outro lado); sem isso, A se tiver usinagem em A
+  outline?: boolean; // false = não corta o contorno da peça (peça já cortada, só usinagem)
 }
 
 export interface GcodeSheet {
@@ -124,7 +132,7 @@ export interface GcodeResult {
   lines: string[];
   errors: string[]; // impedem o arquivo
   warnings: string[]; // o arquivo sai, mas falta algo
-  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number };
+  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number };
 }
 
 const CM = 10;
@@ -379,7 +387,7 @@ function grooveJob(w: Writer, g: Groove, r: number, zApproach: number, s: GcodeS
 export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings = LACUT_DEFAULTS): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0 };
+  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0 };
   const router = machine.router;
   if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
   const r = router ? router.diameterMm / 2 : 3;
@@ -430,8 +438,8 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     }
     const m = pl.machining && typeof pl.machining === 'object' ? (pl.machining as Record<string, unknown>) : {};
     const opsOf = (f: string) => (Array.isArray(m[f]) ? (m[f] as Record<string, any>[]) : []);
-    const flipped = opsOf('A').length === 0 && opsOf('B').length > 0;
-    const face = flipped ? 'B' : 'A';
+    const face = pl.face ?? (opsOf('A').length === 0 && opsOf('B').length > 0 ? 'B' : 'A');
+    const flipped = face === 'B';
     // Sistema da máquina: X0/Y0 = canto da peça. Sem giro: X = largura, Y = comprimento.
     const X0 = pl.yMm;
     const Y0 = pl.xMm;
@@ -442,12 +450,15 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     const px1 = X0 + (pl.rotated ? L : W);
     const py1 = Y0 + (pl.rotated ? W : L);
     const small = (s.smallMaxSideMm > 0 && Math.min(L, W) < s.smallMaxSideMm) || (s.smallMaxAreaM2 > 0 && (L * W) / 1e6 < s.smallMaxAreaM2);
-    rects.push({ x0: X0, y0: Y0, x1: px1, y1: py1, small, label: pl.label });
     stats.pieces++;
-    if (small) stats.smallPieces++;
+    if (pl.outline !== false) {
+      rects.push({ x0: X0, y0: Y0, x1: px1, y1: py1, small, label: pl.label });
+      if (small) stats.smallPieces++;
+    }
 
-    if (opsOf('A').length && opsOf('B').length) {
-      skip(pl.label, `tem usinagem nas faces A e B; vai a face A para cima e as ${opsOf('B').length} usinagens da face B não saem na CNC.`);
+    if (!pl.face && opsOf('A').length && opsOf('B').length) {
+      stats.otherSide++;
+      warnings.push(`${pl.label}: tem usinagem nas faces A e B; aqui sai a face A. As ${opsOf('B').length} usinagens da face B vão para "Usinar do outro lado" quando o plano for aprovado.`);
     }
     sideHoles += ['C', 'D', 'E', 'F'].reduce((n, f) => n + opsOf(f).length, 0);
     const contours = new Map<string, number>();
@@ -677,4 +688,92 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
 export function gcodeFileName(lotCode: string, sheetIndex: number, materialName: string) {
   const clean = (v: string) => v.replace(/[\\/:*?"<>|]+/g, '-').trim();
   return `L${clean(lotCode)}_${String(sheetIndex).padStart(4, '0')}_${clean(materialName).toUpperCase()}.nc`;
+}
+
+/** Faces A e B com usinagem: a face B fica para "Usinar do outro lado". */
+export function needsOtherSide(machining: unknown): boolean {
+  const m = machining && typeof machining === 'object' ? (machining as Record<string, unknown>) : {};
+  const n = (f: string) => (Array.isArray(m[f]) ? (m[f] as unknown[]).length : 0);
+  return n('A') > 0 && n('B') > 0;
+}
+
+export interface Stop { x0: number; y0: number; x1: number; y1: number; side: 'esquerda' | 'direita' | 'baixo' | 'cima' }
+
+/**
+ * Usinar do outro lado: a peça já cortada vai virada pelo comprimento (face B para cima) com o canto no zero da
+ * máquina (ou no canto configurado). Só a usinagem da face, sem contorno. Junto, os batentes (gabaritos) que
+ * seguram a peça: blocos de 100 × 20 mm por fora das bordas, longe de onde a fresa ou a broca passa.
+ */
+export function generateOtherSideGcode(
+  piece: { label: string; lengthMm: number; widthMm: number; thicknessMm: number; machining: unknown },
+  face: 'A' | 'B',
+  machine: GcodeMachine,
+  s: GcodeSettings = LACUT_DEFAULTS,
+) {
+  const kerf = Math.max(machine.router?.diameterMm ?? 6, 6);
+  const result = generateSheetGcode(
+    {
+      marginMm: kerf,
+      kerfMm: kerf,
+      placements: [{
+        label: piece.label, pieceLengthMm: piece.lengthMm, pieceWidthMm: piece.widthMm, thicknessMm: piece.thicknessMm,
+        machining: piece.machining, xMm: s.secondSideY0, yMm: s.secondSideX0, rotated: false, face, outline: false,
+      }],
+    },
+    machine,
+    s,
+  );
+  const box = { x0: s.secondSideX0, y0: s.secondSideY0, x1: s.secondSideX0 + piece.widthMm, y1: s.secondSideY0 + piece.lengthMm };
+  // Pontos onde a ferramenta trabalha dentro da madeira, com o raio da maior ferramenta.
+  const tools = [machine.router, machine.contourTool, ...machine.drills].filter((t): t is GcodeTool => !!t);
+  const rad = Math.max(3, ...tools.map((t) => t.diameterMm / 2)) + 3;
+  const work: Pt[] = [];
+  let x = 0, y = 0, z = s.safeZ;
+  for (const line of result.lines) {
+    if (!/^G[01] /.test(line)) continue;
+    const get = (a: string, old: number) => {
+      const m = new RegExp(`${a}(-?[0-9.]+)`).exec(line);
+      return m ? Number(m[1]) : old;
+    };
+    const nx = get('X', x), ny = get('Y', y), nz = get('Z', z);
+    if (line.startsWith('G1') && Math.min(z, nz) < piece.thicknessMm) {
+      const n = Math.max(1, Math.ceil(Math.hypot(nx - x, ny - y) / 5));
+      for (let k = 0; k <= n; k++) work.push([x + ((nx - x) * k) / n, y + ((ny - y) * k) / n]);
+    }
+    x = nx; y = ny; z = nz;
+  }
+  const free = (r: { x0: number; y0: number; x1: number; y1: number }) =>
+    work.every(([px, py]) => Math.hypot(Math.max(r.x0 - px, 0, px - r.x1), Math.max(r.y0 - py, 0, py - r.y1)) >= rad);
+  const stops: Stop[] = [];
+  const T = 20;
+  const sides: { side: Stop['side']; along: 'x' | 'y'; a0: number; a1: number; make: (c: number, len: number) => Stop }[] = [
+    { side: 'esquerda', along: 'y', a0: box.y0, a1: box.y1, make: (c, l) => ({ side: 'esquerda', x0: box.x0 - T, x1: box.x0, y0: c - l / 2, y1: c + l / 2 }) },
+    { side: 'baixo', along: 'x', a0: box.x0, a1: box.x1, make: (c, l) => ({ side: 'baixo', y0: box.y0 - T, y1: box.y0, x0: c - l / 2, x1: c + l / 2 }) },
+    { side: 'direita', along: 'y', a0: box.y0, a1: box.y1, make: (c, l) => ({ side: 'direita', x0: box.x1, x1: box.x1 + T, y0: c - l / 2, y1: c + l / 2 }) },
+    { side: 'cima', along: 'x', a0: box.x0, a1: box.x1, make: (c, l) => ({ side: 'cima', y0: box.y1, y1: box.y1 + T, x0: c - l / 2, x1: c + l / 2 }) },
+  ];
+  for (const sd of sides) {
+    const E = sd.a1 - sd.a0;
+    const len = Math.min(100, E / 3);
+    const want = E < 300 ? [0.5] : [0.2, 0.8];
+    for (const f of want) {
+      const target = sd.a0 + E * f;
+      let placed: Stop | null = null;
+      for (let d = 0; d <= E && !placed; d += 5) {
+        for (const c of d === 0 ? [target] : [target - d, target + d]) {
+          if (c - len / 2 < sd.a0 || c + len / 2 > sd.a1) continue;
+          const st = sd.make(c, len);
+          if (free(st) && !stops.some((o) => o.side === st.side && Math.abs((o.x0 + o.x1) / 2 - (st.x0 + st.x1) / 2) + Math.abs((o.y0 + o.y1) / 2 - (st.y0 + st.y1) / 2) < len)) {
+            placed = st;
+            break;
+          }
+        }
+      }
+      if (placed) stops.push(placed);
+    }
+  }
+  for (const side of ['esquerda', 'baixo'] as const) {
+    if (!stops.some((st) => st.side === side)) result.warnings.push(`Não coube batente do lado ${side} sem ficar no caminho da fresa; prenda a peça de outro jeito e confira no Simulate.`);
+  }
+  return { ...result, stops, piece: box };
 }

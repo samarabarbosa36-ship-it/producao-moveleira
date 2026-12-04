@@ -13,7 +13,7 @@
  *   (shape.ts). Ela ocupa só esses retângulos; o resto do retângulo dela fica livre para outras peças. Pode girar
  *   180° (o veio continua na mesma direção) para duas peças em L se encaixarem uma na outra.
  */
-import { turnBox } from './shape';
+import { P, polyDistance, turnBox, turnPoint } from './shape';
 
 export type Rotation = 'free' | 'none' | 'forced';
 
@@ -25,6 +25,8 @@ export interface OptItem {
   rotation: Rotation;
   /** Formato real: retângulos que cobrem a peça, no sistema dela sem giro (x = comprimento, y = largura). */
   parts?: Rect[];
+  /** Formato real: contorno exato, no mesmo sistema (para encaixar peças iguais aos pares e conferir distâncias). */
+  poly?: P[];
 }
 
 export interface OptSheet {
@@ -41,6 +43,8 @@ export interface Rect {
   width: number;
   /** Peça com formato real: os retângulos que ela ocupa de fato na chapa (posição absoluta). */
   parts?: Rect[];
+  /** Peça com formato real: contorno exato na chapa (posição absoluta). */
+  poly?: P[];
 }
 
 export interface Placed extends Rect {
@@ -61,7 +65,19 @@ export interface OptResult {
   unplaced: { key: string; reason: string }[];
 }
 
+/**
+ * Estratégias (opções que o Michael compara antes de escolher):
+ * - min: menos chapas (padrão);
+ * - offcuts: mesmo número de chapas possível, mas com as sobras maiores e mais inteiras (melhores retalhos);
+ * - strips: peças em fileiras, encostadas da esquerda para a direita, peças parecidas juntas (mais fácil de tirar
+ *   da mesa e separar), mesmo que às vezes use mais chapa.
+ */
+export type Strategy = 'min' | 'offcuts' | 'strips';
+
 export interface OptOptions {
+  strategy?: Strategy;
+  /** 1 = melhor plano; 2, 3... = o 2º, 3º melhor plano diferente (outras opções para comparar). */
+  alternative?: number;
   /** Sobra só é listada como retalho se o lado maior >= minOffcutLength e o menor >= minOffcutWidth. */
   minOffcutLength?: number;
   minOffcutWidth?: number;
@@ -255,6 +271,13 @@ const ORDERINGS: ((a: OptItem, b: OptItem) => number)[] = [
   (a, b) => realArea(b) - realArea(a),
 ];
 
+/** Fileiras: peças do mesmo comprimento/largura seguidas. */
+const STRIP_ORDERINGS: ((a: OptItem, b: OptItem) => number)[] = [
+  (a, b) => b.width - a.width || b.length - a.length,
+  (a, b) => b.length - a.length || b.width - a.width,
+  (a, b) => Math.max(b.length, b.width) - Math.max(a.length, a.width) || Math.min(b.length, b.width) - Math.min(a.length, a.width),
+];
+
 const realArea = (i: OptItem) => (i.parts?.length ? i.parts.reduce((s, p) => s + p.length * p.width, 0) : i.length * i.width);
 
 type Rule = 'bssf' | 'blsf' | 'baf' | 'left';
@@ -323,6 +346,12 @@ function score(bins: Bin[]): [number, number, number] {
   return [bins.length, lastArea, -bins.reduce((s, b) => s + b.largestFree(), 0)];
 }
 
+/** Sobras maiores: 1) menos chapas; 2) maior espaço livre somado; 3) última chapa mais vazia. */
+function scoreOffcuts(bins: Bin[]): [number, number, number] {
+  const [n, last, free] = score(bins);
+  return [n, free, last];
+}
+
 function isBetter(a: [number, number, number], b: [number, number, number]) {
   const tol = 1; // mm²
   if (a[0] !== b[0]) return a[0] < b[0];
@@ -357,42 +386,73 @@ export function optimize(items: OptItem[], sheet: OptSheet, opts: OptOptions = {
     }
   }
 
+  const strategy = opts.strategy ?? 'min';
+  const scoreOf = strategy === 'offcuts' ? scoreOffcuts : score;
   // Testa várias combinações (ordem das peças × regra de encaixe × estratégia) e fica com a melhor.
   let bestBins: Bin[] | null = null;
   let bestScore: [number, number, number] | null = null;
+  // Os melhores planos diferentes entre si (número de chapas ou ocupação da última chapa), para as alternativas.
+  const keep = Math.max(1, Math.floor(opts.alternative ?? 1));
+  const top: { bins: Bin[]; sc: [number, number, number] }[] = [];
   const consider = (bins: Bin[]) => {
-    const sc = score(bins);
+    const sc = scoreOf(bins);
     if (!bestScore || isBetter(sc, bestScore)) [bestBins, bestScore] = [bins, sc];
+    if (keep === 1) return;
+    const sig = (x: [number, number, number]) => `${x[0]}|${Math.round(x[1] / 10_000)}`;
+    if (top.some((t) => sig(t.sc) === sig(sc))) return;
+    top.push({ bins, sc });
+    top.sort((a, b) => (isBetter(a.sc, b.sc) ? -1 : isBetter(b.sc, a.sc) ? 1 : 0));
+    top.length = Math.min(top.length, keep);
   };
-  for (const rule of RULES) {
-    for (const order of ORDERINGS) consider(pack([...fits].sort((a, b) => order(a, b) || (a.key < b.key ? -1 : 1)), W, H, kerf, rule));
-    if (fits.length <= GLOBAL_LIMIT) consider(packGlobal(fits, W, H, kerf, rule));
+  // Peças iguais com formato inclinado/em L também são testadas aos pares (uma girada 180° encaixada na outra).
+  const paired = makePairs(fits, kerf);
+  const variants = paired.pairs.size ? [fits, paired.items] : [fits];
+  for (const list of variants) {
+    if (strategy === 'strips') {
+      // Fileiras: encosta da esquerda (regra "left"), peças do mesmo tamanho seguidas.
+      for (const order of STRIP_ORDERINGS) consider(pack([...list].sort((a, b) => order(a, b) || (a.key < b.key ? -1 : 1)), W, H, kerf, 'left'));
+      continue;
+    }
+    for (const rule of RULES) {
+      for (const order of ORDERINGS) consider(pack([...list].sort((a, b) => order(a, b) || (a.key < b.key ? -1 : 1)), W, H, kerf, rule));
+      if (list.length <= GLOBAL_LIMIT) consider(packGlobal(list, W, H, kerf, rule));
+    }
   }
 
   // Se ainda há folga em relação ao mínimo teórico de chapas, tenta ordens com variação aleatória
   // (sementes fixas: o mesmo lote sempre gera o mesmo plano).
-  const minSheets = Math.ceil(fits.reduce((s, i) => s + orient(i, kerf, false, false).area, 0) / (W * H));
-  const rnd = seeded(fits.length * 7919 + Math.round(W + H));
-  const tries = fits.filter((i) => i.parts?.length).length > 10 ? RANDOM_TRIES_SHAPES : RANDOM_TRIES;
-  for (let i = 0; i < tries && bestScore && (bestScore as [number, number, number])[0] > minSheets; i++) {
-    const noisy = fits.map((it) => ({ it, k: it.length * it.width * (0.7 + 0.6 * rnd()) }));
-    noisy.sort((a, b) => b.k - a.k);
-    consider(pack(noisy.map((n) => n.it), W, H, kerf, RULES[i % RULES.length]));
+  if (strategy !== 'strips') {
+    for (const list of variants) {
+      const minSheets = Math.ceil(list.reduce((s, i) => s + orient(i, kerf, false, false).area, 0) / (W * H));
+      const rnd = seeded(list.length * 7919 + Math.round(W + H));
+      const tries = (list.filter((i) => i.parts?.length).length > 10 ? RANDOM_TRIES_SHAPES : RANDOM_TRIES) / variants.length;
+      for (let i = 0; i < tries && bestScore && (bestScore as [number, number, number])[0] > minSheets; i++) {
+        const noisy = list.map((it) => ({ it, k: it.length * it.width * (0.7 + 0.6 * rnd()) }));
+        noisy.sort((a, b) => b.k - a.k);
+        consider(pack(noisy.map((n) => n.it), W, H, kerf, RULES[i % RULES.length]));
+      }
+    }
   }
+  const byKey = new Map(fits.map((i) => [i.key, i]));
+  if (keep > 1 && top.length) bestBins = top[Math.min(keep, top.length) - 1].bins;
 
   const minL = opts.minOffcutLength ?? Infinity;
   const minW = opts.minOffcutWidth ?? Infinity;
   const sheets: OptSheetResult[] = ((bestBins as Bin[] | null) ?? []).map((bin: Bin) => {
-    const placements: Placed[] = bin.placed.map((p) => ({
-      key: p.key,
-      x: round(p.x + margin),
-      y: round(p.y + margin),
-      length: round(p.w - kerf),
-      width: round(p.h - kerf),
-      rotated: p.rotated,
-      turned: p.turned,
-      ...(p.parts ? { parts: p.parts.map((q) => ({ x: round(q.x + margin), y: round(q.y + margin), length: round(q.w - kerf), width: round(q.h - kerf) })) } : {}),
-    }));
+    const placements: Placed[] = bin.placed.flatMap((p): Placed[] => {
+      const x = round(p.x + margin), y = round(p.y + margin);
+      const pair = paired.pairs.get(p.key);
+      if (pair) {
+        // Par: cada peça na posição dela dentro do par, com o giro do par somado ao dela.
+        return pair.members.map((m) => {
+          const it = byKey.get(m.key)!;
+          const b = turnBox({ x: m.x, y: m.y, length: it.length, width: it.width }, pair.length, pair.width, p.rotated, p.turned);
+          return placeItem(it, x + b.x, y + b.y, p.rotated, m.turned !== p.turned);
+        });
+      }
+      const it = byKey.get(p.key)!;
+      return [placeItem(it, x, y, p.rotated, p.turned)];
+    });
     return {
       placements,
       usedArea: placements.reduce((s, p) => s + rectArea(p), 0),
@@ -400,6 +460,78 @@ export function optimize(items: OptItem[], sheet: OptSheet, opts: OptOptions = {
     };
   });
   return { sheets, unplaced };
+}
+
+/** Posição final de uma peça (com os retângulos e o contorno do formato real, se tiver). */
+function placeItem(it: OptItem, x: number, y: number, rotated: boolean, turned: boolean): Placed {
+  const shaped = !!it.parts?.length;
+  return {
+    key: it.key,
+    x: round(x),
+    y: round(y),
+    length: rotated ? it.width : it.length,
+    width: rotated ? it.length : it.width,
+    rotated,
+    turned: shaped && turned,
+    ...(shaped ? { parts: placedParts(it.parts!, it.length, it.width, x, y, rotated, turned) } : {}),
+    ...(it.poly?.length ? { poly: it.poly.map((q) => { const [a, b] = turnPoint(q, it.length, it.width, rotated, turned); return [round(x + a), round(y + b)] as P; }) } : {}),
+  };
+}
+
+interface Pair { length: number; width: number; members: { key: string; x: number; y: number; turned: boolean }[] }
+
+/** Ganho mínimo de área (sobre as duas peças separadas) para valer a pena cortar como par. */
+const PAIR_MIN_GAIN = 0.03;
+
+/**
+ * Peças iguais com formato real (trapézio, L): acha o encaixe de duas, a segunda girada 180°, empurrada ao longo
+ * do comprimento ou da largura até ficar a uma fresa da primeira (pelo contorno exato). Se o par ocupar bem menos
+ * que as duas separadas, as peças entram no otimizador como um par (o par todo pode girar e virar 180°).
+ */
+function makePairs(items: OptItem[], kerf: number): { items: OptItem[]; pairs: Map<string, Pair> } {
+  const groups = new Map<string, OptItem[]>();
+  for (const it of items) {
+    if (!it.poly?.length || !it.parts?.length) continue;
+    const sig = `${it.length}|${it.width}|${it.rotation}|${it.poly.map((q) => q.map((v) => Math.round(v * 10)).join(',')).join(';')}`;
+    groups.set(sig, [...(groups.get(sig) ?? []), it]);
+  }
+  const pairs = new Map<string, Pair>();
+  const used = new Set<string>();
+  const out: OptItem[] = [];
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const a = list[0];
+    const L = a.length, W = a.width;
+    const A = a.poly!;
+    const B = A.map((q) => turnPoint(q, L, W, false, true));
+    let best: { dx: number; dy: number; len: number; wid: number } | null = null;
+    for (const axis of [0, 1] as const) {
+      const span = axis === 0 ? L : W;
+      const ok = (d: number) => polyDistance(A, B.map(([x, y]) => (axis === 0 ? [x + d, y] : [x, y + d]) as P)) >= kerf - 1e-6;
+      let lo = 0, hi = span + kerf;
+      if (!ok(hi)) continue;
+      for (let k = 0; k < 40; k++) {
+        const mid = (lo + hi) / 2;
+        if (ok(mid)) hi = mid;
+        else lo = mid;
+      }
+      const d = Math.ceil(hi * 10) / 10;
+      if (!ok(d)) continue;
+      const len = axis === 0 ? L + d : L, wid = axis === 0 ? W : W + d;
+      if (!best || len * wid < best.len * best.wid) best = { dx: axis === 0 ? d : 0, dy: axis === 1 ? d : 0, len, wid };
+    }
+    if (!best) continue;
+    const separate = 2 * (L + kerf) * (W + kerf);
+    if ((best.len + kerf) * (best.wid + kerf) > separate * (1 - PAIR_MIN_GAIN)) continue;
+    const partsB = a.parts!.map((p) => turnBox(p, L, W, false, true)).map((p) => ({ ...p, x: p.x + best!.dx, y: p.y + best!.dy }));
+    for (let i = 0; i + 1 < list.length; i += 2) {
+      const key = `par:${list[i].key}|${list[i + 1].key}`;
+      pairs.set(key, { length: best.len, width: best.wid, members: [{ key: list[i].key, x: 0, y: 0, turned: false }, { key: list[i + 1].key, x: best.dx, y: best.dy, turned: true }] });
+      out.push({ key, length: best.len, width: best.wid, rotation: a.rotation, parts: [...a.parts!, ...partsB] });
+      used.add(list[i].key).add(list[i + 1].key);
+    }
+  }
+  return { items: [...items.filter((i) => !used.has(i.key)), ...out], pairs };
 }
 
 /** Escolhe sobras aproveitáveis sem sobreposição, das maiores para as menores. */
@@ -434,6 +566,12 @@ export function checkLayout(placements: Rect[], sheet: OptSheet): string[] {
       problems.push(`Peça ${i + 1} fora da área útil.`);
     }
     for (let j = i + 1; j < placements.length; j++) {
+      const q0 = placements[j];
+      // Duas peças com contorno exato (par encaixado): confere pelo contorno.
+      if (p.poly?.length && q0.poly?.length) {
+        if (polyDistance(p.poly, q0.poly) < kerf - 1e-3) problems.push(`Peças ${i + 1} e ${j + 1} sobrepostas ou mais próximas que a fresa.`);
+        continue;
+      }
       const ok = pieces(p).every((a) => pieces(placements[j]).every((q) =>
         a.x + a.length + kerf <= q.x + 1e-3 ||
         q.x + q.length + kerf <= a.x + 1e-3 ||

@@ -19,6 +19,13 @@ export class CutPlansController {
     return this.plans.generate(id, body, me);
   }
 
+  /** Opções de organização para comparar (nada é salvo). */
+  @Post('lots/:id/cut-plans/options')
+  @RequirePermissions('cutplans.manage')
+  options(@Param('id') id: string, @Body() body: any) {
+    return this.plans.options(id, body);
+  }
+
   @Get('cut-plans/:planId')
   @RequirePermissions('lots.view')
   get(@Param('planId') planId: string) {

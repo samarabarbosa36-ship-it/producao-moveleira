@@ -9,7 +9,28 @@ import { offcutsFromPlan } from '../offcuts/offcuts.service';
 import { makeZip } from '../common/zip';
 import { GcodeMachine, gcodeFileName, generateSheetGcode, GcodeTool, needsOtherSide, settingsFrom } from './gcode';
 import { faceUp } from './face-up';
-import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, OptOptions, OptSheet, OptSheetResult, placedParts, rectArea, Rotation } from './optimizer';
+import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, OptOptions, OptSheet, OptSheetResult, placedParts, rectArea, Rect, Rotation, Strategy } from './optimizer';
+
+/** Opções de organização que o Michael compara antes de escolher (ver optimizer.ts, Strategy). */
+export const STRATEGIES: { key: Strategy; alt?: number; label: string; description: string }[] = [
+  { key: 'min', label: 'Menos chapas', description: 'Usa o menor número de chapas possível.' },
+  { key: 'min', alt: 2, label: 'Alternativa 2', description: 'Outro jeito de organizar, o segundo melhor em número de chapas.' },
+  { key: 'min', alt: 3, label: 'Alternativa 3', description: 'Mais um jeito diferente de organizar.' },
+  { key: 'offcuts', label: 'Retalhos maiores', description: 'Tenta o mesmo número de chapas, deixando as sobras maiores e mais inteiras.' },
+  { key: 'strips', label: 'Fileiras organizadas', description: 'Peças em fileiras, parecidas juntas: mais fácil de tirar da mesa e separar. Pode usar mais chapa.' },
+];
+
+interface PreviewSheet {
+  index: number;
+  material: string;
+  lengthMm: number;
+  widthMm: number;
+  marginMm: number;
+  offcut: boolean;
+  usedAreaMm2: number;
+  placements: { x: number; y: number; length: number; width: number; outline?: [number, number][] }[];
+  offcuts: Rect[];
+}
 import { pieceShape, turnPoint } from './shape';
 
 /** Formato real da peça para o plano (null = retângulo). */
@@ -21,7 +42,13 @@ function shapeOf(p: { lengthMm: unknown; widthMm: unknown; thicknessMm: unknown;
 function occupied(o: { xMm: unknown; yMm: unknown; lengthMm: unknown; widthMm: unknown; rotated: boolean; turned: boolean }, piece: { lengthMm: unknown; widthMm: unknown; thicknessMm: unknown; machining: unknown }) {
   const r = { x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm) };
   const sh = shapeOf(piece);
-  return sh ? { ...r, parts: placedParts(sh.parts, Number(piece.lengthMm), Number(piece.widthMm), r.x, r.y, o.rotated, o.turned) } : r;
+  if (!sh) return r;
+  const L = Number(piece.lengthMm), W = Number(piece.widthMm);
+  return {
+    ...r,
+    parts: placedParts(sh.parts, L, W, r.x, r.y, o.rotated, o.turned),
+    poly: sh.polygon.map((q) => { const [a, b] = turnPoint(q, L, W, o.rotated, o.turned); return [r.x + a, r.y + b] as [number, number]; }),
+  };
 }
 
 const SHAPE_PIECE = { lengthMm: true, widthMm: true, thicknessMm: true, machining: true } as const;
@@ -165,7 +192,50 @@ export class CutPlansService {
     };
   }
 
+  /**
+   * Opções de plano para o Michael comparar e escolher (nada é salvo): uma por estratégia do otimizador.
+   * Cada opção traz os números e o desenho das chapas; "Usar esta" chama generate com a mesma estratégia,
+   * que dá exatamente o mesmo plano (o otimizador não tem sorteio sem semente).
+   */
+  async options(lotId: string, body: any) {
+    const out = [];
+    for (const strategy of STRATEGIES) {
+      const r = await this.compute(lotId, { ...body, strategy: strategy.key, alternative: strategy.alt ?? 1 });
+      const area = r.sheets.reduce((s, sh) => s + Number(sh.lengthMm) * Number(sh.widthMm), 0);
+      const used = r.sheets.reduce((s, sh) => s + Number(sh.usedAreaMm2), 0);
+      const offcuts = r.sheets.flatMap((sh) => sh.offcuts as unknown as Rect[]);
+      out.push({
+        strategy: strategy.key,
+        alternative: strategy.alt ?? 1,
+        label: strategy.label,
+        description: strategy.description,
+        sheetCount: r.sheets.length,
+        utilization: area ? used / area : 0,
+        unplacedCount: r.unplaced.length,
+        offcutCount: offcuts.length,
+        offcutAreaM2: offcuts.reduce((s, o) => s + o.length * o.width, 0) / 1e6,
+        largestOffcut: offcuts.sort((a, b) => b.length * b.width - a.length * a.width)[0] ?? null,
+        sheets: r.preview,
+      });
+    }
+    // Estratégias que deram o mesmo plano aparecem uma vez só.
+    const seen = new Set<string>();
+    return out.filter((o) => {
+      const sig = JSON.stringify(o.sheets.map((sh) => sh.placements.map((p) => [p.x, p.y, p.length, p.width])));
+      if (seen.has(sig)) return false;
+      seen.add(sig);
+      return true;
+    });
+  }
+
   async generate(lotId: string, body: any, me: AuthUser) {
+    const { lot, sheets, unplaced, params, usedStock, notes } = await this.compute(lotId, body);
+    return this.save(lotId, lot, sheets, unplaced, params, usedStock, notes, me);
+  }
+
+  private async compute(lotId: string, body: any) {
+    const strategy = (STRATEGIES.find((x) => x.key === body?.strategy)?.key ?? 'min') as Strategy;
+    const alternative = Math.min(3, Math.max(1, Math.floor(Number(body?.alternative) || 1)));
     const minOffcutLength = num(body, 'minOffcutLengthMm', { min: 0 }) ?? 0;
     const minOffcutWidth = num(body, 'minOffcutWidthMm', { min: 0 }) ?? 0;
     const notes = str(body, 'notes', { max: 1000 });
@@ -215,7 +285,7 @@ export class CutPlansService {
       const shape = useShapes ? real : null;
       if (shape) shaped++;
       for (const copy of copies) {
-        g.items.push({ key: `${p.id}#${copy}`, length: Number(p.lengthMm), width: Number(p.widthMm), rotation, ...(shape ? { parts: shape.parts } : {}) });
+        g.items.push({ key: `${p.id}#${copy}`, length: Number(p.lengthMm), width: Number(p.widthMm), rotation, ...(shape ? { parts: shape.parts, poly: shape.polygon } : {}) });
       }
       groups.set(p.material.id, g);
     }
@@ -230,9 +300,10 @@ export class CutPlansService {
       margin: Math.max(machine ? Number(machine.marginMm) : 0, router / 2),
       kerf: Math.max(machine ? Number(machine.kerfMm) : 0, router),
     };
-    const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, useShapes, shapedPieces: shaped, materials: [] as unknown[] };
+    const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, useShapes, strategy, alternative, shapedPieces: shaped, materials: [] as unknown[] };
     const sheets: Prisma.CutPlanSheetCreateWithoutPlanInput[] = [];
     const usedStock: string[] = [];
+    const preview: PreviewSheet[] = [];
     let index = 0;
     for (const { material, items: all } of groups.values()) {
       // Com mais de um tamanho cadastrado, usa a maior chapa.
@@ -254,7 +325,7 @@ export class CutPlansService {
         stock.sort((a, b) => Number(a.lengthMm) * Number(a.widthMm) - Number(b.lengthMm) * Number(b.widthMm));
         for (const o of stock) {
           const os = { length: Number(o.lengthMm), width: Number(o.widthMm), margin: sheet.margin, kerf: sheet.kerf };
-          const best = fillOne(items, os, { minOffcutLength, minOffcutWidth });
+          const best = fillOne(items, os, { minOffcutLength, minOffcutWidth, strategy });
           if (!best) continue;
           const keys = new Set(best.placements.map((pl) => pl.key));
           items = items.filter((it) => !keys.has(it.key));
@@ -263,7 +334,7 @@ export class CutPlansService {
           if (!items.length) break;
         }
       }
-      const r = items.length ? optimize(items, sheet, { minOffcutLength, minOffcutWidth }) : { sheets: [], unplaced: [] };
+      const r = items.length ? optimize(items, sheet, { minOffcutLength, minOffcutWidth, strategy, alternative }) : { sheets: [], unplaced: [] };
       for (const u of r.unplaced) {
         const [pieceId, copy] = u.key.split('#');
         unplaced.push({ pieceId, copy: Number(copy), reason: u.reason });
@@ -294,9 +365,27 @@ export class CutPlansService {
             }),
           },
         });
+        preview.push({
+          index,
+          material: material.name,
+          lengthMm: sh.length,
+          widthMm: sh.width,
+          marginMm: sh.margin,
+          offcut: offcutId ? true : false,
+          usedAreaMm2: Number(sheets[sheets.length - 1].usedAreaMm2),
+          placements: s.placements.map((pl) => ({ x: pl.x, y: pl.y, length: pl.length, width: pl.width, ...(pl.poly ? { outline: pl.poly } : {}) })),
+          offcuts: s.offcuts,
+        });
       }
     }
 
+    return { lot, sheets, unplaced, params, usedStock, notes, preview };
+  }
+
+  private async save(
+    lotId: string, lot: { status: LotStatus }, sheets: Prisma.CutPlanSheetCreateWithoutPlanInput[], unplaced: UnplacedEntry[],
+    params: Record<string, unknown>, usedStock: string[], notes: string | null | undefined, me: AuthUser,
+  ) {
     return this.prisma.$transaction(
       async (tx) => {
         const current = await tx.lot.findUnique({ where: { id: lotId } });
@@ -611,7 +700,9 @@ export class CutPlansService {
           if (!spot) throw new BadRequestException('Não há espaço livre para esta peça na chapa escolhida.');
           pos = spot;
         }
-        const mine = { ...pos, ...dims, ...(shape ? { parts: placedParts(shape.parts, pieceL, pieceW, pos.x, pos.y, rotated, turned) } : {}) };
+        const mine = shape
+          ? occupied({ xMm: pos.x, yMm: pos.y, lengthMm: dims.length, widthMm: dims.width, rotated, turned }, pl.piece)
+          : { ...pos, ...dims };
         const problems = checkLayout([...others, mine], sheet);
         if (problems.length) {
           throw new BadRequestException('Posição inválida: a peça sairia da área útil ou ficaria encostada/sobre outra peça (respeite a fresa e o refilo).');

@@ -540,3 +540,16 @@ tr.lot-avaria td:first-child { box-shadow: inset 4px 0 0 #7c3aed; }
   .cp-ctl { flex-wrap: wrap; }
   .cp-tools .seg.mini { flex-wrap: wrap; }
 }
+
+/* Opções de plano de corte (comparar e escolher) */
+.modal.wide { max-width: 1280px; }
+.opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-top: 8px; }
+.opt-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.opt-card.best { border-color: #ea6a1f; box-shadow: 0 0 0 2px #fde3d1; }
+.opt-card h3 { margin: 0; font-size: 16px; }
+.opt-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-size: 12px; }
+.opt-stats b { display: block; font-size: 18px; }
+.opt-thumbs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.opt-thumbs svg { height: 190px; width: auto; flex: none; background: #f6f3ee; border: 1px solid #d1d5db; }
+.opt-thumbs .t-pc { fill: #e8eefc; stroke: #2b3fd1; stroke-width: 6; }
+.opt-thumbs .t-off { fill: #c9cfa3; }

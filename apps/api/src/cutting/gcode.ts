@@ -702,13 +702,15 @@ export interface Stop { x0: number; y0: number; x1: number; y1: number; side: 'e
 /**
  * Usinar do outro lado: a peça já cortada vai virada pelo comprimento (face B para cima) com o canto no zero da
  * máquina (ou no canto configurado). Só a usinagem da face, sem contorno. Junto, os batentes (gabaritos) que
- * seguram a peça: blocos de 100 × 20 mm por fora das bordas, longe de onde a fresa ou a broca passa.
+ * seguram a peça: blocos de `stopLenMm` (50 ou 70 mm, o que os meninos do corte tiverem) × 20 mm por fora das
+ * bordas, longe de onde a fresa ou a broca passa.
  */
 export function generateOtherSideGcode(
   piece: { label: string; lengthMm: number; widthMm: number; thicknessMm: number; machining: unknown },
   face: 'A' | 'B',
   machine: GcodeMachine,
   s: GcodeSettings = LACUT_DEFAULTS,
+  stopLenMm = 70,
 ) {
   const kerf = Math.max(machine.router?.diameterMm ?? 6, 6);
   const result = generateSheetGcode(
@@ -754,14 +756,15 @@ export function generateOtherSideGcode(
   ];
   for (const sd of sides) {
     const E = sd.a1 - sd.a0;
-    const len = Math.min(100, E / 3);
-    const want = E < 300 ? [0.5] : [0.2, 0.8];
+    const len = stopLenMm;
+    // Dois batentes por lado quando cabem com folga; senão um no meio (num lado curto ele pode passar da ponta).
+    const want = E < 3 * len ? [0.5] : [0.2, 0.8];
     for (const f of want) {
       const target = sd.a0 + E * f;
       let placed: Stop | null = null;
       for (let d = 0; d <= E && !placed; d += 5) {
         for (const c of d === 0 ? [target] : [target - d, target + d]) {
-          if (c - len / 2 < sd.a0 || c + len / 2 > sd.a1) continue;
+          if (E >= len ? c - len / 2 < sd.a0 || c + len / 2 > sd.a1 : c !== target) continue;
           const st = sd.make(c, len);
           if (free(st) && !stops.some((o) => o.side === st.side && Math.abs((o.x0 + o.x1) / 2 - (st.x0 + st.x1) / 2) + Math.abs((o.y0 + o.y1) / 2 - (st.y0 + st.y1) / 2) < len)) {
             placed = st;
@@ -775,5 +778,5 @@ export function generateOtherSideGcode(
   for (const side of ['esquerda', 'baixo'] as const) {
     if (!stops.some((st) => st.side === side)) result.warnings.push(`Não coube batente do lado ${side} sem ficar no caminho da fresa; prenda a peça de outro jeito e confira no Simulate.`);
   }
-  return { ...result, stops, piece: box };
+  return { ...result, stops, piece: box, stopLenMm };
 }

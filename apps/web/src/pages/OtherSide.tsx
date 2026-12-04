@@ -97,8 +97,27 @@ export default function OtherSide() {
 
 const SIDE_LABEL: Record<string, string> = { esquerda: 'esquerda', baixo: 'de baixo', direita: 'direita', cima: 'de cima' };
 
+const STOP_KEY = 'outroLado.batente';
+const readStop = () => {
+  try {
+    return localStorage.getItem(STOP_KEY) === '50' ? '50' : '70';
+  } catch {
+    return '70';
+  }
+};
+
 function OtherSideGcode({ row, onClose }: { row: any; onClose: () => void }) {
-  const { data, error } = useLoad(() => api.get(`/other-side/${row.id}/gcode`), [row.id]);
+  // Tamanho do batente que o pessoal do corte tem à mão; fica lembrado neste computador.
+  const [stop, setStop] = useState(readStop);
+  const pickStop = (v: string) => {
+    setStop(v);
+    try {
+      localStorage.setItem(STOP_KEY, v);
+    } catch {
+      /* sem armazenamento: vale só agora */
+    }
+  };
+  const { data, error } = useLoad(() => api.get(`/other-side/${row.id}/gcode?stop=${stop}`), [row.id, stop]);
   const g = data as any;
   const [showText, setShowText] = useState(false);
   const T = Number(row.piece.thicknessMm);
@@ -125,6 +144,13 @@ function OtherSideGcode({ row, onClose }: { row: any; onClose: () => void }) {
     >
       <ErrorBox error={error} />
       <Loading show={!g && !error} />
+      <label className="row small" style={{ gap: 8, alignItems: 'center', marginBottom: 8 }}>
+        <b>Batentes disponíveis:</b>
+        <select value={stop} onChange={(e) => pickStop(e.target.value)}>
+          <option value="50">50 mm</option>
+          <option value="70">70 mm</option>
+        </select>
+      </label>
       {g && (
         <>
           {g.errors.length > 0 && (
@@ -137,7 +163,7 @@ function OtherSideGcode({ row, onClose }: { row: any; onClose: () => void }) {
               <li>Comprimento ({fmtMm(row.piece.lengthMm)} mm) no sentido do Y; largura ({fmtMm(row.piece.widthMm)} mm) no X.</li>
               <li>Canto de baixo à esquerda da peça em <b>X{fmtMm(box.x0)} Y{fmtMm(box.y0)}</b> (ponto azul = zero da máquina).</li>
               <li>
-                Batentes (blocos de 20 mm, em preto no desenho):{' '}
+                Batentes de {g.stopLenMm} mm (em preto no desenho, 20 mm de espessura):{' '}
                 {['esquerda', 'baixo', 'direita', 'cima'].map((s) => bySide(s).length > 0 && (
                   <span key={s}>{bySide(s).length} do lado {SIDE_LABEL[s]} ({bySide(s).map((b: any) => s === 'esquerda' || s === 'direita' ? `Y ${fmtMm(Math.round(b.y0))}–${fmtMm(Math.round(b.y1))}` : `X ${fmtMm(Math.round(b.x0))}–${fmtMm(Math.round(b.x1))}`).join('; ')}); </span>
                 ))}

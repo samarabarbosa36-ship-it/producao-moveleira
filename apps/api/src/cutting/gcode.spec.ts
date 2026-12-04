@@ -274,6 +274,15 @@ describe('G-code no padrão do Lacut', () => {
     expect(r.stops.filter((st) => st.side === 'baixo').length).toBe(2);
     expect(r.stops.every((st) => st.x1 <= 20 || st.y1 <= 20 || st.x0 >= 420 || st.y0 >= 620)).toBe(true);
     expect(r.stops.filter((st) => st.side === 'esquerda').every((st) => st.x0 === 0)).toBe(true);
+    // Padrão: batentes de 70 mm. O pessoal do corte pode escolher 50 mm.
+    expect(r.stops.every((st) => Math.max(st.x1 - st.x0, st.y1 - st.y0) === 70)).toBe(true);
+    const r50 = generateOtherSideGcode({ label: 'P', lengthMm: 600, widthMm: 400, thicknessMm: 15, machining }, 'B', MACHINE, undefined, 50);
+    expect(r50.lines).toEqual(r.lines);
+    expect(r50.stops.length).toBeGreaterThanOrEqual(4);
+    expect(r50.stops.every((st) => Math.max(st.x1 - st.x0, st.y1 - st.y0) === 50)).toBe(true);
+    // Lado curto (100 mm): um batente só, no meio, mesmo passando da ponta.
+    const small = generateOtherSideGcode({ label: 'P', lengthMm: 600, widthMm: 60, thicknessMm: 15, machining: {} }, 'B', MACHINE);
+    expect(small.stops.filter((st) => st.side === 'baixo')).toEqual([{ side: 'baixo', x0: 15, x1: 85, y0: 0, y1: 20 }]);
   });
 
   it('recusa quando o espaço entre peças é menor que a fresa', () => {

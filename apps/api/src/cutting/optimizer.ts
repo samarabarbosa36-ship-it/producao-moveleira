@@ -9,7 +9,11 @@
  * - A peça sem rotação fica com o comprimento dela ao longo do comprimento da chapa.
  * - margem (refilo) é descontada nas quatro bordas; kerf (diâmetro da fresa) é o espaço mínimo entre peças.
  * - Funciona sem estado e sem banco, para poder ser testado isoladamente.
+ * - Formato real (peça em L, canto cortado): a peça vem com `parts`, retângulos que cobrem só o formato dela
+ *   (shape.ts). Ela ocupa só esses retângulos; o resto do retângulo dela fica livre para outras peças. Pode girar
+ *   180° (o veio continua na mesma direção) para duas peças em L se encaixarem uma na outra.
  */
+import { turnBox } from './shape';
 
 export type Rotation = 'free' | 'none' | 'forced';
 
@@ -19,6 +23,8 @@ export interface OptItem {
   width: number;
   /** free: pode girar 90°; none: não gira (veio no comprimento); forced: sempre girada (veio na largura). */
   rotation: Rotation;
+  /** Formato real: retângulos que cobrem a peça, no sistema dela sem giro (x = comprimento, y = largura). */
+  parts?: Rect[];
 }
 
 export interface OptSheet {
@@ -33,11 +39,15 @@ export interface Rect {
   y: number;
   length: number;
   width: number;
+  /** Peça com formato real: os retângulos que ela ocupa de fato na chapa (posição absoluta). */
+  parts?: Rect[];
 }
 
 export interface Placed extends Rect {
   key: string;
   rotated: boolean;
+  /** Girada 180° (só peças com formato real; com rotated = 270°). */
+  turned: boolean;
 }
 
 export interface OptSheetResult {
@@ -62,6 +72,8 @@ const EPS = 1e-6;
 const GLOBAL_LIMIT = 1500;
 /** Tentativas extras com ordem embaralhada quando o resultado ainda está acima do mínimo teórico. */
 const RANDOM_TRIES = 1000;
+/** Com muitas peças de formato real cada tentativa é bem mais lenta (lote das mesas em L: 26 s com 1000); poucas bastam. */
+const RANDOM_TRIES_SHAPES = 100;
 
 /** Gerador pseudoaleatório com semente (mulberry32). */
 function seeded(seed: number) {
@@ -82,12 +94,60 @@ interface FreeRect {
   h: number;
 }
 
+/** Uma posição da peça: tamanho ocupado (com kerf) e, no formato real, os retângulos relativos ao canto dela. */
+interface Orient {
+  w: number;
+  h: number;
+  rotated: boolean;
+  turned: boolean;
+  parts: FreeRect[] | null;
+  area: number;
+}
+
 /** Uma chapa em uso pelo MaxRects. Coordenadas internas já incluem o kerf de cada peça. */
 class Bin {
   free: FreeRect[];
-  placed: { key: string; x: number; y: number; w: number; h: number; rotated: boolean }[] = [];
+  placed: { key: string; x: number; y: number; w: number; h: number; rotated: boolean; turned: boolean; parts: FreeRect[] | null; area: number }[] = [];
   constructor(public readonly W: number, public readonly H: number) {
     this.free = [{ x: 0, y: 0, w: W, h: H }];
+  }
+
+  /** Retângulo inteiro dentro de algum espaço livre (no MaxRects, espaço livre = algum retângulo livre o contém). */
+  isFree(r: FreeRect) {
+    return this.free.some((f) => contains(f, r));
+  }
+
+  /**
+   * Melhor posição para uma peça com formato real: um dos retângulos dela encosta num canto de um espaço livre
+   * e todos os outros têm de cair em espaço livre. Pontuação como no retângulo, pelo retângulo encostado.
+   */
+  findShape(o: Orient, rule: Rule): { x: number; y: number; s1: number; s2: number } | null {
+    const parts = o.parts!;
+    let best: { x: number; y: number; s1: number; s2: number } | null = null;
+    const tried = new Set<string>();
+    for (const f of this.free) {
+      for (const c of parts) {
+        if (c.w > f.w + EPS || c.h > f.h + EPS) continue;
+        for (const x of [f.x - c.x, f.x + f.w - c.x - c.w]) {
+          for (const y of [f.y - c.y, f.y + f.h - c.y - c.h]) {
+            if (x < -EPS || y < -EPS || x + o.w > this.W + EPS || y + o.h > this.H + EPS) continue;
+            const id = `${Math.round(x * 100)},${Math.round(y * 100)}`;
+            if (tried.has(id)) continue;
+            tried.add(id);
+            if (!parts.every((p) => this.isFree({ x: x + p.x, y: y + p.y, w: p.w, h: p.h }))) continue;
+            const short = Math.min(f.w - c.w, f.h - c.h);
+            const long = Math.max(f.w - c.w, f.h - c.h);
+            let s1: number, s2: number;
+            if (rule === 'bssf') [s1, s2] = [short, long];
+            else if (rule === 'blsf') [s1, s2] = [long, short];
+            else if (rule === 'baf') [s1, s2] = [f.w * f.h - c.w * c.h, short];
+            else [s1, s2] = [x + o.w, y];
+            if (!best || s1 < best.s1 - EPS || (Math.abs(s1 - best.s1) <= EPS && s2 < best.s2 - EPS)) best = { x, y, s1, s2 };
+          }
+        }
+      }
+    }
+    return best;
   }
 
   /** Melhor posição para um retângulo w × h segundo a regra; pontuação menor é melhor. */
@@ -113,8 +173,13 @@ class Bin {
     return this.free.reduce((m, f) => Math.max(m, f.w * f.h), 0);
   }
 
-  place(key: string, x: number, y: number, w: number, h: number, rotated: boolean) {
-    const used = { x, y, w, h };
+  place(key: string, x: number, y: number, o: Orient) {
+    const abs = o.parts ? o.parts.map((p) => ({ x: x + p.x, y: y + p.y, w: p.w, h: p.h })) : null;
+    for (const used of abs ?? [{ x, y, w: o.w, h: o.h }]) this.occupy(used);
+    this.placed.push({ key, x, y, w: o.w, h: o.h, rotated: o.rotated, turned: o.turned, parts: abs, area: o.area });
+  }
+
+  occupy(used: FreeRect) {
     const next: FreeRect[] = [];
     for (const f of this.free) {
       if (!intersects(f, used)) {
@@ -128,7 +193,6 @@ class Bin {
       if (used.y + used.h < f.y + f.h - EPS) next.push({ x: f.x, y: used.y + used.h, w: f.w, h: f.y + f.h - used.y - used.h });
     }
     this.free = prune(next);
-    this.placed.push({ key, x, y, w, h, rotated });
   }
 }
 
@@ -161,12 +225,24 @@ function prune(list: FreeRect[]): FreeRect[] {
   return out;
 }
 
-function orientations(item: OptItem, kerf: number): { w: number; h: number; rotated: boolean }[] {
-  const normal = { w: item.length + kerf, h: item.width + kerf, rotated: false };
-  const turned = { w: item.width + kerf, h: item.length + kerf, rotated: true };
-  if (item.rotation === 'none') return [normal];
-  if (item.rotation === 'forced') return [turned];
-  return Math.abs(item.length - item.width) <= EPS ? [normal] : [normal, turned];
+/** Uma posição da peça (giro de 90° e/ou 180°), com kerf. */
+function orient(item: OptItem, kerf: number, rotated: boolean, turned: boolean): Orient {
+  const L = item.length, W = item.width;
+  const w = (rotated ? W : L) + kerf;
+  const h = (rotated ? L : W) + kerf;
+  if (!item.parts?.length) return { w, h, rotated, turned: false, parts: null, area: w * h };
+  const parts = item.parts.map((p) => {
+    const b = turnBox(p, L, W, rotated, turned);
+    return { x: b.x, y: b.y, w: b.length + kerf, h: b.width + kerf };
+  });
+  return { w, h, rotated, turned, parts, area: parts.reduce((s, p) => s + p.w * p.h, 0) };
+}
+
+function orientations(item: OptItem, kerf: number): Orient[] {
+  // Formato real: 180° não muda a direção do veio, então vale também para "none" e "forced".
+  const turns = item.parts?.length ? [false, true] : [false];
+  const rots = item.rotation === 'none' ? [false] : item.rotation === 'forced' ? [true] : Math.abs(item.length - item.width) <= EPS && !item.parts?.length ? [false] : [false, true];
+  return rots.flatMap((r) => turns.map((t) => orient(item, kerf, r, t)));
 }
 
 const ORDERINGS: ((a: OptItem, b: OptItem) => number)[] = [
@@ -175,20 +251,24 @@ const ORDERINGS: ((a: OptItem, b: OptItem) => number)[] = [
   (a, b) => b.length + b.width - (a.length + a.width),
   (a, b) => Math.min(b.length, b.width) - Math.min(a.length, a.width),
   (a, b) => b.length - a.length || b.width - a.width,
+  // Formato real: pela área de verdade (peça em L "pesa" menos que o retângulo dela).
+  (a, b) => realArea(b) - realArea(a),
 ];
+
+const realArea = (i: OptItem) => (i.parts?.length ? i.parts.reduce((s, p) => s + p.length * p.width, 0) : i.length * i.width);
 
 type Rule = 'bssf' | 'blsf' | 'baf' | 'left';
 const RULES: Rule[] = ['bssf', 'blsf', 'baf', 'left'];
 
-interface Choice { bin: Bin; item: OptItem; x: number; y: number; w: number; h: number; rotated: boolean; s1: number; s2: number }
+interface Choice { bin: Bin; item: OptItem; x: number; y: number; o: Orient; s1: number; s2: number }
 const better = (a: { s1: number; s2: number }, b: { s1: number; s2: number } | null) =>
   !b || a.s1 < b.s1 - EPS || (Math.abs(a.s1 - b.s1) <= EPS && a.s2 < b.s2 - EPS);
 
-function bestIn(bin: Bin, item: OptItem, kerf: number, rule: Rule, current: Choice | null): Choice | null {
+function bestIn(bin: Bin, item: OptItem, kerf: number, rule: Rule, current: Choice | null, only?: Orient[]): Choice | null {
   let best = current;
-  for (const o of orientations(item, kerf)) {
-    const p = bin.findPosition(o.w, o.h, rule);
-    if (p && better(p, best)) best = { bin, item, x: p.x, y: p.y, w: o.w, h: o.h, rotated: o.rotated, s1: p.s1, s2: p.s2 };
+  for (const o of only ?? orientations(item, kerf)) {
+    const p = o.parts ? bin.findShape(o, rule) : bin.findPosition(o.w, o.h, rule);
+    if (p && better(p, best)) best = { bin, item, x: p.x, y: p.y, o, s1: p.s1, s2: p.s2 };
   }
   return best;
 }
@@ -204,7 +284,7 @@ function pack(items: OptItem[], W: number, H: number, kerf: number, rule: Rule):
       bins.push(bin);
       best = bestIn(bin, item, kerf, rule, null);
     }
-    best!.bin.place(item.key, best!.x, best!.y, best!.w, best!.h, best!.rotated);
+    best!.bin.place(item.key, best!.x, best!.y, best!.o);
   }
   return bins;
 }
@@ -223,10 +303,10 @@ function packGlobal(items: OptItem[], W: number, H: number, kerf: number, rule: 
       let best: Choice | null = null;
       for (const item of left) {
         const c = bestIn(bin, item, kerf, rule, null);
-        if (c && (better(c, best) || (best && Math.abs(c.s1 - best.s1) <= EPS && Math.abs(c.s2 - best.s2) <= EPS && c.w * c.h > best.w * best.h))) best = c;
+        if (c && (better(c, best) || (best && Math.abs(c.s1 - best.s1) <= EPS && Math.abs(c.s2 - best.s2) <= EPS && c.o.area > best.o.area))) best = c;
       }
       if (!best) break;
-      bin.place(best.item.key, best.x, best.y, best.w, best.h, best.rotated);
+      bin.place(best.item.key, best.x, best.y, best.o);
       left = left.filter((i) => i !== best!.item);
     }
   }
@@ -239,7 +319,7 @@ function packGlobal(items: OptItem[], W: number, H: number, kerf: number, rule: 
  */
 function score(bins: Bin[]): [number, number, number] {
   const last = bins[bins.length - 1];
-  const lastArea = last ? last.placed.reduce((s, p) => s + p.w * p.h, 0) : 0;
+  const lastArea = last ? last.placed.reduce((s, p) => s + p.area, 0) : 0;
   return [bins.length, lastArea, -bins.reduce((s, b) => s + b.largestFree(), 0)];
 }
 
@@ -291,9 +371,10 @@ export function optimize(items: OptItem[], sheet: OptSheet, opts: OptOptions = {
 
   // Se ainda há folga em relação ao mínimo teórico de chapas, tenta ordens com variação aleatória
   // (sementes fixas: o mesmo lote sempre gera o mesmo plano).
-  const minSheets = Math.ceil(fits.reduce((s, i) => s + (i.length + kerf) * (i.width + kerf), 0) / (W * H));
+  const minSheets = Math.ceil(fits.reduce((s, i) => s + orient(i, kerf, false, false).area, 0) / (W * H));
   const rnd = seeded(fits.length * 7919 + Math.round(W + H));
-  for (let i = 0; i < RANDOM_TRIES && bestScore && (bestScore as [number, number, number])[0] > minSheets; i++) {
+  const tries = fits.filter((i) => i.parts?.length).length > 10 ? RANDOM_TRIES_SHAPES : RANDOM_TRIES;
+  for (let i = 0; i < tries && bestScore && (bestScore as [number, number, number])[0] > minSheets; i++) {
     const noisy = fits.map((it) => ({ it, k: it.length * it.width * (0.7 + 0.6 * rnd()) }));
     noisy.sort((a, b) => b.k - a.k);
     consider(pack(noisy.map((n) => n.it), W, H, kerf, RULES[i % RULES.length]));
@@ -309,10 +390,12 @@ export function optimize(items: OptItem[], sheet: OptSheet, opts: OptOptions = {
       length: round(p.w - kerf),
       width: round(p.h - kerf),
       rotated: p.rotated,
+      turned: p.turned,
+      ...(p.parts ? { parts: p.parts.map((q) => ({ x: round(q.x + margin), y: round(q.y + margin), length: round(q.w - kerf), width: round(q.h - kerf) })) } : {}),
     }));
     return {
       placements,
-      usedArea: placements.reduce((s, p) => s + p.length * p.width, 0),
+      usedArea: placements.reduce((s, p) => s + rectArea(p), 0),
       offcuts: offcuts(bin.free, margin, kerf, minL, minW),
     };
   });
@@ -333,6 +416,12 @@ function offcuts(free: FreeRect[], margin: number, kerf: number, minL: number, m
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
+/** Área ocupada pela peça (formato real, se tiver). */
+export const rectArea = (r: Rect) => (r.parts?.length ? r.parts.reduce((s, p) => s + p.length * p.width, 0) : r.length * r.width);
+
+/** Retângulos que a peça ocupa de fato. */
+const pieces = (r: Rect): Rect[] => (r.parts?.length ? r.parts : [r]);
+
 /**
  * Confere um layout: peças dentro da área útil e com pelo menos `kerf` de distância entre si.
  * Usado nos testes e antes de salvar cada plano. Retorna a lista de problemas (vazia = ok).
@@ -345,13 +434,12 @@ export function checkLayout(placements: Rect[], sheet: OptSheet): string[] {
       problems.push(`Peça ${i + 1} fora da área útil.`);
     }
     for (let j = i + 1; j < placements.length; j++) {
-      const q = placements[j];
-      const apart =
-        p.x + p.length + kerf <= q.x + 1e-3 ||
-        q.x + q.length + kerf <= p.x + 1e-3 ||
-        p.y + p.width + kerf <= q.y + 1e-3 ||
-        q.y + q.width + kerf <= p.y + 1e-3;
-      if (!apart) problems.push(`Peças ${i + 1} e ${j + 1} sobrepostas ou mais próximas que a fresa.`);
+      const ok = pieces(p).every((a) => pieces(placements[j]).every((q) =>
+        a.x + a.length + kerf <= q.x + 1e-3 ||
+        q.x + q.length + kerf <= a.x + 1e-3 ||
+        a.y + a.width + kerf <= q.y + 1e-3 ||
+        q.y + q.width + kerf <= a.y + 1e-3));
+      if (!ok) problems.push(`Peças ${i + 1} e ${j + 1} sobrepostas ou mais próximas que a fresa.`);
     }
   });
   return problems;
@@ -361,7 +449,7 @@ export function checkLayout(placements: Rect[], sheet: OptSheet): string[] {
 function binFrom(placements: Rect[], sheet: OptSheet): Bin {
   const { length: L, width: Wd, margin, kerf } = sheet;
   const bin = new Bin(L - 2 * margin + kerf, Wd - 2 * margin + kerf);
-  placements.forEach((p, i) => bin.place(String(i), p.x - margin, p.y - margin, p.length + kerf, p.width + kerf, false));
+  for (const p of placements) for (const q of pieces(p)) bin.occupy({ x: q.x - margin, y: q.y - margin, w: q.length + kerf, h: q.width + kerf });
   return bin;
 }
 
@@ -370,9 +458,20 @@ export function layoutOffcuts(placements: Rect[], sheet: OptSheet, opts: OptOpti
   return offcuts(binFrom(placements, sheet).free, sheet.margin, sheet.kerf, opts.minOffcutLength ?? Infinity, opts.minOffcutWidth ?? Infinity);
 }
 
-/** Acha um lugar livre para a peça numa chapa que já tem outras peças (melhor encaixe). */
-export function findSpot(placements: Rect[], sheet: OptSheet, item: OptItem): { x: number; y: number; rotated: boolean } | null {
+/**
+ * Acha um lugar livre para a peça numa chapa que já tem outras peças (melhor encaixe), no giro dado
+ * (item.length/width e item.parts no sistema da peça; rotated/turned = giro dela na chapa).
+ */
+export function findSpot(placements: Rect[], sheet: OptSheet, item: OptItem, rotated = false, turned = false): { x: number; y: number } | null {
   const bin = binFrom(placements, sheet);
-  const c = bestIn(bin, item, sheet.kerf, 'bssf', null);
-  return c ? { x: round(c.x + sheet.margin), y: round(c.y + sheet.margin), rotated: c.rotated } : null;
+  const c = bestIn(bin, item, sheet.kerf, 'bssf', null, [orient(item, sheet.kerf, rotated, turned)]);
+  return c ? { x: round(c.x + sheet.margin), y: round(c.y + sheet.margin) } : null;
+}
+
+/** Retângulos ocupados por uma peça com formato real, já na chapa (canto em x, y, com o giro dado). */
+export function placedParts(parts: Rect[], L: number, W: number, x: number, y: number, rotated: boolean, turned: boolean): Rect[] {
+  return parts.map((p) => {
+    const b = turnBox(p, L, W, rotated, turned);
+    return { x: round(x + b.x), y: round(y + b.y), length: round(b.length), width: round(b.width) };
+  });
 }

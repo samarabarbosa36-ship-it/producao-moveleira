@@ -9,7 +9,22 @@ import { offcutsFromPlan } from '../offcuts/offcuts.service';
 import { makeZip } from '../common/zip';
 import { GcodeMachine, gcodeFileName, generateSheetGcode, GcodeTool, needsOtherSide, settingsFrom } from './gcode';
 import { faceUp } from './face-up';
-import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, OptOptions, OptSheet, OptSheetResult, Rotation } from './optimizer';
+import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, OptOptions, OptSheet, OptSheetResult, placedParts, rectArea, Rotation } from './optimizer';
+import { pieceShape, turnPoint } from './shape';
+
+/** Formato real da peça para o plano (null = retângulo). */
+function shapeOf(p: { lengthMm: unknown; widthMm: unknown; thicknessMm: unknown; machining: unknown }) {
+  return pieceShape(Number(p.lengthMm), Number(p.widthMm), Number(p.thicknessMm), p.machining);
+}
+
+/** Retângulos ocupados na chapa por uma posição salva (formato real, se a peça tiver). */
+function occupied(o: { xMm: unknown; yMm: unknown; lengthMm: unknown; widthMm: unknown; rotated: boolean; turned: boolean }, piece: { lengthMm: unknown; widthMm: unknown; thicknessMm: unknown; machining: unknown }) {
+  const r = { x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm) };
+  const sh = shapeOf(piece);
+  return sh ? { ...r, parts: placedParts(sh.parts, Number(piece.lengthMm), Number(piece.widthMm), r.x, r.y, o.rotated, o.turned) } : r;
+}
+
+const SHAPE_PIECE = { lengthMm: true, widthMm: true, thicknessMm: true, machining: true } as const;
 
 /** Status do lote em que um plano novo pode ser gerado. Depois de aprovado/liberado, o plano fica travado. */
 export const CAN_GENERATE: LotStatus[] = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
@@ -109,7 +124,7 @@ export class CutPlansService {
                 piece: {
                   select: {
                     id: true, externalId: true, pieceCode: true, name: true, lengthMm: true, widthMm: true,
-                    moduleCode: true, furnitureName: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, machining: true,
+                    moduleCode: true, furnitureName: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, machining: true, thicknessMm: true,
                   },
                 },
               },
@@ -125,8 +140,26 @@ export class CutPlansService {
       select: { id: true, externalId: true, pieceCode: true, name: true, lengthMm: true, widthMm: true, materialRaw: true },
     });
     const byId = new Map(pieces.map((p) => [p.id, p]));
+    // Formato real: contorno (para o desenho) e retângulos ocupados (para mover peças na tela), no sistema da chapa.
+    const sheets = plan.sheets.map((sh) => ({
+      ...sh,
+      placements: sh.placements.map((pl) => {
+        const shape = shapeOf(pl.piece);
+        if (!shape) return pl;
+        const L = Number(pl.piece.lengthMm), W = Number(pl.piece.widthMm), x = Number(pl.xMm), y = Number(pl.yMm);
+        return {
+          ...pl,
+          outline: shape.polygon.map((p) => {
+            const [a, b] = turnPoint(p, L, W, pl.rotated, pl.turned);
+            return [Math.round((x + a) * 10) / 10, Math.round((y + b) * 10) / 10];
+          }),
+          parts: placedParts(shape.parts, L, W, x, y, pl.rotated, pl.turned),
+        };
+      }),
+    }));
     return {
       ...plan,
+      sheets,
       utilization: utilization(plan.sheets),
       unplaced: unplaced.map((u) => ({ ...u, piece: byId.get(u.pieceId) ?? null })),
     };
@@ -137,6 +170,8 @@ export class CutPlansService {
     const minOffcutWidth = num(body, 'minOffcutWidthMm', { min: 0 }) ?? 0;
     const notes = str(body, 'notes', { max: 1000 });
     const useStock = bool(body, 'useOffcuts') === true;
+    // Encaixe pelo formato real (peças em L, canto cortado). Ligado se não vier nada.
+    const useShapes = bool(body, 'useShapes') !== false;
 
     const lot = await this.prisma.lot.findUnique({ where: { id: lotId } });
     if (!lot) throw new NotFoundException('Lote não encontrado.');
@@ -149,7 +184,7 @@ export class CutPlansService {
     const pieces = await this.prisma.piece.findMany({
       where: { lotId },
       select: {
-        id: true, lengthMm: true, widthMm: true, quantity: true, rotation90: true, materialId: true,
+        id: true, lengthMm: true, widthMm: true, thicknessMm: true, machining: true, quantity: true, rotation90: true, materialId: true,
         material: { include: { sheetFormats: { where: { active: true } } } },
       },
       orderBy: { importRow: { rowNumber: 'asc' } },
@@ -157,6 +192,8 @@ export class CutPlansService {
     if (!pieces.length) throw new BadRequestException('O lote não tem peças.');
 
     const unplaced: UnplacedEntry[] = [];
+    let shaped = 0;
+    const realArea = new Map<string, number>();
     const groups = new Map<string, { material: NonNullable<(typeof pieces)[number]['material']>; items: OptItem[] }>();
     for (const p of pieces) {
       const copies = Array.from({ length: Math.max(1, p.quantity) }, (_, i) => i + 1);
@@ -172,8 +209,13 @@ export class CutPlansService {
       }
       const g = groups.get(p.material.id) ?? { material: p.material, items: [] };
       const rotation = rotationFor(p.material.grain, p.rotation90);
+      const real = shapeOf(p);
+      // Aproveitamento sempre pela área real da peça (o canto que sai de uma peça em L é sobra), com ou sem o encaixe.
+      if (real) realArea.set(p.id, Number(p.lengthMm) * Number(p.widthMm) - real.removedArea);
+      const shape = useShapes ? real : null;
+      if (shape) shaped++;
       for (const copy of copies) {
-        g.items.push({ key: `${p.id}#${copy}`, length: Number(p.lengthMm), width: Number(p.widthMm), rotation });
+        g.items.push({ key: `${p.id}#${copy}`, length: Number(p.lengthMm), width: Number(p.widthMm), rotation, ...(shape ? { parts: shape.parts } : {}) });
       }
       groups.set(p.material.id, g);
     }
@@ -188,7 +230,7 @@ export class CutPlansService {
       margin: Math.max(machine ? Number(machine.marginMm) : 0, router / 2),
       kerf: Math.max(machine ? Number(machine.kerfMm) : 0, router),
     };
-    const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, materials: [] as unknown[] };
+    const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, useShapes, shapedPieces: shaped, materials: [] as unknown[] };
     const sheets: Prisma.CutPlanSheetCreateWithoutPlanInput[] = [];
     const usedStock: string[] = [];
     let index = 0;
@@ -239,7 +281,7 @@ export class CutPlansService {
           widthMm: sh.width,
           marginMm: sh.margin,
           kerfMm: sh.kerf,
-          usedAreaMm2: s.usedArea,
+          usedAreaMm2: s.placements.reduce((t, pl) => t + (realArea.get(pl.key.split('#')[0]) ?? pl.length * pl.width), 0),
           offcuts: s.offcuts as unknown as Prisma.InputJsonValue,
           placements: {
             create: s.placements.map((pl) => {
@@ -247,7 +289,7 @@ export class CutPlansService {
               return {
                 piece: { connect: { id: pieceId } },
                 copy: Number(copy),
-                xMm: pl.x, yMm: pl.y, lengthMm: pl.length, widthMm: pl.width, rotated: pl.rotated,
+                xMm: pl.x, yMm: pl.y, lengthMm: pl.length, widthMm: pl.width, rotated: pl.rotated, turned: pl.turned,
               };
             }),
           },
@@ -458,6 +500,7 @@ export class CutPlansService {
           xMm: Number(pl.xMm),
           yMm: Number(pl.yMm),
           rotated: pl.rotated,
+          turned: pl.turned,
         })),
       },
       gm,
@@ -500,6 +543,7 @@ export class CutPlansService {
   async movePlacement(planId: string, placementId: string, body: any, me: AuthUser) {
     const targetRaw = body?.sheetId as string | undefined;
     const wantRotated = typeof body?.rotated === 'boolean' ? (body.rotated as boolean) : undefined;
+    const wantTurned = typeof body?.turned === 'boolean' ? (body.turned as boolean) : undefined;
     const x = num(body, 'xMm', { min: 0 });
     const y = num(body, 'yMm', { min: 0 });
     if ((x === null) !== (y === null)) throw new BadRequestException('Informe x e y juntos, ou nenhum dos dois.');
@@ -513,7 +557,7 @@ export class CutPlansService {
         }
         const pl = await tx.cutPlanPlacement.findUnique({
           where: { id: placementId },
-          include: { sheet: { include: { material: true } }, piece: { select: { lengthMm: true, widthMm: true, rotation90: true, externalId: true } } },
+          include: { sheet: { include: { material: true } }, piece: { select: { ...SHAPE_PIECE, rotation90: true, externalId: true } } },
         });
         if (!pl || pl.sheet.planId !== planId) throw new NotFoundException('Peça não encontrada neste plano.');
         const from = pl.sheet;
@@ -552,26 +596,30 @@ export class CutPlansService {
         const pieceL = Number(pl.piece.lengthMm);
         const pieceW = Number(pl.piece.widthMm);
         const dims = rotated ? { length: pieceW, width: pieceL } : { length: pieceL, width: pieceW };
+        // Giro de 180° só muda algo em peça com formato real (peça em L etc.).
+        const shape = shapeOf(pl.piece);
+        const turned = shape ? (wantTurned ?? pl.turned) : false;
 
-        const others = (await tx.cutPlanPlacement.findMany({ where: { sheetId: target.id, id: { not: pl.id } } })).map((o) => ({
-          x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm),
-        }));
+        const others = (await tx.cutPlanPlacement.findMany({ where: { sheetId: target.id, id: { not: pl.id } }, include: { piece: { select: SHAPE_PIECE } } }))
+          .map((o) => occupied(o, o.piece));
         let pos: { x: number; y: number };
         if (x !== null && y !== null) {
           pos = { x, y };
         } else {
-          const spot = findSpot(others, sheet, { key: pl.id, length: dims.length, width: dims.width, rotation: 'none' });
+          const item = { key: pl.id, length: pieceL, width: pieceW, rotation: 'none' as const, ...(shape ? { parts: shape.parts } : {}) };
+          const spot = findSpot(others, sheet, item, rotated, turned);
           if (!spot) throw new BadRequestException('Não há espaço livre para esta peça na chapa escolhida.');
           pos = spot;
         }
-        const problems = checkLayout([...others, { ...pos, ...dims }], sheet);
+        const mine = { ...pos, ...dims, ...(shape ? { parts: placedParts(shape.parts, pieceL, pieceW, pos.x, pos.y, rotated, turned) } : {}) };
+        const problems = checkLayout([...others, mine], sheet);
         if (problems.length) {
           throw new BadRequestException('Posição inválida: a peça sairia da área útil ou ficaria encostada/sobre outra peça (respeite a fresa e o refilo).');
         }
 
         await tx.cutPlanPlacement.update({
           where: { id: pl.id },
-          data: { sheetId: target.id, xMm: pos.x, yMm: pos.y, lengthMm: dims.length, widthMm: dims.width, rotated },
+          data: { sheetId: target.id, xMm: pos.x, yMm: pos.y, lengthMm: dims.length, widthMm: dims.width, rotated, turned },
         });
 
         // Recalcula aproveitamento e sobras das chapas afetadas; remove a chapa de origem se ficou vazia.
@@ -579,9 +627,7 @@ export class CutPlansService {
         const opts = { minOffcutLength: params.minOffcutLengthMm || Infinity, minOffcutWidth: params.minOffcutWidthMm || Infinity };
         let removedIndex: number | null = null;
         for (const sid of new Set([from.id, target.id])) {
-          const list = (await tx.cutPlanPlacement.findMany({ where: { sheetId: sid } })).map((o) => ({
-            x: Number(o.xMm), y: Number(o.yMm), length: Number(o.lengthMm), width: Number(o.widthMm),
-          }));
+          const list = (await tx.cutPlanPlacement.findMany({ where: { sheetId: sid }, include: { piece: { select: SHAPE_PIECE } } })).map((o) => occupied(o, o.piece));
           if (!list.length && sid === from.id) {
             removedIndex = from.index;
             await tx.cutPlanSheet.delete({ where: { id: sid } });
@@ -590,7 +636,7 @@ export class CutPlansService {
           await tx.cutPlanSheet.update({
             where: { id: sid },
             data: {
-              usedAreaMm2: list.reduce((s, r) => s + r.length * r.width, 0),
+              usedAreaMm2: list.reduce((s, r) => s + rectArea(r), 0),
               offcuts: layoutOffcuts(list, sheet, opts) as unknown as Prisma.InputJsonValue,
             },
           });
@@ -607,13 +653,13 @@ export class CutPlansService {
             userId: me.id, action: 'mover_peca', entity: 'cut_plan', entityId: planId,
             details: {
               peca: pl.piece.externalId,
-              de: { chapa: from.index, x: Number(pl.xMm), y: Number(pl.yMm), girada: pl.rotated },
-              para: { chapa: created ? 'nova' : target.index, ...pos, girada: rotated },
+              de: { chapa: from.index, x: Number(pl.xMm), y: Number(pl.yMm), girada: pl.rotated, girada180: pl.turned },
+              para: { chapa: created ? 'nova' : target.index, ...pos, girada: rotated, girada180: turned },
             },
           },
           tx,
         );
-        return { ok: true, sheetId: removedIndex !== null && target.id === from.id ? null : target.id, ...pos, rotated };
+        return { ok: true, sheetId: removedIndex !== null && target.id === from.id ? null : target.id, ...pos, rotated, turned };
       },
       { isolationLevel: 'Serializable' },
     );

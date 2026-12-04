@@ -1,0 +1,283 @@
+/**
+ * Formato real da peça (peça em L, canto cortado, recorte de borda a borda).
+ *
+ * O Speedy manda toda peça como retângulo (Comprimento × Largura) e o formato vem como um contorno passante
+ * ("C1"/"C2", fundo >= espessura) que entra por uma borda e sai por outra. O Lacut corta o retângulo e depois
+ * esse contorno, e o canto vira sobra (lote Stanley, "Base canto - M8": 959 × 992 com canto de 434 × 411 cortado).
+ * Aqui o contorno divide o retângulo em duas partes; a peça é a parte maior e a menor fica livre para outras peças.
+ *
+ * Sistema da peça, igual ao plano de corte sem giro: x ao longo do COMPRIMENTO (0..L), y ao longo da LARGURA
+ * (0..W), já com a face de cima (peça virada espelha a largura, como no G-code). Usinagens do Speedy em cm (× 10).
+ */
+import { faceUp } from './face-up';
+
+export type P = [number, number];
+
+export interface Box {
+  x: number;
+  y: number;
+  length: number;
+  width: number;
+}
+
+export interface PieceShape {
+  /** Contorno da peça (anti-horário), no sistema da peça. Os trechos do contorno do Speedy são o centro da fresa. */
+  polygon: P[];
+  /** Índices das usinagens da face de cima que formam o contorno (o G-code não as repete como "Usinagem linha"). */
+  ops: number[];
+  face: 'A' | 'B';
+  /** Área que sai do retângulo (mm²). */
+  removedArea: number;
+  /** Retângulos que cobrem a peça (para o encaixe), no sistema da peça. */
+  parts: Box[];
+}
+
+const CM = 10;
+const EPS = 1e-6;
+/** Ponta do contorno a até 5 mm da borda conta como "na borda" (o Speedy às vezes passa 3 mm para fora). */
+const EDGE_TOL = 5;
+/** Recorte menor que isso não muda o encaixe (chanfros de 100 × 100, muxarabi): a peça segue retangular. */
+export const MIN_REMOVED_AREA = 20_000;
+/** Faixas dos retângulos de cobertura nos trechos inclinados/curvos. */
+const BAND = 40;
+const MAX_PARTS = 16;
+
+const area2 = (poly: P[]) => {
+  let s = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return s / 2;
+};
+export const polygonArea = (poly: P[]) => Math.abs(area2(poly));
+
+/** Remove pontos repetidos, pontos no meio de uma reta e "idas e voltas" (trechos do contorno sobre a borda). */
+function clean(poly: P[]): P[] {
+  let pts = poly.slice();
+  for (let changed = true; changed && pts.length > 2; ) {
+    changed = false;
+    const out: P[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const prev = out.length ? out[out.length - 1] : pts[pts.length - 1];
+      const cur = pts[i];
+      const next = pts[(i + 1) % pts.length];
+      if (Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) < 0.05) {
+        changed = true;
+        continue;
+      }
+      const cross = (cur[0] - prev[0]) * (next[1] - cur[1]) - (cur[1] - prev[1]) * (next[0] - cur[0]);
+      const l1 = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+      const l2 = Math.hypot(next[0] - cur[0], next[1] - cur[1]);
+      if (l2 > 0.05 && Math.abs(cross) / (l1 * l2) < 1e-4) {
+        // Colinear: segue reto (some) ou volta pelo mesmo caminho (ponta de uma "ida e volta": some também).
+        changed = true;
+        continue;
+      }
+      out.push(cur);
+    }
+    pts = out;
+  }
+  return pts;
+}
+
+/** Posição de um ponto no contorno: aresta i e fração t, se estiver a até tol dela. */
+function locate(poly: P[], p: P, tol: number): { i: number; t: number; d: number } | null {
+  let best: { i: number; t: number; d: number } | null = null;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy;
+    const t = len2 < EPS ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2));
+    const d = Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]);
+    if (d <= tol && (!best || d < best.d)) best = { i, t, d };
+  }
+  return best;
+}
+
+/** Ponto do contorno na posição (i, t). */
+const at = (poly: P[], i: number, t: number): P => {
+  const a = poly[i];
+  const b = poly[(i + 1) % poly.length];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+};
+
+/** Vértices do contorno andando para frente de (i1, t1) até (i2, t2), sem as pontas. */
+function walk(poly: P[], i1: number, t1: number, i2: number, t2: number): P[] {
+  const out: P[] = [];
+  if (i1 === i2 && t2 >= t1) return out;
+  let i = (i1 + 1) % poly.length;
+  for (let n = 0; n < poly.length; n++) {
+    out.push(poly[i]);
+    if (i === i2) break;
+    i = (i + 1) % poly.length;
+  }
+  return out;
+}
+
+/** Ponto está dentro do polígono (ou a até tol da borda). */
+function inside(poly: P[], p: P, tol: number): boolean {
+  if (locate(poly, p, tol)) return true;
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+
+/** Divide o polígono pelo caminho (de borda a borda); devolve a parte maior, ou null se não divide. */
+function split(poly: P[], path: P[]): P[] | null {
+  const s = locate(poly, path[0], EDGE_TOL);
+  const e = locate(poly, path[path.length - 1], EDGE_TOL);
+  if (!s || !e) return null;
+  // O caminho tem de passar por dentro da peça (não pode estar no pedaço que já saiu).
+  if (!path.every((p) => inside(poly, p, EDGE_TOL))) return null;
+  const S = at(poly, s.i, s.t);
+  const E = at(poly, e.i, e.t);
+  const mid = path.slice(1, -1);
+  // Parte 1: caminho de S a E e volta pela borda de E até S (para frente). Parte 2: borda de S até E e caminho de volta.
+  const a = clean([S, ...mid, E, ...walk(poly, e.i, e.t, s.i, s.t)]);
+  const b = clean([S, ...walk(poly, s.i, s.t, e.i, e.t), E, ...[...mid].reverse()]);
+  if (a.length < 3 || b.length < 3) return null;
+  const A = polygonArea(a), B = polygonArea(b);
+  if (Math.min(A, B) < 1) return null;
+  const keep = A >= B ? a : b;
+  return area2(keep) < 0 ? keep.reverse() : keep;
+}
+
+/** Recorte de um polígono por uma faixa lo <= coord <= hi (eixo 0 = x, 1 = y). */
+function clipBand(poly: P[], axis: 0 | 1, lo: number, hi: number): P[] {
+  const clipHalf = (pts: P[], keep: (p: P) => boolean, cut: (a: P, b: P) => P) => {
+    const out: P[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const cur = pts[i];
+      const prev = pts[(i + pts.length - 1) % pts.length];
+      if (keep(cur)) {
+        if (!keep(prev)) out.push(cut(prev, cur));
+        out.push(cur);
+      } else if (keep(prev)) out.push(cut(prev, cur));
+    }
+    return out;
+  };
+  const cutAt = (v: number) => (a: P, b: P): P => {
+    const t = (v - a[axis]) / (b[axis] - a[axis]);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  };
+  const one = clipHalf(poly, (p) => p[axis] >= lo - EPS, cutAt(lo));
+  return one.length ? clipHalf(one, (p) => p[axis] <= hi + EPS, cutAt(hi)) : one;
+}
+
+/** Retângulos que cobrem o polígono, em faixas ao longo de um eixo. Nunca deixam parte da peça de fora. */
+function bands(poly: P[], axis: 0 | 1, step: number): Box[] {
+  const other = axis === 0 ? 1 : 0;
+  const cuts = new Set<number>();
+  for (const p of poly) cuts.add(Math.round(p[axis] * 1000) / 1000);
+  const xs = [...cuts].sort((a, b) => a - b);
+  // Trechos inclinados: corta em faixas menores para a cobertura seguir a diagonal/curva.
+  const fine: number[] = [];
+  for (let i = 0; i < xs.length; i++) {
+    fine.push(xs[i]);
+    if (i + 1 < xs.length) {
+      const n = Math.ceil((xs[i + 1] - xs[i]) / step);
+      const slanted = poly.some((a, k) => {
+        const b = poly[(k + 1) % poly.length];
+        return Math.abs(a[other] - b[other]) > EPS && Math.abs(a[axis] - b[axis]) > EPS &&
+          Math.min(a[axis], b[axis]) < xs[i + 1] - EPS && Math.max(a[axis], b[axis]) > xs[i] + EPS;
+      });
+      if (slanted) for (let k = 1; k < n; k++) fine.push(xs[i] + ((xs[i + 1] - xs[i]) * k) / n);
+    }
+  }
+  const out: { lo: number; hi: number; a: number; b: number }[] = [];
+  for (let i = 0; i + 1 < fine.length; i++) {
+    const lo = fine[i], hi = fine[i + 1];
+    if (hi - lo < 0.01) continue;
+    // Um pouco para dentro da faixa: aresta em cima do limite (canto do L) não conta como parte da faixa.
+    const piece = clipBand(poly, axis, lo + 1e-3, hi - 1e-3);
+    if (piece.length < 3) continue;
+    const a = Math.min(...piece.map((p) => p[other]));
+    const b = Math.max(...piece.map((p) => p[other]));
+    const last = out[out.length - 1];
+    // Faixas vizinhas com a mesma altura viram um retângulo só.
+    if (last && Math.abs(last.hi - lo) < 0.01 && Math.abs(last.a - a) < 0.01 && Math.abs(last.b - b) < 0.01) last.hi = hi;
+    else out.push({ lo, hi, a, b });
+  }
+  return out.map((r) =>
+    axis === 0 ? { x: r.lo, y: r.a, length: r.hi - r.lo, width: r.b - r.a } : { x: r.a, y: r.lo, length: r.b - r.a, width: r.hi - r.lo },
+  );
+}
+
+/** Cobertura com menos área sobrando (faixas ao longo do comprimento ou da largura), no máximo MAX_PARTS retângulos. */
+export function coverParts(poly: P[]): Box[] {
+  let best: Box[] | null = null;
+  for (let step = BAND; !best; step *= 2) {
+    for (const axis of [0, 1] as const) {
+      const parts = bands(poly, axis, step);
+      if (parts.length > MAX_PARTS) continue;
+      const area = parts.reduce((s, p) => s + p.length * p.width, 0);
+      const bestArea = best ? best.reduce((s, p) => s + p.length * p.width, 0) : Infinity;
+      if (area < bestArea - 1 || (Math.abs(area - bestArea) <= 1 && best && parts.length < best.length)) best = parts;
+    }
+    if (step > 5000) break;
+  }
+  return best ?? [];
+}
+
+/**
+ * Formato real da peça, ou null se ela é (para o encaixe) um retângulo.
+ * L = comprimento, W = largura, T = espessura (mm), machining = JSON de usinagem do Speedy.
+ */
+export function pieceShape(L: number, W: number, T: number, machining: unknown, face?: 'A' | 'B'): PieceShape | null {
+  if (!(L > 0) || !(W > 0) || !(T > 0)) return null;
+  const m = machining && typeof machining === 'object' ? (machining as Record<string, unknown>) : {};
+  const up = face ?? faceUp(machining);
+  const ops = Array.isArray(m[up]) ? (m[up] as Record<string, unknown>[]) : [];
+  const flip = up === 'B';
+  let poly: P[] = [[0, 0], [L, 0], [L, W], [0, W]];
+  const used: number[] = [];
+  ops.forEach((op, idx) => {
+    if (!String(op?.t ?? '').startsWith('C')) return;
+    const depth = (Number(op.z) || 0) * CM;
+    if (depth < T - 0.05) return; // só contorno passante muda o formato
+    const steps = Array.isArray(op.steps) ? (op.steps as Record<string, unknown>[]) : [];
+    // Sistema da peça: x = comprimento (y do Speedy), y = largura (x do Speedy, espelhado se a peça é virada).
+    const path: P[] = steps
+      .filter((p) => typeof p.x === 'number' && typeof p.y === 'number')
+      .map((p) => {
+        const lx = (p.x as number) * CM;
+        return [Math.min(L, Math.max(0, (p.y as number) * CM)), Math.min(W, Math.max(0, flip ? W - lx : lx))] as P;
+      });
+    if (path.length < 2) return;
+    const closed = Math.hypot(path[0][0] - path[path.length - 1][0], path[0][1] - path[path.length - 1][1]) < 0.5;
+    if (closed) return; // recorte fechado (furo, muxarabi): não muda o encaixe
+    const next = split(poly, path);
+    if (!next) return;
+    poly = next;
+    used.push(idx);
+  });
+  if (!used.length) return null;
+  const removedArea = L * W - polygonArea(poly);
+  if (removedArea < MIN_REMOVED_AREA) return null;
+  // A peça tem de continuar ocupando o retângulo todo (medidas do CSV); senão algo está estranho: fica retângulo.
+  const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+  if (Math.min(...xs) > 0.5 || Math.max(...xs) < L - 0.5 || Math.min(...ys) > 0.5 || Math.max(...ys) < W - 0.5) return null;
+  const parts = coverParts(poly);
+  const covered = parts.reduce((s, p) => s + p.length * p.width, 0);
+  if (!parts.length || L * W - covered < MIN_REMOVED_AREA) return null;
+  return { polygon: poly, ops: used, face: up, removedArea, parts };
+}
+
+/** Giro da peça no plano: 0, 90 (rotated), 180 (turned) ou 270 (os dois). */
+export function turnPoint(p: P, L: number, W: number, rotated: boolean, turned: boolean): P {
+  const [x, y] = p;
+  if (!rotated) return turned ? [L - x, W - y] : [x, y];
+  return turned ? [W - y, x] : [y, L - x];
+}
+
+export function turnBox(b: Box, L: number, W: number, rotated: boolean, turned: boolean): Box {
+  const a = turnPoint([b.x, b.y], L, W, rotated, turned);
+  const c = turnPoint([b.x + b.length, b.y + b.width], L, W, rotated, turned);
+  return { x: Math.min(a[0], c[0]), y: Math.min(a[1], c[1]), length: Math.abs(c[0] - a[0]), width: Math.abs(c[1] - a[1]) };
+}

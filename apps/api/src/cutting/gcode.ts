@@ -26,9 +26,16 @@
  * - furo do tamanho da fresa (6 mm) sem broca: mergulho da fresa no "Desbaste", junto com os rasgos;
  * - rasgo largo (16 mm): voltas de dentro para fora a cada 3 mm, sem repasse (lote 59);
  * - peça com usinagem nas faces A e B: o Lacut faz a face A (igual aqui).
+ * Formato real (peça em L, canto cortado; ver shape.ts): o contorno passante do Speedy que dá o formato vira parte
+ * do corte da peça. A volta segue o formato: lados da borda com a fresa a r por fora (igual ao retângulo) e o trecho
+ * do Speedy com o centro da fresa sobre os pontos (igual à "Usinagem linha" do Lacut). Assim outra peça pode ficar
+ * no canto que sobra. Esse contorno não é repetido na "Usinagem linha".
  * Diferença conhecida: em curvas o Lacut mede a rampa de outro jeito (às vezes mais curta ou mais longa que 50 mm);
  * aqui a rampa é sempre de 50 mm. O caminho cortado é o mesmo.
  */
+
+import { pieceShape, turnPoint } from './shape';
+import { placedParts } from './optimizer';
 
 export type Pt = [number, number];
 
@@ -110,6 +117,7 @@ export interface GcodePlacement {
   xMm: number; // posição no plano: ao longo do comprimento da chapa
   yMm: number; // ao longo da largura
   rotated: boolean;
+  turned?: boolean; // girada 180° (formato real)
   face?: 'A' | 'B'; // força a face de cima (usinar do outro lado); sem isso, A se tiver usinagem em A
   outline?: boolean; // false = não corta o contorno da peça (peça já cortada, só usinagem)
 }
@@ -281,6 +289,49 @@ function sharpContour(x0: number, y0: number, x1: number, y1: number, r: number)
   return [[b, d], [b, c], [a, c], [a, d], [(a + b) / 2, d], [b, d]];
 }
 
+/**
+ * Caminho da fresa para o formato real (sistema da peça, x = comprimento, y = largura, polígono anti-horário):
+ * lados que estão na borda do retângulo ficam a r por fora (como o corte normal); o trecho que veio do contorno
+ * do Speedy fica com o centro da fresa sobre ele (como a "Usinagem linha" do Lacut). Cantos em ponta.
+ */
+export function outlinePath(poly: Pt[], L: number, W: number, r: number): Pt[] {
+  const n = poly.length;
+  const onEdge = (a: Pt, b: Pt) =>
+    (Math.abs(a[0]) < 0.01 && Math.abs(b[0]) < 0.01) || (Math.abs(a[0] - L) < 0.01 && Math.abs(b[0] - L) < 0.01) ||
+    (Math.abs(a[1]) < 0.01 && Math.abs(b[1]) < 0.01) || (Math.abs(a[1] - W) < 0.01 && Math.abs(b[1] - W) < 0.01);
+  // Cada aresta deslocada para fora (normal à direita no anti-horário).
+  const lines = poly.map((a, i) => {
+    const b = poly[(i + 1) % n];
+    const len = dist(a, b) || 1;
+    const nx = (b[1] - a[1]) / len, ny = -(b[0] - a[0]) / len;
+    const d = onEdge(a, b) ? r : 0;
+    return { a: [a[0] + nx * d, a[1] + ny * d] as Pt, b: [b[0] + nx * d, b[1] + ny * d] as Pt };
+  });
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = lines[(i + n - 1) % n], q = lines[i];
+    const d1: Pt = [p.b[0] - p.a[0], p.b[1] - p.a[1]], d2: Pt = [q.b[0] - q.a[0], q.b[1] - q.a[1]];
+    const den = d1[0] * d2[1] - d1[1] * d2[0];
+    if (Math.abs(den) < 1e-9) {
+      out.push(q.a);
+      continue;
+    }
+    const t = ((q.a[0] - p.a[0]) * d2[1] - (q.a[1] - p.a[1]) * d2[0]) / den;
+    out.push([p.a[0] + d1[0] * t, p.a[1] + d1[1] * t]);
+  }
+  return out;
+}
+
+/** Volta fechada começando no ponto mais alto (e mais à direita), como o corte do Lacut começa em cima à direita. */
+function startTopRight(path: Pt[]): Pt[] {
+  let k = 0;
+  path.forEach((p, i) => {
+    if (p[1] > path[k][1] + EPS || (Math.abs(p[1] - path[k][1]) <= EPS && p[0] > path[k][0])) k = i;
+  });
+  const loop = [...path.slice(k), ...path.slice(0, k)];
+  return [...loop, loop[0]];
+}
+
 /** Acabamento das peças pequenas: cantos arredondados (10 segmentos por canto), começando no meio da aresta de cima. */
 function roundContour(x0: number, y0: number, x1: number, y1: number, r: number): Pt[] {
   const mid: Pt = [(x0 + x1) / 2, y1 + r];
@@ -310,7 +361,7 @@ function grooveContour(x0: number, y0: number, x1: number, y1: number): Pt[] {
 interface Hole { x: number; y: number; z: number; d: number }
 interface Groove { x0: number; y0: number; x1: number; y1: number; z: number }
 interface Contour { path: Pt[]; z: number; closed: boolean }
-interface Rect { x0: number; y0: number; x1: number; y1: number; small: boolean; label: string }
+interface Rect { x0: number; y0: number; x1: number; y1: number; small: boolean; label: string; path?: Pt[] }
 
 function nearestOrder<T>(items: T[], startOf: (t: T) => Pt, endOf: (t: T) => Pt, from: Pt): T[] {
   const left = [...items];
@@ -408,10 +459,19 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     warnings.push(`${label}: ${why}`);
   };
 
+  // Formato real de cada peça (null = retângulo). Peça só para usinar (outline false) não é cortada.
+  const shapes = sheet.placements.map((pl) =>
+    pl.outline === false ? null : pieceShape(pl.pieceLengthMm, pl.pieceWidthMm, pl.thicknessMm, pl.machining, pl.face),
+  );
   // Caixas das peças na chapa (sistema da máquina), para conferir que nada passa para a peça vizinha.
-  const boxes = sheet.placements.map((pl) => {
+  // Peça com formato real: os retângulos do formato (o canto que sobra pode ter outra peça).
+  const boxes = sheet.placements.map((pl, i) => {
     const L = pl.pieceLengthMm, W = pl.pieceWidthMm;
-    return { x0: pl.yMm, y0: pl.xMm, x1: pl.yMm + (pl.rotated ? L : W), y1: pl.xMm + (pl.rotated ? W : L) };
+    const sh = shapes[i];
+    const rects = sh
+      ? placedParts(sh.parts, L, W, pl.xMm, pl.yMm, pl.rotated, !!pl.turned)
+      : [{ x: pl.xMm, y: pl.yMm, length: pl.rotated ? W : L, width: pl.rotated ? L : W }];
+    return rects.map((b) => ({ x0: b.y, y0: b.x, x1: b.y + b.width, y1: b.x + b.length }));
   });
   /** Ferramenta de raio rad passando pelo caminho não encosta em nenhuma outra peça (o Speedy às vezes manda
    * contorno, furo ou rasgo na borda, com a fresa por fora da peça; o Lacut faz, e aqui também, se couber). */
@@ -422,7 +482,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
       for (let k = 1; k <= n; k++) pts.push([path[i - 1][0] + ((path[i][0] - path[i - 1][0]) * k) / n, path[i - 1][1] + ((path[i][1] - path[i - 1][1]) * k) / n]);
     }
     if (pts.some(([x, y]) => x - rad < -EPS || y - rad < -EPS || x + rad > machine.axisXMm + EPS || y + rad > machine.axisYMm + EPS)) return false;
-    return boxes.every((b, i) => i === self || pts.every(([x, y]) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1)) >= rad - 0.01));
+    return boxes.every((bs, i) => i === self || bs.every((b) => pts.every(([x, y]) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1)) >= rad - 0.01)));
   };
   const outside = (path: Pt[], W: number, L: number) =>
     Math.max(...path.map(([x, y]) => Math.max(-x, x - W, -y, y - L, 0)));
@@ -443,16 +503,25 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     // Sistema da máquina: X0/Y0 = canto da peça. Sem giro: X = largura, Y = comprimento.
     const X0 = pl.yMm;
     const Y0 = pl.xMm;
+    const turned = !!pl.turned;
     const map = (lx: number, ly: number): Pt => {
       const fx = flipped ? W - lx : lx;
-      return pl.rotated ? [X0 + L - ly, Y0 + fx] : [X0 + fx, Y0 + ly];
+      if (pl.rotated) return turned ? [X0 + ly, Y0 + W - fx] : [X0 + L - ly, Y0 + fx];
+      return turned ? [X0 + W - fx, Y0 + L - ly] : [X0 + fx, Y0 + ly];
     };
+    const shape = shapes[self];
     const px1 = X0 + (pl.rotated ? L : W);
     const py1 = Y0 + (pl.rotated ? W : L);
     const small = (s.smallMaxSideMm > 0 && Math.min(L, W) < s.smallMaxSideMm) || (s.smallMaxAreaM2 > 0 && (L * W) / 1e6 < s.smallMaxAreaM2);
     stats.pieces++;
     if (pl.outline !== false) {
-      rects.push({ x0: X0, y0: Y0, x1: px1, y1: py1, small, label: pl.label });
+      const path = shape
+        ? outlinePath(shape.polygon, L, W, r).map((p) => {
+            const [x, y] = turnPoint(p, L, W, pl.rotated, turned);
+            return [X0 + y, Y0 + x] as Pt; // plano (x = comprimento da chapa) → máquina (X = largura da chapa)
+          })
+        : undefined;
+      rects.push({ x0: X0, y0: Y0, x1: px1, y1: py1, small, label: pl.label, path: path && startTopRight(path) });
       if (small) stats.smallPieces++;
     }
 
@@ -463,8 +532,9 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     sideHoles += ['C', 'D', 'E', 'F'].reduce((n, f) => n + opsOf(f).length, 0);
     const contours = new Map<string, number>();
 
-    for (const op of opsOf(face)) {
+    for (const [idx, op] of opsOf(face).entries()) {
       const t = String(op.t ?? '');
+      if (shape?.ops.includes(idx)) continue; // já faz parte do corte da peça (formato real)
       if (t.startsWith('F') && typeof op.x === 'number' && typeof op.y === 'number') {
         const lx = r1(op.x * CM);
         const ly = r1(op.y * CM);
@@ -647,10 +717,10 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     if (smalls.length) {
       w.raw('(#### Corte Small P1 ####)');
       useTool(router, true);
-      const loops = smalls.map((x) => makeLoop(sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
+      const loops = smalls.map((x) => makeLoop(x.path ?? sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
       for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.skinZ, s.smallSkinFeed, s);
       w.raw('(#### Corte Small ####)');
-      const fin = smalls.map((x) => makeLoop(roundContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
+      const fin = smalls.map((x) => makeLoop(x.path ?? roundContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
       for (const loop of nearestOrder(fin, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.smallCutFeed, s);
     }
     // 5) Peças grandes.
@@ -658,7 +728,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     if (bigs.length) {
       w.raw('(#### Corte ####)');
       useTool(router, true);
-      const loops = bigs.map((x) => makeLoop(sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
+      const loops = bigs.map((x) => makeLoop(x.path ?? sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
       for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s);
     }
   }

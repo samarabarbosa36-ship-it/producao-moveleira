@@ -101,6 +101,18 @@ export default function Materials() {
     }
   };
 
+  const [done, setDone] = useState<string | null>(null);
+  const useMachineKerf = async () => {
+    if (!window.confirm(`Colocar ${fmtMm(machine.data.kerfMm)} mm de espaço entre peças em todos os materiais? Planos já feitos não mudam: refaça o plano depois.`)) return;
+    try {
+      const r = await api.post<any>('/materials/use-machine-kerf', {});
+      setDone(`${r.updated} material(is) com ${fmtMm(r.kerfMm)} mm de espaço entre peças. Refaça o plano de corte para usar.`);
+      list.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   return (
     <>
       <div className="spread">
@@ -108,10 +120,16 @@ export default function Materials() {
         <div className="row">
           <form onSubmit={(e) => { e.preventDefault(); setSearch(q); }}><input placeholder="Código, nome ou nome no CSV" value={q} onChange={(e) => setQ(e.target.value)} /></form>
           <label className="small"><input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> mostrar inativos</label>
+          {can('materials.manage') && machine.data && list.data?.some((m) => m.active && Number(m.kerfMm) !== Number(machine.data.kerfMm)) && (
+            <button onClick={useMachineKerf} title="Muda o Kerf (espaço entre peças) de todos os materiais para o da máquina. Planos já feitos não mudam: refaça o plano.">
+              Usar espaço da máquina ({fmtMm(machine.data.kerfMm)} mm) em todos
+            </button>
+          )}
           {can('materials.manage') && <button className="primary" onClick={() => setEditing({})}>Novo material</button>}
         </div>
       </div>
       <ErrorBox error={error ?? list.error} />
+      {done && <div className="alert ok small">{done}</div>}
       <Loading show={list.loading} />
       {list.data && (
         <div className="table-wrap">

@@ -12,6 +12,9 @@ export default function Lots() {
   const status = params.get('status') ?? '';
   const tipo = params.get('tipo') ?? '';
   const [q, setQ] = useState(params.get('q') ?? '');
+  // Ocultar cancelados: ligado por padrão, fica guardado neste navegador.
+  const [hideCanceled, setHideCanceled] = useState(() => localStorage.getItem('lots.hideCanceled') !== '0');
+  const toggleCanceled = (v: boolean) => { setHideCanceled(v); localStorage.setItem('lots.hideCanceled', v ? '1' : '0'); };
   const { data, error, loading } = useLoad(
     () => api.get<any[]>(`/lots?status=${encodeURIComponent(status)}&tipo=${encodeURIComponent(tipo)}&q=${encodeURIComponent(params.get('q') ?? '')}`),
     [status, tipo, params.get('q')],
@@ -21,6 +24,8 @@ export default function Lots() {
     if (v) p.set(k, v); else p.delete(k);
     setParams(p);
   };
+  const shown = data?.filter((l) => !(hideCanceled && status !== 'CANCELADO' && l.status === 'CANCELADO'));
+  const hidden = (data?.length ?? 0) - (shown?.length ?? 0);
   return (
     <>
       <div className="spread">
@@ -33,6 +38,9 @@ export default function Lots() {
             <option value="">Todos os status</option>
             {Object.entries(STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
+          <label className="small" style={{ whiteSpace: 'nowrap' }}>
+            <input type="checkbox" checked={hideCanceled} disabled={status === 'CANCELADO'} onChange={(e) => toggleCanceled(e.target.checked)} /> ocultar cancelados
+          </label>
           <form onSubmit={(e) => { e.preventDefault(); set('q', q); }}>
             <input placeholder="Lote, projeto ou cliente" value={q} onChange={(e) => setQ(e.target.value)} />
           </form>
@@ -45,7 +53,7 @@ export default function Lots() {
           <table>
             <thead><tr><th>Lote</th><th>Tipo</th><th>Projeto</th><th>Cliente</th><th>Status</th><th className="num">Peças</th><th>Materiais</th><th>Importado por</th><th>Data</th></tr></thead>
             <tbody>
-              {data.map((l) => (
+              {shown!.map((l) => (
                 <tr key={l.id} className={isAvariaLot(l) ? 'lot-avaria' : ''}>
                   <td><Link to={`/lotes/${l.id}`}><b>{l.code}</b></Link></td>
                   <td>
@@ -61,9 +69,10 @@ export default function Lots() {
                   <td>{fmtDate(l.createdAt)}</td>
                 </tr>
               ))}
-              {data.length === 0 && <tr><td colSpan={9} className="muted">{tipo === 'avaria' ? 'Nenhum lote de avaria.' : 'Nenhum lote encontrado.'}</td></tr>}
+              {shown!.length === 0 && <tr><td colSpan={9} className="muted">{tipo === 'avaria' ? 'Nenhum lote de avaria.' : 'Nenhum lote encontrado.'}</td></tr>}
             </tbody>
           </table>
+          {hidden > 0 && <p className="muted small" style={{ padding: '6px 10px' }}>{hidden} lote(s) cancelado(s) ocultos. <button className="link" onClick={() => toggleCanceled(false)}>mostrar</button></p>}
         </div>
       )}
     </>

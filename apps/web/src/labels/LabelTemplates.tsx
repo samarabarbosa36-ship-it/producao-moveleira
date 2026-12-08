@@ -7,9 +7,11 @@ import { ErrorBox, Loading } from '../ui';
 import { LabelElement, LabelSvg, LabelTemplate } from './LabelRender';
 import { LOGO_URL, SAMPLE_ITEMS, logoDataUrl, withLogo } from './LabelSamples';
 
-type Preset = { key: string; type: 'PECA' | 'RETALHO'; name: string; description: string; elements: LabelElement[] };
+type Preset = { key: string; type: 'PECA' | 'RETALHO' | 'VOLUME'; name: string; description: string; elements: LabelElement[] };
 
-const TYPE_LABEL = { PECA: 'Etiquetas de peças', RETALHO: 'Etiquetas de retalhos' } as const;
+const TYPE_LABEL = { PECA: 'Etiquetas de peças', RETALHO: 'Etiquetas de retalhos', VOLUME: 'Etiquetas de volumes (embalagem)' } as const;
+const TYPE_SHORT = { PECA: 'Peças', RETALHO: 'Retalhos', VOLUME: 'Volumes' } as const;
+const TYPES = ['PECA', 'RETALHO', 'VOLUME'] as const;
 
 export default function LabelTemplates() {
   const { can } = useAuth();
@@ -40,7 +42,7 @@ export default function LabelTemplates() {
       }
       if (existing) await api.patch(`/label-templates/${existing.id}`, { isDefault: true, elements });
       else await api.post('/label-templates', { type: p.type, name: p.name, widthMm: 100, heightMm: 50, elements, isDefault: true });
-      setOk(`"${p.name}" ${existing ? 'foi atualizado e ' : ''}agora é o modelo padrão de ${p.type === 'PECA' ? 'peças' : 'retalhos'}.`);
+      setOk(`"${p.name}" ${existing ? 'foi atualizado e ' : ''}agora é o modelo padrão de ${TYPE_SHORT[p.type].toLowerCase()}.`);
       reload();
     } catch (e) {
       setErr((e as Error).message);
@@ -86,11 +88,12 @@ export default function LabelTemplates() {
           <div className="row">
             <Link className="btn" to="/etiquetas/novo?tipo=PECA">+ Modelo de peça</Link>
             <Link className="btn" to="/etiquetas/novo?tipo=RETALHO">+ Modelo de retalho</Link>
+            <Link className="btn" to="/etiquetas/novo?tipo=VOLUME">+ Modelo de volume</Link>
           </div>
         )}
       </div>
       <p className="muted small">
-        Para imprimir, abra o plano de corte de um lote e use o botão <b>Etiquetas</b>, ou selecione retalhos na tela <Link to="/retalhos">Retalhos</Link>.
+        Para imprimir, abra o plano de corte de um lote e use o botão <b>Etiquetas</b>, ou selecione retalhos na tela <Link to="/retalhos">Retalhos</Link>. Etiquetas de volume saem ao fechar o volume em <Link to="/embalagem">Embalagem</Link>.
         O modelo marcado como padrão já vem escolhido na impressão.
       </p>
       <ErrorBox error={error || err || presets.error} />
@@ -103,9 +106,9 @@ export default function LabelTemplates() {
           Escolha o que fica mais fácil de ler na fábrica. <b>Usar como padrão</b> salva o modelo e ele já vem escolhido na impressão.
           <b> Personalizar</b> abre uma cópia no editor para mudar o que quiser. As pré-visualizações usam dados de exemplo.
         </p>
-        {(['PECA', 'RETALHO'] as const).map((type) => (
+        {TYPES.map((type) => (
           <div key={type}>
-            <h3 className="lt-h3">{type === 'PECA' ? 'Peças' : 'Retalhos'}</h3>
+            <h3 className="lt-h3">{TYPE_SHORT[type]}</h3>
             <div className="lt-grid">
               {(presets.data ?? []).filter((p) => p.type === type).map((p) => {
                 const inUse = (data ?? []).find((t) => t.type === type && t.name === p.name);
@@ -137,7 +140,7 @@ export default function LabelTemplates() {
         <h2 style={{ margin: 0 }}>Modelos salvos</h2>
         <label className="small"><input type="checkbox" checked={sample} onChange={(e) => setSample(e.target.checked)} /> Mostrar com dados de exemplo</label>
       </div>
-      {(['PECA', 'RETALHO'] as const).map((type) => (
+      {TYPES.map((type) => (
         <div key={type} className="panel">
           <h2>{TYPE_LABEL[type]}</h2>
           <div className="lt-grid">

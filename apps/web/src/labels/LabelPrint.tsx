@@ -10,11 +10,14 @@ import { LabelItem, LabelSvg, LabelTemplate, SheetLayout } from './LabelRender';
  * ?tipo=PECA&plano=<id>[&chapa=N]   etiquetas das peças do plano
  * ?tipo=RETALHO&plano=<id>           retalhos que vieram do plano
  * ?tipo=RETALHO&ids=a,b,c            retalhos escolhidos na tela de Retalhos
+ * ?tipo=VOLUME&ids=a,b | &projeto=<id> volumes da embalagem (um, ou todos os fechados do projeto)
  * Cada etiqueta sai numa página do tamanho do modelo; na impressora, use papel do mesmo tamanho.
  */
 export default function LabelPrint() {
   const [sp] = useSearchParams();
-  const type = sp.get('tipo') === 'RETALHO' ? 'RETALHO' : 'PECA';
+  const tipo = sp.get('tipo');
+  const type = tipo === 'RETALHO' ? 'RETALHO' : tipo === 'VOLUME' ? 'VOLUME' : 'PECA';
+  const projectId = sp.get('projeto');
   const plan = sp.get('plano');
   const sheet = sp.get('chapa');
   const ids = sp.get('ids');
@@ -33,8 +36,9 @@ export default function LabelPrint() {
   const templates = useLoad<LabelTemplate[]>(() => api.get(`/label-templates?type=${type}`), [type]);
   const data = useLoad<{ items: LabelItem[]; sheets?: SheetLayout[] }>(() => {
     if (type === 'PECA') return api.get(`/cut-plans/${plan}/labels${sheet ? `?sheet=${sheet}` : ''}`);
+    if (type === 'VOLUME') return api.get(`/volume-labels?${ids ? `ids=${encodeURIComponent(ids)}` : `projectId=${projectId}`}`);
     return api.get(`/offcut-labels?${ids ? `ids=${encodeURIComponent(ids)}` : `planId=${plan}`}`);
-  }, [type, plan, sheet, ids]);
+  }, [type, plan, sheet, ids, projectId]);
 
   const list = templates.data ?? [];
   const tpl = list.find((t) => t.id === tplId) ?? list.find((t) => t.isDefault) ?? list[0];
@@ -53,7 +57,7 @@ export default function LabelPrint() {
       <style>{`@page { size: ${PW}mm ${PH}mm; margin: 0; } @media print { html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }`}</style>
       <div className="lp-bar no-print">
         <button className="link" onClick={() => (window.history.length > 1 ? window.history.back() : window.close())}>← Voltar</button>
-        <b>Etiquetas de {type === 'PECA' ? 'peças' : 'retalhos'}{sheet ? ` · chapa ${sheet}` : ''}</b>
+        <b>Etiquetas de {type === 'PECA' ? 'peças' : type === 'VOLUME' ? 'volumes' : 'retalhos'}{sheet ? ` · chapa ${sheet}` : ''}</b>
         <label className="f">Modelo
           <select value={tpl?.id ?? ''} onChange={(e) => setTplId(e.target.value)}>
             {list.map((t) => <option key={t.id} value={t.id}>{t.name} ({Number(t.widthMm)}×{Number(t.heightMm)} mm)</option>)}
@@ -75,7 +79,7 @@ export default function LabelPrint() {
         <ErrorBox error={templates.error || data.error} />
         <Loading show={templates.loading || data.loading} />
         {!data.loading && !all.length && !data.error && (
-          <p className="muted">{type === 'RETALHO' ? 'Nenhum retalho encontrado. Os retalhos do plano entram no estoque quando o plano é aprovado.' : 'Nenhuma peça no plano.'}</p>
+          <p className="muted">{type === 'RETALHO' ? 'Nenhum retalho encontrado. Os retalhos do plano entram no estoque quando o plano é aprovado.' : type === 'VOLUME' ? 'Nenhum volume fechado.' : 'Nenhuma peça no plano.'}</p>
         )}
         {tpl && items.length > 0 && (
           <p className="muted small">

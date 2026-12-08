@@ -81,6 +81,19 @@ export const LABEL_VARIABLES = {
     ['OBS', 'Observações'],
     ['DATA', 'Data de impressão'],
   ],
+  VOLUME: [
+    ['CLIENTE', 'Cliente'],
+    ['PROJETO_CODIGO', 'Código do projeto'],
+    ['PROJETO_NOME', 'Nome do projeto'],
+    ['VOLUME', 'Número do volume no projeto'],
+    ['TOTAL_VOLUMES', 'Total de volumes do projeto'],
+    ['VOLUME_CODIGO', 'Código do volume (V000001), vai no código de barras'],
+    ['DESCRICAO', 'Descrição do volume'],
+    ['CONTEUDO', 'Resumo do conteúdo (módulos, nº de peças, ferragens)'],
+    ['MODULOS', 'Módulos no volume (M7, M8...)'],
+    ['QTD_ITENS', 'Quantidade de itens no volume'],
+    ['DATA', 'Data de impressão'],
+  ],
 } as const;
 
 const fin = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
@@ -182,12 +195,27 @@ export const DEFAULT_RETALHO: LabelElement[] = [
   { id: 'bar', type: 'barcode', x: 5, y: 39.5, w: 90, h: 7.5, value: '{{CODIGO}}', showValue: false },
 ];
 
+/** Etiqueta de volume 100 × 50 mm: projeto, número do volume grande, conteúdo e código de barras para o carregamento. */
+export const DEFAULT_VOLUME: LabelElement[] = [
+  T('cli', 0, 0, 100, 6.5, '{{CLIENTE}}', { fontSize: 12, bold: true, invert: true }),
+  T('proj', 2, 7.2, 66, 4.4, '{{PROJETO_CODIGO}} {{PROJETO_NOME}}', { fontSize: 9, bold: true }),
+  T('desc', 2, 12, 66, 3.6, '{{DESCRICAO}}', { fontSize: 8, bold: true }),
+  T('cont', 2, 16, 66, 14, '{{CONTEUDO}}', { fontSize: 7 }),
+  { id: 'vbox', type: 'rect', x: 70, y: 7.2, w: 28, h: 22.5, strokeMm: 0.5 },
+  T('vol-l', 70, 7.8, 28, 3, 'VOLUME', { fontSize: 7, bold: true, align: 'center' }),
+  T('vol', 70, 11.2, 28, 11, '{{VOLUME}}', { fontSize: 30, bold: true, align: 'center' }),
+  T('tot', 70, 23.6, 28, 4, 'de {{TOTAL_VOLUMES}}', { fontSize: 9, align: 'center' }),
+  { id: 'bar', type: 'barcode', x: 2, y: 31, w: 74, h: 16, value: '{{VOLUME_CODIGO}}', showValue: true },
+  T('data', 78, 44, 20, 3, '{{DATA}}', { fontSize: 6, align: 'right' }),
+];
+const VOLUME_LOGO: LabelElement[] = [...DEFAULT_VOLUME, { id: 'logo', type: 'image', x: 80, y: 31, w: 16, h: 12 }];
+
 // ---------- Galeria de modelos prontos (100 × 50 mm) ----------
 // Elementos de imagem com id começando em "logo" e sem src recebem a logo da empresa na tela antes de salvar.
 
 export interface LabelPreset {
   key: string;
-  type: 'PECA' | 'RETALHO';
+  type: 'PECA' | 'RETALHO' | 'VOLUME';
   name: string;
   description: string;
   elements: LabelElement[];
@@ -306,5 +334,7 @@ export const LABEL_PRESETS: LabelPreset[] = [
   { key: 'peca-montagem', type: 'PECA', name: 'Montagem', description: 'Destaque para cliente, ambiente, móvel e módulo, para separar e montar.', elements: MONTAGEM },
   { key: 'peca-logo', type: 'PECA', name: 'Com logo', description: 'Logo da Paracatu Madeiras, medida grande e faixa com o nome da empresa.', elements: COM_LOGO },
   { key: 'retalho-padrao', type: 'RETALHO', name: 'Retalho completo (padrão)', description: 'Código, material, medida, origem, local e QR.', elements: DEFAULT_RETALHO },
+  { key: 'volume-padrao', type: 'VOLUME', name: 'Volume (padrão)', description: 'Cliente, projeto, número do volume grande, conteúdo e código de barras para o carregamento.', elements: DEFAULT_VOLUME },
+  { key: 'volume-logo', type: 'VOLUME', name: 'Volume com logo', description: 'O mesmo do padrão, com a logo da Paracatu Madeiras ao lado do código de barras.', elements: VOLUME_LOGO },
   { key: 'retalho-grande', type: 'RETALHO', name: 'Retalho medida grande', description: 'Medida bem grande para achar o retalho de longe na pilha.', elements: RETALHO_GRANDE },
 ];

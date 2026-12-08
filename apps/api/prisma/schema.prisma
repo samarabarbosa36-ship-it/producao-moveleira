@@ -50,6 +50,10 @@ model User {
   dinaboxImports     DinaboxImport[]
   stockMovements     StockMovement[]
   pieceScans         PieceScan[]
+  volumesCreated     PackVolume[]       @relation("VolumeCreatedBy")
+  volumesClosed      PackVolume[]       @relation("VolumeClosedBy")
+  volumesShipped     PackVolume[]       @relation("VolumeShippedBy")
+  packItems          PackItem[]
   approvalsRequested ProjectApproval[]  @relation("ApprovalRequestedBy")
   approvalsDecided   ProjectApproval[]  @relation("ApprovalDecidedBy")
 }
@@ -136,6 +140,7 @@ model Project {
   lots           Lot[]
   dinaboxImports DinaboxImport[]
   approvals      ProjectApproval[]
+  volumes        PackVolume[]
 }
 
 // Modelo de importação reutilizável: campo do sistema -> nomes de coluna aceitos.
@@ -305,6 +310,7 @@ model Piece {
   damages     Damage[]
   secondSides SecondSide[]
   scans       PieceScan[]
+  packItem    PackItem?
 
   @@unique([lotId, externalId])
   @@index([externalId])
@@ -429,6 +435,7 @@ model Offcut {
 enum LabelType {
   PECA
   RETALHO
+  VOLUME
 }
 
 // Modelo de etiqueta: tamanho em mm e elementos posicionados (texto com variáveis, código de barras, QR...).
@@ -711,14 +718,16 @@ model Product {
 
 // Roteiro do produto ("estrutura" do Speedy): para qual etapa vai, com que nome.
 model ProductRoute {
-  id        String  @id @default(uuid())
-  productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  name      String
-  operation String // nome da etapa (Operation.name)
-  packaging Boolean @default(false) // vai para a embalagem
-  notes     String?
-  sort      Int     @default(0)
+  id                 String  @id @default(uuid())
+  productId          String
+  product            Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name               String
+  operation          String // nome da etapa (Operation.name)
+  packaging          Boolean @default(false) // vai para a embalagem
+  // Speedy "bloqueia_premontado": continua indo para a embalagem mesmo com o módulo pré-montado (ex.: bucha, parafuso 6x60).
+  packWhenPremounted Boolean @default(false)
+  notes              String?
+  sort               Int     @default(0)
 
   @@index([productId])
 }
@@ -871,4 +880,57 @@ model PieceScan {
   @@unique([pieceId, stage])
   @@index([lotId, stage])
   @@index([createdAt])
+}
+
+// ---------- Embalagem (volumes) e carregamento ----------
+enum VolumeStatus {
+  ABERTO // embalando: dá para pôr e tirar itens
+  FECHADO // embalado, etiqueta impressa, esperando o caminhão
+  EXPEDIDO // conferido no carregamento
+}
+
+// Volume (caixa, pacote, módulo embalado) de um projeto. Código de barras = code (V + número).
+model PackVolume {
+  id          String       @id @default(uuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id])
+  number      Int // 1, 2, 3... dentro do projeto
+  code        String       @unique
+  status      VolumeStatus @default(ABERTO)
+  description String?
+  createdById String
+  createdBy   User         @relation("VolumeCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime     @default(now())
+  closedAt    DateTime?
+  closedById  String?
+  closedBy    User?        @relation("VolumeClosedBy", fields: [closedById], references: [id])
+  shippedAt   DateTime?
+  shippedById String?
+  shippedBy   User?        @relation("VolumeShippedBy", fields: [shippedById], references: [id])
+  items       PackItem[]
+
+  @@unique([projectId, number])
+  @@index([status])
+}
+
+// O que vai no volume: peça bipada, módulo da Pré Montagem, ferragem/comprado ou item escrito à mão.
+model PackItem {
+  id          String     @id @default(uuid())
+  volumeId    String
+  volume      PackVolume @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+  kind        String // PECA, MODULO, ITEM, AVULSO
+  pieceId     String?    @unique
+  piece       Piece?     @relation(fields: [pieceId], references: [id])
+  // Chave do que era esperado (M:<módulo>, I:<referência>) para descontar do "falta embalar".
+  itemKey     String?
+  reference   String?
+  description String
+  quantity    Decimal    @default(1) @db.Decimal(12, 3)
+  unit        String     @default("un")
+  userId      String
+  user        User       @relation(fields: [userId], references: [id])
+  createdAt   DateTime   @default(now())
+
+  @@index([volumeId])
+  @@index([itemKey])
 }

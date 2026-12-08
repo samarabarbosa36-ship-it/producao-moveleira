@@ -632,3 +632,27 @@ tr.row-missing td { background: var(--err-soft); }
 .nav-group.here .nav-group-head svg { color: var(--accent); opacity: 1; }
 .nav-items { display: flex; flex-direction: column; gap: 1px; padding-left: 28px; }
 .sidebar .nav-items a { padding: 6px 10px; font-size: 13.5px; }
+
+/* ---------- Embalagem e carregamento ---------- */
+.pack-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1000px) { .pack-grid { grid-template-columns: 1fr; } }
+.vol-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.vol-chip { display: inline-flex; flex-direction: column; align-items: center; min-width: 46px; padding: 4px 8px; line-height: 1.1; }
+.vol-chip b { font-size: 17px; }
+.vol-chip span { font-size: 11px; color: var(--muted, #6b7280); }
+.vol-chip.aberto { border-color: #f59e0b; background: #fffbeb; }
+.vol-chip.fechado { border-color: #93c5fd; background: #eff6ff; }
+.vol-chip.expedido { border-color: #86efac; background: #f0fdf4; }
+.vol-chip.on { outline: 3px solid var(--accent); outline-offset: 1px; }
+.romaneio { max-width: 1000px; }
+.rom-head { display: flex; gap: 14px; align-items: center; border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 10px; }
+.rom-head img { width: 54px; height: 54px; object-fit: contain; }
+.rom-tot { margin-left: auto; text-align: right; font-size: 18px; font-weight: 700; }
+.rom-table { width: 100%; border-collapse: collapse; }
+.rom-table th, .rom-table td { border: 1px solid #9ca3af; padding: 4px 6px; vertical-align: top; }
+.rom-table tr.first td { border-top: 2px solid #111; }
+.rom-check { text-align: center; font-size: 20px; }
+.rom-left { margin-top: 10px; padding: 6px 8px; border: 1px dashed #b45309; color: #92400e; font-size: 13px; }
+.rom-sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 48px; }
+.rom-sign div { border-top: 1px solid #111; padding-top: 4px; font-size: 12px; text-align: center; }
+@media print { .romaneio { max-width: none; font-size: 11px; } .rom-table tr { break-inside: avoid; } }

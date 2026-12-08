@@ -386,8 +386,10 @@ function EditRow({ row, fields, importId, onClose, onSaved }: { row: Row; fields
 function ConfirmPanel({ importId, summary }: { importId: string; summary: any }) {
   const nav = useNavigate();
   const projects = useLoad(() => api.get<any[]>('/projects'), []);
-  const [mode, setMode] = useState<'new' | 'existing'>('new');
-  const [projectId, setProjectId] = useState('');
+  // Lote criado do Dinabox: o projeto já existe e vem escolhido.
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<'new' | 'existing'>(params.get('projeto') ? 'existing' : 'new');
+  const [projectId, setProjectId] = useState(params.get('projeto') ?? '');
   const [np, setNp] = useState({ code: '', name: '', client: summary.clients.join(', ') });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

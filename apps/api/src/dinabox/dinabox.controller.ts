@@ -52,6 +52,19 @@ export class DinaboxController {
     return this.svc.projectItems(id);
   }
 
+  @Get('next-lot-code')
+  @RequirePermissions('dinabox.import', 'imports.manage')
+  nextLot() {
+    return this.svc.nextLotCode();
+  }
+
+  @Post('lot')
+  @RequirePermissions('dinabox.import', 'imports.manage')
+  lot(@Body() body: any, @CurrentUser() me: AuthUser) {
+    const ids = Array.isArray(body?.projectIds) ? body.projectIds.filter((x: unknown) => typeof x === 'string').slice(0, 50) : [];
+    return this.svc.createLot(ids, str(body, 'lotCode', { required: true, max: 30 })!, me.id);
+  }
+
   @Post('needs')
   @RequirePermissions('dinabox.import')
   needs(@Body() body: any) {

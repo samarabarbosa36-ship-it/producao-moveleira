@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
-import { ErrorBox, Loading } from '../ui';
+import { ErrorBox, Loading, Modal } from '../ui';
 
 export default function DinaboxProjects() {
   const { can } = useAuth();
@@ -42,6 +42,24 @@ export default function DinaboxProjects() {
       setBusy(false);
     }
   };
+  const [lot, setLot] = useState<{ code: string; busy: boolean; err: string | null } | null>(null);
+  const openLot = async () => {
+    setLot({ code: '', busy: false, err: null });
+    try {
+      const r = await api.get<{ code: string }>('/dinabox/next-lot-code');
+      setLot((l) => (l && !l.code ? { ...l, code: r.code } : l));
+    } catch { /* sem sugestão */ }
+  };
+  const createLot = async () => {
+    if (!lot) return;
+    setLot({ ...lot, busy: true, err: null });
+    try {
+      const r = await api.post('/dinabox/lot', { projectIds: sel, lotCode: lot.code.trim() });
+      nav(`/importacoes/${r.importId}?projeto=${r.projectId}`);
+    } catch (x) {
+      setLot({ ...lot, busy: false, err: (x as Error).message });
+    }
+  };
   const rows = (data ?? []).filter((p) => !q || `${p.code} ${p.name} ${p.client ?? ''}`.toLowerCase().includes(q.toLowerCase()));
   const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
 
@@ -69,7 +87,8 @@ export default function DinaboxProjects() {
           <h2 style={{ margin: 0 }}>Projetos buscados</h2>
           <div className="row">
             <input placeholder="Código, nome ou cliente" value={q} onChange={(e) => setQ(e.target.value)} />
-            <button className="primary" disabled={!sel.length} onClick={() => nav(`/dinabox/pedir?ids=${sel.join(',')}`)}>Ver o que pedir ({sel.length})</button>
+            <button disabled={!sel.length} onClick={() => nav(`/dinabox/pedir?ids=${sel.join(',')}`)}>Ver o que pedir ({sel.length})</button>
+            {can('imports.manage') && <button className="primary" disabled={!sel.length} onClick={openLot}>Criar lote ({sel.length})</button>}
           </div>
         </div>
         <ErrorBox error={error} />
@@ -94,7 +113,19 @@ export default function DinaboxProjects() {
             </table>
           </div>
         )}
-        <p className="muted small">Marque vários projetos (ex.: os cômodos do mesmo cliente) para ver tudo o que pedir junto.</p>
+        <p className="muted small">Marque vários projetos (ex.: os cômodos do mesmo cliente) para ver tudo o que pedir junto ou para criar um lote com todos.</p>
+        {lot && (
+          <Modal title="Criar lote a partir do Dinabox" onClose={() => setLot(null)}
+            actions={<><button onClick={() => setLot(null)}>Cancelar</button><button className="primary" disabled={lot.busy || !lot.code.trim()} onClick={createLot}>{lot.busy ? 'Gerando…' : 'Gerar peças e conferir'}</button></>}>
+            <p>Projetos: <b>{(data ?? []).filter((p) => sel.includes(p.id)).map((p) => `${p.code} ${p.name}`).join(' · ')}</b></p>
+            <label className="f">Número do lote<input value={lot.code} onChange={(e) => setLot({ ...lot, code: e.target.value })} autoFocus style={{ width: 140 }} /></label>
+            <p className="muted small">
+              As peças saem do Dinabox iguais ao CSV de corte do Speedy (medidas, material, fitas, furações e usinagens).
+              Em seguida abre a mesma conferência da importação do CSV: confira e confirme para criar o lote; depois é só gerar o plano de corte.
+            </p>
+            <ErrorBox error={lot.err} />
+          </Modal>
+        )}
         {!can('catalog.view') && null}
       </div>
     </>

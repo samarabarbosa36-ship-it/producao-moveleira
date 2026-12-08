@@ -181,4 +181,30 @@ describe('Dinabox (banco real)', () => {
     const par = needs.groups.find((g: any) => g.operation === 'Almoxarifado').rows[0];
     expect(par).toMatchObject({ reference: 'PAR40x45', quantity: 120, projects: ['0717815036', '1111111111'] });
   });
+
+  it('cria o lote direto do Dinabox: mesma conferência do CSV, peças com código nosso', async () => {
+    const proj = (await api().get('/api/dinabox/projects').set(as('proj')).expect(200)).body.find((p: any) => p.code === '0717815036');
+    await api().post('/api/dinabox/lot').set(as('op')).send({ projectIds: [proj.id], lotCode: '900' }).expect(403);
+    expect((await api().get('/api/dinabox/next-lot-code').set(as('proj')).expect(200)).body.code).toBe('1');
+    const r = (await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(201)).body;
+    expect(r).toMatchObject({ projectId: proj.id, pieces: 74 });
+    const prev = (await api().get(`/api/imports/${r.importId}`).set(as('proj')).expect(200)).body;
+    expect(prev.summary).toMatchObject({ lotCodes: ['900'], activeRows: 74 });
+    // Igual ao CSV do Speedy: material desconhecido trava a confirmação até ser cadastrado.
+    expect(prev.summary.unknownMaterials).toEqual(['Branco TX 15mm', 'Branco TX 6mm', 'Poente 15mm']);
+    for (const [code, t] of [['Branco TX 15mm', 15], ['Branco TX 6mm', 6], ['Poente 15mm', 15]] as const) {
+      await prisma.material.create({ data: { code, name: code, thicknessMm: t } });
+    }
+    const done = (await api().post(`/api/imports/${r.importId}/confirm`).set(as('proj')).send({ projectId: proj.id }).expect(201)).body;
+    const pieces = await prisma.piece.findMany({ where: { lotId: done.lotId }, orderBy: { externalId: 'asc' } });
+    expect(pieces).toHaveLength(74);
+    expect(pieces[0].externalId).toBe('500001');
+    const div = pieces.find((p) => p.name === 'Divisoria')!;
+    expect(div).toMatchObject({ moduleCode: 'M8', pieceCode: 'P3', materialRaw: 'Branco TX 15mm', edgeLeft: '0.45 Poente', drillingB: `b${div.externalId}` });
+    expect([Number(div.lengthMm), Number(div.widthMm)]).toEqual([1920, 514]); // igual ao Lote 83_Corte.csv
+    expect((div.machining as any).A.length).toBeGreaterThan(0);
+    // Mesmo número de lote não pode repetir; próximo número sugerido.
+    await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(400);
+    expect((await api().get('/api/dinabox/next-lot-code').set(as('proj')).expect(200)).body.code).toBe('901');
+  });
 });

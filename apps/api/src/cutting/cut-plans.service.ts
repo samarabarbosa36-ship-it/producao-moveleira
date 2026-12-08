@@ -591,6 +591,7 @@ export class CutPlansService {
           rotated: pl.rotated,
           turned: pl.turned,
         })),
+        offcuts: Array.isArray(sheet.offcuts) ? (sheet.offcuts as unknown as Rect[]) : [],
       },
       gm,
       settings,

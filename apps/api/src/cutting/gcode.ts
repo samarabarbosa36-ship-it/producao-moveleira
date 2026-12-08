@@ -126,6 +126,8 @@ export interface GcodeSheet {
   marginMm: number;
   kerfMm: number;
   placements: GcodePlacement[];
+  /** Retalhos do plano (sistema do plano: x = comprimento da chapa, y = largura). Saem cortados no tamanho, por último. */
+  offcuts?: { x: number; y: number; length: number; width: number }[];
 }
 
 export interface GcodeMachine {
@@ -140,7 +142,7 @@ export interface GcodeResult {
   lines: string[];
   errors: string[]; // impedem o arquivo
   warnings: string[]; // o arquivo sai, mas falta algo
-  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number };
+  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number };
 }
 
 const CM = 10;
@@ -438,7 +440,7 @@ function grooveJob(w: Writer, g: Groove, r: number, zApproach: number, s: GcodeS
 export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings = LACUT_DEFAULTS): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0 };
+  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0 };
   const router = machine.router;
   if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
   const r = router ? router.diameterMm / 2 : 3;
@@ -745,6 +747,24 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
       useTool(router, true);
       const loops = bigs.map((x) => makeLoop(x.path ?? sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
       for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s);
+    }
+    // 6) Retalhos: cortados no tamanho do plano (fresa por fora, como as peças), para sair da mesa prontos para guardar.
+    const offPaths: Pt[][] = [];
+    for (const [i, o] of (sheet.offcuts ?? []).entries()) {
+      const x0 = o.y, y0 = o.x, x1 = o.y + o.width, y1 = o.x + o.length;
+      const path = roundContour(x0, y0, x1, y1, r);
+      if (!clearOfOthers(path, r, -1)) {
+        warnings.push(`Retalho ${i + 1} (${Math.round(o.length)} x ${Math.round(o.width)} mm): não foi cortado, a fresa encostaria numa peça.`);
+        continue;
+      }
+      offPaths.push(path);
+    }
+    if (offPaths.length) {
+      w.raw('(#### Corte Retalhos ####)');
+      useTool(router, true);
+      const loops = offPaths.map((p) => makeLoop(p, s.rampLengthMm));
+      for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s);
+      stats.offcuts = offPaths.length;
     }
   }
 

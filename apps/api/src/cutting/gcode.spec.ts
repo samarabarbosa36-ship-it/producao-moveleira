@@ -1,5 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { layoutOffcuts } from './optimizer';
 import { GcodeMachine, GcodePlacement, generateOtherSideGcode, generateSheetGcode, LACUT_DEFAULTS, needsOtherSide } from './gcode';
 
 /**
@@ -288,5 +289,30 @@ describe('G-code no padrão do Lacut', () => {
   it('recusa quando o espaço entre peças é menor que a fresa', () => {
     const r = generateSheetGcode({ marginMm: 10, kerfMm: 4, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10 })] }, MACHINE);
     expect(r.errors.join(' ')).toMatch(/menor que a fresa/);
+  });
+
+  it('corta os retalhos do plano no tamanho, por último, com a fresa por fora', () => {
+    const pl = piece({ pieceLengthMm: 1200, pieceWidthMm: 1820, xMm: 10, yMm: 10 });
+    const offcuts = layoutOffcuts([{ x: 10, y: 10, length: 1200, width: 1820 }], { length: 2750, width: 1840, margin: 10, kerf: 6 }, { minOffcutLength: 500, minOffcutWidth: 500 });
+    expect(offcuts).toEqual([{ x: 1216, y: 10, length: 1524, width: 1820 }]);
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl], offcuts }, MACHINE, LACUT_DEFAULTS);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect(r.stats.offcuts).toBe(1);
+    const from = r.lines.indexOf('(#### Corte Retalhos ####)');
+    expect(from).toBeGreaterThan(r.lines.indexOf('(#### Corte ####)'));
+    const pts = r.lines.slice(from).filter((l) => /^G1 /.test(l));
+    const vals = (a: string) => pts.map((l) => new RegExp(`${a}(-?[0-9.]+)`).exec(l)).filter(Boolean).map((m) => Number(m![1]));
+    expect(Math.min(...vals('X'))).toBeCloseTo(7, 1);
+    expect(Math.max(...vals('X'))).toBeCloseTo(1833, 1);
+    expect(Math.min(...vals('Y'))).toBeCloseTo(1213, 1);
+    expect(Math.max(...vals('Y'))).toBeCloseTo(2743, 1);
+  });
+
+  it('não corta retalho que encostaria numa peça (aviso)', () => {
+    const pl = piece({ pieceLengthMm: 1200, pieceWidthMm: 1820, xMm: 10, yMm: 10 });
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl], offcuts: [{ x: 1212, y: 10, length: 1500, width: 1820 }] }, MACHINE, LACUT_DEFAULTS);
+    expect(r.stats.offcuts).toBe(0);
+    expect(r.warnings.join(' ')).toMatch(/Retalho 1 .*não foi cortado/);
   });
 });

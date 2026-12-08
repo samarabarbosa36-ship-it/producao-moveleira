@@ -113,7 +113,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
             </div>
           )}
           <p className="small">
-            {data.stats.pieces} peças ({data.stats.smallPieces} pequenas, cortadas em 2 passadas) · {data.stats.holes} furos · {data.stats.grooves} rasgos · {data.stats.contours ?? 0} contornos
+            {data.stats.pieces} peças ({data.stats.smallPieces} pequenas, cortadas em 2 passadas) · {data.stats.holes} furos · {data.stats.grooves} rasgos · {data.stats.contours ?? 0} contornos{data.stats.offcuts ? ` · ${data.stats.offcuts} retalho(s) cortado(s) no tamanho` : ""}
           </p>
           {data.warnings.length > 0 && (
             <details className="alert warn small" open={data.warnings.length <= 6}>

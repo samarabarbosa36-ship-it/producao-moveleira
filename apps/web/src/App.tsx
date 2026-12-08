@@ -46,6 +46,7 @@ export default function App() {
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
+  const [openGroups, setOpenGroups] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('menu.open') ?? '[]'); } catch { return []; } });
   const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
   useEffect(() => {
@@ -79,27 +80,31 @@ export default function App() {
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
 
-  const groups: [string, [string, string, string, boolean][]][] = [
-    ['Produção', [
-      ['/', 'Painel', 'painel', can('lots.view')],
+  // Menu por áreas: cada área abre e fecha; a área da página atual fica sempre aberta.
+  const groups: [string, string, [string, string, string, boolean][]][] = [
+    ['Projetos', 'projetos', [
       ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
       ['/aprovacoes', 'Aprovação de projetos', 'aprovacoes', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
-      ['/importar', 'Importar CSV', 'importar', can('imports.manage')],
-      ['/importacoes', 'Importações', 'importacoes', can('imports.manage')],
-      ['/lotes', 'Lotes', 'lotes', can('lots.view')],
-      ['/apontamento', 'Apontamento (bipar)', 'apontamento', can('production.scan')],
-      ['/projetos', 'Projetos', 'projetos', can('projects.view')],
-      ['/avarias', 'Avarias', 'avarias', can('lots.view')],
-      ['/outro-lado', 'Usinar outro lado', 'outrolado', can('lots.view')],
+      ['/projetos', 'Todos os projetos', 'projetos', can('projects.view')],
       ['/chamados', 'Chamados', 'chamados', seeTickets],
     ]],
-    ['Estoque', [
+    ['Produção', 'lotes', [
+      ['/lotes', 'Lotes', 'lotes', can('lots.view')],
+      ['/apontamento', 'Apontamento (bipar)', 'apontamento', can('production.scan')],
+      ['/outro-lado', 'Usinar outro lado', 'outrolado', can('lots.view')],
+      ['/avarias', 'Avarias', 'avarias', can('lots.view')],
+    ]],
+    ['Importar do Speedy', 'importar', [
+      ['/importar', 'Importar CSV', 'importar', can('imports.manage')],
+      ['/importacoes', 'Importações', 'importacoes', can('imports.manage')],
+    ]],
+    ['Estoque', 'estoque', [
       ['/estoque', 'Estoque', 'estoque', can('stock.view')],
       ['/retalhos', 'Retalhos', 'retalhos', can('offcuts.view')],
       ['/materiais', 'Materiais', 'materiais', can('materials.view')],
       ['/cadastro', 'Cadastro de produtos', 'cadastro', can('catalog.view')],
     ]],
-    ['Configurações', [
+    ['Configurações', 'maquina', [
       ['/configuracoes', 'Máquina e ferramentas', 'maquina', can('materials.view')],
       ['/etiquetas', 'Etiquetas', 'etiquetas', can('lots.view')],
       ['/configuracoes/dinabox', 'Dinabox', 'dinabox', can('dinabox.settings')],
@@ -107,21 +112,40 @@ export default function App() {
       ['/auditoria', 'Auditoria', 'auditoria', can('audit.view')],
     ]],
   ];
+  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : 0);
+  const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
+  const toggleGroup = (g: string) => {
+    const next = openGroups.includes(g) ? openGroups.filter((x) => x !== g) : [...openGroups, g];
+    setOpenGroups(next);
+    localStorage.setItem('menu.open', JSON.stringify(next));
+  };
 
   return (
     <div className="layout">
       <aside className="sidebar">
         <div className="brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></div>
         <nav>
-          {groups.map(([g, items]) => {
+          {can('lots.view') && <NavLink to="/" end className="nav-home"><Icon name="painel" />Painel</NavLink>}
+          {groups.map(([g, gicon, items]) => {
             const ok = items.filter(([, , , show]) => show);
             if (!ok.length) return null;
+            const here = ok.some(([to]) => isActive(to));
+            const open = here || openGroups.includes(g);
+            const total = ok.reduce((n, [to]) => n + countOf(to), 0);
             return (
-              <div key={g} style={{ display: 'contents' }}>
-                <div className="group">{g}</div>
-                {ok.map(([to, label, icon]) => (
-                  <NavLink key={to} to={to} end={to === '/' || to === '/configuracoes'}><Icon name={icon} />{label}{to === '/chamados' && mine > 0 && <span className="nav-count">{mine}</span>}{to === '/outro-lado' && otherSide > 0 && <span className="nav-count">{otherSide}</span>}{to === '/aprovacoes' && approvals > 0 && <span className="nav-count">{approvals}</span>}</NavLink>
-                ))}
+              <div key={g} className={`nav-group${open ? ' open' : ''}${here ? ' here' : ''}`}>
+                <button type="button" className="nav-group-head" onClick={() => toggleGroup(g)} aria-expanded={open} disabled={here}>
+                  <Icon name={gicon} /><span>{g}</span>
+                  {!open && total > 0 && <span className="nav-count">{total}</span>}
+                  <span className="chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                </button>
+                {open && (
+                  <div className="nav-items">
+                    {ok.map(([to, label]) => (
+                      <NavLink key={to} to={to} end={to === '/configuracoes'}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}

@@ -186,6 +186,12 @@ describe('Dinabox (banco real)', () => {
     const proj = (await api().get('/api/dinabox/projects').set(as('proj')).expect(200)).body.find((p: any) => p.code === '0717815036');
     await api().post('/api/dinabox/lot').set(as('op')).send({ projectIds: [proj.id], lotCode: '900' }).expect(403);
     expect((await api().get('/api/dinabox/next-lot-code').set(as('proj')).expect(200)).body.code).toBe('1');
+    // Sem aprovação dos chefes não vira lote (Michael, 08/12); pendente também não.
+    const no = (await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(400)).body;
+    expect(no.message).toContain('0717815036');
+    const ap = (await api().post('/api/approvals').set(as('proj')).send({ projectId: proj.id }).expect(201)).body;
+    await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(400);
+    await api().post(`/api/approvals/${ap.id}/approve`).set(as('adm')).send({}).expect(201);
     const r = (await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(201)).body;
     expect(r).toMatchObject({ projectId: proj.id, pieces: 74 });
     const prev = (await api().get(`/api/imports/${r.importId}`).set(as('proj')).expect(200)).body;

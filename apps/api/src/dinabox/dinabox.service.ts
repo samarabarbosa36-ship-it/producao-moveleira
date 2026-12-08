@@ -170,9 +170,19 @@ export class DinaboxService {
     if (await this.prisma.lot.findFirst({ where: { code: lotCode, status: { not: 'CANCELADO' } } })) {
       throw new BadRequestException(`Já existe o lote ${lotCode}.`);
     }
+    // Só projeto aprovado pelos chefes vira lote (decisão do Michael, 08/12). Vale a última aprovação de cada projeto.
+    const ids = [...new Set(projectIds)];
+    const appr = await this.prisma.projectApproval.findMany({ where: { projectId: { in: ids } }, orderBy: { requestedAt: 'desc' }, select: { projectId: true, status: true } });
+    const last = new Map<string, string>();
+    for (const a of appr) if (!last.has(a.projectId)) last.set(a.projectId, a.status);
+    const notOk = ids.filter((id) => last.get(id) !== 'APROVADO');
+    if (notOk.length) {
+      const ps = await this.prisma.project.findMany({ where: { id: { in: notOk } }, select: { code: true } });
+      throw new BadRequestException(`Projeto ainda não aprovado: ${ps.map((p) => p.code).join(', ')}. Envie para aprovação (tela do projeto) e espere os chefes aprovarem.`);
+    }
     const cat = await this.catalog.forExplode();
     const imps = [];
-    for (const id of [...new Set(projectIds)]) imps.push(await this.latest(id));
+    for (const id of ids) imps.push(await this.latest(id));
     // Módulo vai para a Pré Montagem quando o roteiro dele (depois das regras) manda para lá.
     const pre = new Set<string>();
     for (const imp of imps) {

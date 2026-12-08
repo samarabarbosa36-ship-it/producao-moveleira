@@ -62,6 +62,7 @@ export default function DinaboxProjects() {
     }
   };
   const rows = (data ?? []).filter((p) => !q || `${p.code} ${p.name} ${p.client ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  const notApproved = (data ?? []).filter((p) => sel.includes(p.id) && p.approval?.status !== 'APROVADO').map((p) => p.code);
   const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
 
   return (
@@ -89,7 +90,14 @@ export default function DinaboxProjects() {
           <div className="row">
             <input placeholder="Código, nome ou cliente" value={q} onChange={(e) => setQ(e.target.value)} />
             <button disabled={!sel.length} onClick={() => nav(`/dinabox/pedir?ids=${sel.join(',')}`)}>Ver o que pedir ({sel.length})</button>
-            {can('imports.manage') && <button className="primary" disabled={!sel.length} onClick={openLot}>Criar lote ({sel.length})</button>}
+            {can('imports.manage') && (
+              <button
+                className="primary"
+                disabled={!sel.length || notApproved.length > 0}
+                title={notApproved.length ? `Só projeto aprovado vira lote. Ainda não aprovado: ${notApproved.join(', ')}` : undefined}
+                onClick={openLot}
+              >Criar lote ({sel.length})</button>
+            )}
           </div>
         </div>
         <ErrorBox error={error} />
@@ -115,6 +123,7 @@ export default function DinaboxProjects() {
             </table>
           </div>
         )}
+        {sel.length > 0 && notApproved.length > 0 && <div className="alert warn small">Só projeto aprovado pelos chefes vira lote. Ainda não aprovado: <b>{notApproved.join(', ')}</b>. Abra o projeto e use "Enviar para aprovação".</div>}
         <p className="muted small">Marque vários projetos (ex.: os cômodos do mesmo cliente) para ver tudo o que pedir junto ou para criar um lote com todos.</p>
         {lot && (
           <Modal title="Criar lote a partir do Dinabox" onClose={() => setLot(null)}

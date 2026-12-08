@@ -49,6 +49,7 @@ model User {
   secondSidesDone    SecondSide[]       @relation("SecondSideDoneBy")
   dinaboxImports     DinaboxImport[]
   stockMovements     StockMovement[]
+  pieceScans         PieceScan[]
   approvalsRequested ProjectApproval[]  @relation("ApprovalRequestedBy")
   approvalsDecided   ProjectApproval[]  @relation("ApprovalDecidedBy")
 }
@@ -233,6 +234,7 @@ model Lot {
 
   pieces   Piece[]
   events   LotEvent[]
+  scans    PieceScan[]
   cutPlans CutPlan[]
 
   // Lote de reposição: criado a partir de avarias de outro lote.
@@ -302,6 +304,7 @@ model Piece {
   placements  CutPlanPlacement[]
   damages     Damage[]
   secondSides SecondSide[]
+  scans       PieceScan[]
 
   @@unique([lotId, externalId])
   @@index([externalId])
@@ -851,4 +854,21 @@ model ProjectApproval {
 
   @@index([status, requestedAt])
   @@index([projectId])
+}
+
+// Apontamento (bipagem): a peça passou pela etapa (Corte, Duplagem, Fitagem...). Uma vez por peça e etapa.
+model PieceScan {
+  id        String   @id @default(uuid())
+  pieceId   String
+  piece     Piece    @relation(fields: [pieceId], references: [id])
+  lotId     String
+  lot       Lot      @relation(fields: [lotId], references: [id])
+  stage     String // nome da etapa
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([pieceId, stage])
+  @@index([lotId, stage])
+  @@index([createdAt])
 }

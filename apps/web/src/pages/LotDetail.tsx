@@ -8,6 +8,7 @@ import MachiningView from '../MachiningView';
 import EdgeEditor from '../EdgeEditor';
 import MachiningEditor from '../MachiningEditor';
 import ProductionLine, { PHASES, phaseIndex } from '../ProductionLine';
+import { LotStages } from '../production/StageProgress';
 
 const PAGE = 100;
 
@@ -114,6 +115,8 @@ export default function LotDetail() {
           </ul>
         </details>
       </div>
+
+      {['LIBERADO', 'EM_PRODUCAO', 'COM_PENDENCIAS', 'FINALIZADO'].includes(lot.status) && <LotStages lotId={lot.id} />}
 
       <details className="panel">
         <summary><b>Origem do lote</b> <span className="muted small">· {lot.import.file.fileName} · importado por {lot.import.createdBy.name}</span></summary>

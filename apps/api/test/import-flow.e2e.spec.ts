@@ -358,6 +358,35 @@ describe('Fluxo de importação (banco real)', () => {
       expect(m1).toMatchObject({ origin: 'manual', status: 'PENDENTE', notes: 'LED embaixo' });
       expect((await api().get('/api/other-side/summary').set(auth(admin)).expect(200)).body.pending).toBe(both.length + 1);
     });
+
+    it('apontamento: bipa as peças nas etapas, uma vez só, e mostra o andamento do lote', async () => {
+      const [p1, p2] = await prisma.piece.findMany({ where: { lotId }, orderBy: { externalId: 'asc' }, take: 2 });
+      // Lote ainda não liberado: não bipa.
+      const no = (await api().post('/api/scans').set(auth(operador)).send({ code: p1.externalId, stage: 'Corte' }).expect(400)).body;
+      expect(no.message).toContain('liberado');
+      await api().post(`/api/lots/${lotId}/status`).set(auth(admin)).send({ status: 'LIBERADO' }).expect(201);
+      await api().post('/api/scans').set(auth(operador)).send({ code: p1.externalId, stage: 'Lixar' }).expect(400);
+      await api().post('/api/scans').set(auth(operador)).send({ code: 'nao-existe', stage: 'Corte' }).expect(404);
+      const ok = (await api().post('/api/scans').set(auth(operador)).send({ code: ` ${p1.externalId} `, stage: 'Corte' }).expect(201)).body;
+      expect(ok).toMatchObject({ result: 'ok', stage: 'Corte', piece: { externalId: p1.externalId, lot: { code: '43' } } });
+      expect(ok.progress).toMatchObject({ stage: 'Corte', scanned: 1, doneExpected: 1 });
+      // Primeira bipagem coloca o lote em produção.
+      expect((await prisma.lot.findUniqueOrThrow({ where: { id: lotId } })).status).toBe('EM_PRODUCAO');
+      const again = (await api().post('/api/scans').set(auth(admin)).send({ code: p1.externalId, stage: 'Corte' }).expect(201)).body;
+      expect(again).toMatchObject({ result: 'repeated', scan: { user: { name: 'Operador' } } });
+      await api().post('/api/scans').set(auth(operador)).send({ code: p2.externalId, stage: 'Corte' }).expect(201);
+      await api().post('/api/scans').set(auth(operador)).send({ code: p1.externalId, stage: 'Fitagem' }).expect(201);
+      const prog = (await api().get(`/api/scans/lots/${lotId}`).set(auth(operador)).expect(200)).body;
+      const total = await prisma.piece.count({ where: { lotId } });
+      expect(prog.stages[0]).toMatchObject({ stage: 'Corte', expected: total, scanned: 2 });
+      const missing = (await api().get(`/api/scans/lots/${lotId}/pieces?stage=Corte`).set(auth(operador)).expect(200)).body.filter((x: any) => !x.scan);
+      expect(missing).toHaveLength(total - 2);
+      // Desfazer: quem bipou pode; o lote continua em produção.
+      const rec = (await api().get('/api/scans/recent?stage=Corte').set(auth(operador)).expect(200)).body;
+      expect(rec[0].piece.externalId).toBe(p2.externalId);
+      await api().delete(`/api/scans/${rec[0].id}`).set(auth(operador)).expect(200);
+      expect((await api().get(`/api/scans/lots/${lotId}`).set(auth(operador)).expect(200)).body.stages[0].scanned).toBe(1);
+    });
   });
 
   describe('Retalhos', () => {

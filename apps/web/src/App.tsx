@@ -33,6 +33,7 @@ import DinaboxSettings from './dinabox/DinaboxSettings';
 import Catalog from './dinabox/Catalog';
 import Stock from './stock/Stock';
 import Approvals from './approvals/Approvals';
+import Scan from './production/Scan';
 import ApprovalDetail from './approvals/ApprovalDetail';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -86,6 +87,7 @@ export default function App() {
       ['/importar', 'Importar CSV', 'importar', can('imports.manage')],
       ['/importacoes', 'Importações', 'importacoes', can('imports.manage')],
       ['/lotes', 'Lotes', 'lotes', can('lots.view')],
+      ['/apontamento', 'Apontamento (bipar)', 'apontamento', can('production.scan')],
       ['/projetos', 'Projetos', 'projetos', can('projects.view')],
       ['/avarias', 'Avarias', 'avarias', can('lots.view')],
       ['/outro-lado', 'Usinar outro lado', 'outrolado', can('lots.view')],
@@ -158,6 +160,7 @@ export default function App() {
           <Route path="/cadastro" element={<Catalog />} />
           <Route path="/estoque" element={<Stock />} />
           <Route path="/aprovacoes" element={<Approvals />} />
+          <Route path="/apontamento" element={<Scan />} />
           <Route path="/aprovacoes/:id" element={<ApprovalDetail />} />
           <Route path="/usuarios" element={<Users />} />
           <Route path="/auditoria" element={<Audit />} />

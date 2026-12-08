@@ -1,0 +1,46 @@
+import { BadRequestException } from '@nestjs/common';
+
+/**
+ * Usinagens editadas à mão (plano de corte / peça). Mesmo formato do Speedy/Dinabox, em cm:
+ * faces A (de cima) e B: furo F1/F2, rasgo R1/R2, contorno C1/C2; bordas C e D: furo F3/F4.
+ * O tipo segue a face (A → F1/R1/C1, B → F2/R2/C2, C → F3, D → F4), como em todos os CSVs reais.
+ */
+export const FACE_TYPES: Record<string, string[]> = { A: ['F1', 'R1', 'C1'], B: ['F2', 'R2', 'C2'], C: ['F3'], D: ['F4'], E: [], F: [] };
+
+const num = (v: unknown, what: string, min = -1e6) => {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n) || n < min) throw new BadRequestException(`Valor inválido em ${what}.`);
+  return Math.round(n * 10000) / 10000;
+};
+
+export function validateMachining(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Usinagem inválida.');
+  const src = input as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  let total = 0;
+  for (const face of ['A', 'B', 'C', 'D', 'E', 'F']) {
+    const list = src[face];
+    if (list === null || list === undefined || (Array.isArray(list) && !list.length)) { out[face] = null; continue; }
+    if (!Array.isArray(list)) throw new BadRequestException(`Face ${face} inválida.`);
+    out[face] = list.map((op: any, i: number) => {
+      const where = `face ${face}, item ${i + 1}`;
+      if (!op || typeof op !== 'object') throw new BadRequestException(`Usinagem inválida (${where}).`);
+      const t = String(op.t ?? '');
+      if (!FACE_TYPES[face].includes(t)) throw new BadRequestException(`Tipo ${t || '(vazio)'} não existe na face ${face}.`);
+      const extra = { r1: typeof op.r1 === 'string' ? op.r1 : '', r2: typeof op.r2 === 'string' ? op.r2 : '' };
+      if (t.startsWith('F')) {
+        return { t, x: num(op.x, where), y: num(op.y, where), z: num(op.z, where, 0.001), d: num(op.d, where, 0.001), ...extra, ...(op.origin !== undefined ? { origin: op.origin } : {}) };
+      }
+      if (t.startsWith('R')) {
+        return { t, x1: num(op.x1, where), x2: num(op.x2, where), y: num(op.y, where), z: num(op.z, where, 0.001), d: num(op.d, where, 0.001), ...extra };
+      }
+      // Contorno: mantido como veio (só dá para tirar), mas confere o básico.
+      if (!Array.isArray(op.steps)) throw new BadRequestException(`Contorno sem pontos (${where}).`);
+      return op;
+    });
+    total += (out[face] as unknown[]).length;
+  }
+  if (total > 2000) throw new BadRequestException('Usinagens demais na peça.');
+  out.invert = !!src.invert;
+  return out;
+}

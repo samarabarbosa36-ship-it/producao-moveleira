@@ -1,3 +1,4 @@
+import { validateMachining } from './machining-edit';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
 import { LotStatus, Prisma } from '@prisma/client';
 import type { Response } from 'express';
@@ -150,6 +151,23 @@ export class LotsController {
     await this.prisma.piece.update({ where: { id: pieceId }, data });
     await this.audit.log({ userId: me.id, action: 'alterar_fitas', entity: 'piece', entityId: pieceId, details: { peca: p.externalId, ...changes } });
     return { ok: true, changed: Object.keys(changes).length };
+  }
+
+  /**
+   * Alterar as usinagens de uma peça (adicionar, tirar, mudar furos e rasgos; tirar contornos). O G-code usa
+   * na hora a usinagem nova. A anterior fica no log de auditoria e a original no CSV importado.
+   */
+  @Post(':id/pieces/:pieceId/machining')
+  @RequirePermissions('cutplans.manage')
+  async setMachining(@Param('id') id: string, @Param('pieceId') pieceId: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    const p = await this.prisma.piece.findFirst({ where: { id: pieceId, lotId: id }, include: { lot: { select: { status: true } } } });
+    if (!p) throw new NotFoundException('Peça não encontrada.');
+    if (p.lot.status === 'FINALIZADO' || p.lot.status === 'CANCELADO') throw new BadRequestException('O lote já foi encerrado; as usinagens não podem mais ser alteradas.');
+    const machining = validateMachining(body?.machining);
+    const count = (m: unknown) => Object.values((m as Record<string, unknown>) ?? {}).reduce((a: number, v) => a + (Array.isArray(v) ? v.length : 0), 0);
+    await this.prisma.piece.update({ where: { id: pieceId }, data: { machining: machining as Prisma.InputJsonValue } });
+    await this.audit.log({ userId: me.id, action: 'alterar_usinagens', entity: 'piece', entityId: pieceId, details: { peca: p.externalId, antes: p.machining, quantidadeAntes: count(p.machining), quantidadeDepois: count(machining), nota: str(body, 'note', { max: 300 }) } });
+    return { ok: true, operations: count(machining) };
   }
 
   /** Baixa o arquivo CSV original, exatamente como foi importado. */

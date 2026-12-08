@@ -220,6 +220,8 @@ export interface NeedRow {
   bought: boolean;
   warning: string | null;
   projects: string[];
+  /** Só módulos (Pré Montagem): cada módulo do projeto é uma linha, como no Speedy. */
+  module?: { id: string; mid: string | null; lengthMm: number | null; widthMm: number | null; thicknessMm: number | null } | null;
 }
 export interface NeedGroup { operation: string; rows: NeedRow[] }
 
@@ -231,7 +233,10 @@ export function summarize(lines: (ProjectLine & { projectCode?: string })[], pro
     if (l.blocked) continue;
     const g = groups.get(l.operation) ?? new Map<string, NeedRow>();
     groups.set(l.operation, g);
-    const key = `${norm(l.reference)}|${l.unit}|${l.source === 'PECA' || l.source === 'MODULO' ? l.description : ''}`;
+    // Módulo não junta: cada um tem seu ID (M7, M8...) e medidas. O resto junta por referência.
+    const key = l.source === 'MODULO'
+      ? `MOD|${l.projectCode ?? ''}|${l.moduleMid ?? l.moduleRef}|${l.moduleRef}`
+      : `${norm(l.reference)}|${l.unit}|${l.source === 'PECA' ? l.description : ''}`;
     let row = g.get(key);
     if (!row) {
       const p = l.productId ? prodById.get(l.productId) : undefined;
@@ -240,6 +245,7 @@ export function summarize(lines: (ProjectLine & { projectCode?: string })[], pro
         productId: l.productId, productName: l.productName, location: l.location,
         stock: p ? p.stock : null, reserved: p ? p.reserved : null, available: p ? round(p.stock - p.reserved) : null,
         missing: false, bought: false, warning: l.warning, projects: [],
+        module: l.source === 'MODULO' ? { id: l.moduleRef, mid: l.moduleMid, lengthMm: l.lengthMm, widthMm: l.widthMm, thicknessMm: l.thicknessMm } : null,
       };
       g.set(key, row);
     }
@@ -254,6 +260,8 @@ export function summarize(lines: (ProjectLine & { projectCode?: string })[], pro
       operation,
       rows: [...g.values()]
         .map((r) => ({ ...r, missing: r.bought && r.available !== null && r.available < r.quantity }))
-        .sort((a, b) => a.description.localeCompare(b.description, 'pt-BR')),
+        .sort((a, b) => a.description.localeCompare(b.description, 'pt-BR')
+          || (a.projects[0] ?? '').localeCompare(b.projects[0] ?? '', 'pt-BR')
+          || (a.module?.id ?? '').localeCompare(b.module?.id ?? '', 'pt-BR', { numeric: true })),
     }));
 }

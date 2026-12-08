@@ -70,6 +70,13 @@ describe('Projeto do Dinabox -> itens como o Speedy', () => {
     expect(conf.rows.find((r) => r.reference === 'CORR_HAF450_TEL_COMUM')?.warning).toBe('Referência sem cadastro');
   });
 
+  it('Pré Montagem: uma linha por módulo, com ID e medidas (igual ao Speedy)', () => {
+    const pm = summarize(lines, products).find((g) => g.operation === 'Pré Montagem')!;
+    expect(pm.rows.map((r) => [r.module?.id, r.quantity, r.module?.lengthMm, r.module?.widthMm, r.module?.thicknessMm])).toEqual([
+      ['M7', 1, 867.5, 514, 1950], ['M8', 1, 867.5, 514, 1950], ['M9', 1, 867.5, 514, 525], ['M10', 1, 867.5, 514, 525],
+    ]);
+  });
+
   it('marca em vermelho comprado sem saldo', () => {
     const ops = summarize(lines, products);
     const row = (op: string, ref: string) => ops.find((g) => g.operation === op)!.rows.find((r) => r.reference.toUpperCase() === ref.toUpperCase())!;

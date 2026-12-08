@@ -4,6 +4,7 @@ export interface NeedRow {
   reference: string; description: string; unit: string; quantity: number;
   productName: string | null; location: string | null; stock: number | null; reserved: number | null; available: number | null;
   missing: boolean; warning: string | null; projects: string[];
+  module?: { id: string; mid: string | null; lengthMm: number | null; widthMm: number | null; thicknessMm: number | null } | null;
 }
 export interface NeedGroup { operation: string; rows: NeedRow[] }
 
@@ -18,6 +19,8 @@ export function NeedsView({ groups, showProjects }: { groups: NeedGroup[]; showP
   if (!g) return <p className="muted">Nenhum item.</p>;
   const missing = (x: NeedGroup) => x.rows.filter((r) => r.missing).length;
   const warn = (x: NeedGroup) => x.rows.filter((r) => r.warning).length;
+  const mods = g ? g.rows.some((r) => r.module) : false;
+  const mm = (v: number | null | undefined) => (v === null || v === undefined ? '' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }));
   return (
     <>
       <div className="tabs">
@@ -32,7 +35,9 @@ export function NeedsView({ groups, showProjects }: { groups: NeedGroup[]; showP
         <table>
           <thead>
             <tr>
-              <th>Referência</th><th>Descrição</th><th className="num">Quantidade</th><th>Un.</th>
+              <th>Referência</th><th>Descrição</th>
+              {mods && <><th>ID</th><th className="num">Comp.</th><th className="num">Larg.</th><th className="num">Esp.</th><th>Cód. Dinabox</th></>}
+              <th className="num">Quantidade</th><th>Un.</th>
               <th className="num">Estoque</th><th className="num">Reservado</th><th className="num">Disponível</th><th>Local</th>
               {showProjects && <th>Projetos</th>}<th></th>
             </tr>
@@ -42,6 +47,9 @@ export function NeedsView({ groups, showProjects }: { groups: NeedGroup[]; showP
               <tr key={i} className={r.missing ? 'err' : ''}>
                 <td><b>{r.reference}</b></td>
                 <td>{r.description}{r.productName && r.productName.toUpperCase() !== r.description.toUpperCase() && <div className="muted small">{r.productName}</div>}</td>
+                {mods && (r.module
+                  ? <><td><b>{r.module.id}</b></td><td className="num">{mm(r.module.lengthMm)}</td><td className="num">{mm(r.module.widthMm)}</td><td className="num">{mm(r.module.thicknessMm)}</td><td className="small">{r.module.mid}</td></>
+                  : <><td /><td /><td /><td /><td /></>)}
                 <td className="num"><b>{qty(r.quantity, r.unit)}</b></td>
                 <td>{UNIT[r.unit] ?? r.unit}</td>
                 <td className="num">{qty(r.stock, r.unit)}</td>
@@ -55,7 +63,7 @@ export function NeedsView({ groups, showProjects }: { groups: NeedGroup[]; showP
           </tbody>
         </table>
       </div>
-      <p className="muted small">Estoque e reservado vêm do cadastro importado do Speedy. Em vermelho: produto comprado com disponível menor que o necessário.</p>
+      <p className="muted small">Estoque e reservado vêm da tela Estoque. Em vermelho: produto comprado com disponível menor que o necessário.</p>
     </>
   );
 }

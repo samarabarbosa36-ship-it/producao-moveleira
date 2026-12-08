@@ -553,3 +553,36 @@ tr.lot-avaria td:first-child { box-shadow: inset 4px 0 0 #7c3aed; }
 .opt-thumbs svg { height: 190px; width: auto; flex: none; background: #f6f3ee; border: 1px solid #d1d5db; }
 .opt-thumbs .t-pc { fill: #e8eefc; stroke: #2b3fd1; stroke-width: 6; }
 .opt-thumbs .t-off { fill: #c9cfa3; }
+
+/* Estoque */
+.stock-stats { margin-bottom: 16px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.stock-stats .stat { text-align: left; cursor: pointer; font: inherit; }
+.stock-stats div.stat { cursor: default; }
+.stock-stats .stat.on { border-color: var(--accent); background: var(--accent-soft); }
+.stock-layout { display: grid; grid-template-columns: 220px 1fr; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .stock-layout { grid-template-columns: 1fr; } }
+.stock-cats { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 12px; }
+.stock-cats button { display: flex; justify-content: space-between; text-align: left; border: none; background: none; padding: 7px 10px; border-radius: 8px; color: var(--text); }
+.stock-cats button span { color: var(--muted); font-size: 12px; }
+.stock-cats button:hover { background: var(--panel); }
+.stock-cats button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+table.clickable tbody tr { cursor: pointer; }
+table.clickable tbody tr:hover td { background: var(--accent-soft); }
+.stock-kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 8px 0; }
+.stock-kpis > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.stock-kpis span { display: block; font-size: 12px; color: var(--muted); }
+.stock-kpis b { font-size: 18px; }
+.stock-kpis small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.stock-kpis .bad b { color: var(--err); }
+@media (max-width: 800px) { .stock-kpis { grid-template-columns: repeat(3, 1fr); } }
+.stock-move { margin: 12px 0; }
+.shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.shelf { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.shelf-h { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--accent-soft); }
+.shelf-h b { font-size: 16px; }
+.shelf-i { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border: none; border-top: 1px solid var(--border); border-radius: 0; background: none; padding: 6px 12px; font-size: 13px; }
+.shelf-i small { display: block; color: var(--muted); font-size: 11px; }
+.shelf-i b { white-space: nowrap; }
+.shelf-i:hover { background: var(--accent-soft); }
+.shelf-i.bad b { color: var(--err); }
+.shelf-i.low b { color: var(--warn); }

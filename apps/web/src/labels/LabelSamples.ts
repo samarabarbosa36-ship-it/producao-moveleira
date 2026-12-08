@@ -1,7 +1,7 @@
 import type { LabelElement, LabelItem } from './LabelRender';
 
 /** Dados de exemplo só para a pré-visualização dos modelos (não vêm de nenhum lote). */
-export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO' | 'VOLUME', LabelItem> = {
+export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO', LabelItem> = {
   PECA: {
     key: 'exemplo',
     vars: {
@@ -20,6 +20,14 @@ export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO' | 'VOLUME', LabelItem> = {
       DESCRICAO: 'Torres', CONTEUDO: 'M9 Torre; M10 Torre; 4 peças; Parafuso 4.0 x 45 mm ×36', MODULOS: 'M9, M10', QTD_ITENS: '7', DATA: new Date().toLocaleDateString('pt-BR'),
     },
     piece: { lengthMm: 100, widthMm: 50, edges: { top: false, bottom: false, left: false, right: false } },
+  },
+  MODULO: {
+    key: 'exemplo',
+    vars: {
+      CLIENTE: 'Cliente exemplo', PROJETO_CODIGO: '1234', PROJETO_NOME: 'Cozinha', AMBIENTE: 'Cozinha', MODULO: 'M7', MODULO_NOME: 'Torre',
+      LARGURA: '868', ALTURA: '1950', PROFUNDIDADE: '514', MEDIDAS: '868 × 1950 × 514', QTD_PECAS: '43', MODULO_CODIGO: '1234.M7', COPIA: '1/1', DATA: new Date().toLocaleDateString('pt-BR'),
+    },
+    piece: { lengthMm: 868, widthMm: 1950, edges: { top: false, bottom: false, left: false, right: false } },
   },
   RETALHO: {
     key: 'exemplo',

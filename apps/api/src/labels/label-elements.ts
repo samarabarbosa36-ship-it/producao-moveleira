@@ -94,6 +94,22 @@ export const LABEL_VARIABLES = {
     ['QTD_ITENS', 'Quantidade de itens no volume'],
     ['DATA', 'Data de impressão'],
   ],
+  MODULO: [
+    ['CLIENTE', 'Cliente'],
+    ['PROJETO_CODIGO', 'Código do projeto'],
+    ['PROJETO_NOME', 'Nome do projeto'],
+    ['AMBIENTE', 'Ambiente (descrição do projeto no Dinabox)'],
+    ['MODULO', 'ID do módulo (M7, M8...)'],
+    ['MODULO_NOME', 'Nome do módulo (Torre, Balcão...)'],
+    ['LARGURA', 'Largura do módulo (mm)'],
+    ['ALTURA', 'Altura do módulo (mm)'],
+    ['PROFUNDIDADE', 'Profundidade do módulo (mm)'],
+    ['MEDIDAS', 'Largura × altura × profundidade'],
+    ['QTD_PECAS', 'Quantidade de peças do módulo'],
+    ['MODULO_CODIGO', 'Código do módulo (projeto.módulo), vai no código de barras'],
+    ['COPIA', 'Unidade / quantidade (módulo repetido)'],
+    ['DATA', 'Data de impressão'],
+  ],
 } as const;
 
 const fin = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
@@ -208,6 +224,20 @@ export const DEFAULT_VOLUME: LabelElement[] = [
   { id: 'bar', type: 'barcode', x: 2, y: 31, w: 74, h: 16, value: '{{VOLUME_CODIGO}}', showValue: true },
   T('data', 78, 44, 20, 3, '{{DATA}}', { fontSize: 6, align: 'right' }),
 ];
+/** Etiqueta do módulo pré-montado 100 × 50 mm: ID grande, nome, medidas, projeto e código de barras para a embalagem. */
+export const DEFAULT_MODULO: LabelElement[] = [
+  T('cli', 0, 0, 100, 6.5, '{{CLIENTE}}', { fontSize: 12, bold: true, invert: true }),
+  T('proj', 2, 7.2, 70, 4, '{{PROJETO_CODIGO}} {{PROJETO_NOME}}', { fontSize: 8.5, bold: true }),
+  T('amb', 2, 11.4, 70, 3.4, '{{AMBIENTE}}', { fontSize: 7 }),
+  T('nome', 2, 15.4, 70, 5, '{{MODULO_NOME}}', { fontSize: 12, bold: true }),
+  T('med', 2, 21, 70, 4.4, 'L × A × P: {{MEDIDAS}} mm', { fontSize: 9, bold: true }),
+  T('pc', 2, 25.8, 70, 3.4, '{{QTD_PECAS}} peças · {{COPIA}} · {{DATA}}', { fontSize: 7 }),
+  { id: 'mbox', type: 'rect', x: 74, y: 7.2, w: 24, h: 22, strokeMm: 0.5 },
+  T('mod-l', 74, 7.8, 24, 3, 'MÓDULO', { fontSize: 7, bold: true, align: 'center' }),
+  T('mod', 74, 12, 24, 12, '{{MODULO}}', { fontSize: 26, bold: true, align: 'center' }),
+  { id: 'bar', type: 'barcode', x: 2, y: 31, w: 96, h: 16.5, value: '{{MODULO_CODIGO}}', showValue: true },
+];
+
 const VOLUME_LOGO: LabelElement[] = [...DEFAULT_VOLUME, { id: 'logo', type: 'image', x: 80, y: 31, w: 16, h: 12 }];
 
 // ---------- Galeria de modelos prontos (100 × 50 mm) ----------
@@ -215,7 +245,7 @@ const VOLUME_LOGO: LabelElement[] = [...DEFAULT_VOLUME, { id: 'logo', type: 'ima
 
 export interface LabelPreset {
   key: string;
-  type: 'PECA' | 'RETALHO' | 'VOLUME';
+  type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO';
   name: string;
   description: string;
   elements: LabelElement[];
@@ -336,5 +366,6 @@ export const LABEL_PRESETS: LabelPreset[] = [
   { key: 'retalho-padrao', type: 'RETALHO', name: 'Retalho completo (padrão)', description: 'Código, material, medida, origem, local e QR.', elements: DEFAULT_RETALHO },
   { key: 'volume-padrao', type: 'VOLUME', name: 'Volume (padrão)', description: 'Cliente, projeto, número do volume grande, conteúdo e código de barras para o carregamento.', elements: DEFAULT_VOLUME },
   { key: 'volume-logo', type: 'VOLUME', name: 'Volume com logo', description: 'O mesmo do padrão, com a logo da Paracatu Madeiras ao lado do código de barras.', elements: VOLUME_LOGO },
+  { key: 'modulo-padrao', type: 'MODULO', name: 'Módulo (padrão)', description: 'ID do módulo grande, nome, medidas, projeto e código de barras para bipar na embalagem.', elements: DEFAULT_MODULO },
   { key: 'retalho-grande', type: 'RETALHO', name: 'Retalho medida grande', description: 'Medida bem grande para achar o retalho de longe na pilha.', elements: RETALHO_GRANDE },
 ];

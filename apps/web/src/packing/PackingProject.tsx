@@ -78,6 +78,15 @@ export default function PackingProject() {
       } else {
         if (!vol || vol.status !== 'ABERTO') throw new Error('Abra um volume antes de bipar.');
         const r = await api.post<any>(`/packing/volumes/${vol.id}/scan`, { code: c });
+        if (r.module) {
+          const m = r.module;
+          beep(r.result === 'ok' ? 'ok' : 'warn');
+          setFb(r.result === 'ok'
+            ? { kind: 'ok', title: `Módulo ${m.reference} ${m.description} → volume ${vol.number}`, detail: m.size ? `${m.size} mm` : undefined }
+            : { kind: 'warn', title: `Módulo ${m.reference} já está no volume ${r.volume?.number ?? '?'}` });
+          reload();
+          return;
+        }
         const p = r.piece;
         const dims = `${fmtMm(p.lengthMm)} × ${fmtMm(p.widthMm)} × ${fmtMm(p.thicknessMm)} mm${p.moduleCode ? ` · ${p.moduleCode}` : ''}`;
         beep(r.result === 'ok' ? 'ok' : 'warn');
@@ -98,7 +107,7 @@ export default function PackingProject() {
   if (!data) return <div><ErrorBox error={error} /><Loading show={loading} /></div>;
   const left = data.expected.filter((e) => e.packed < e.quantity - 1e-9);
   const shown = showPacked ? data.expected : left;
-  const groups: [string, Expected['kind']][] = [['Módulos (Pré Montagem)', 'MODULO'], ['Peças soltas (bipar a etiqueta)', 'PECA'], ['Ferragens e comprados', 'ITEM']];
+  const groups: [string, Expected['kind']][] = [['Módulos (Pré Montagem): bipe a etiqueta do módulo', 'MODULO'], ['Peças soltas (bipar a etiqueta)', 'PECA'], ['Ferragens e comprados', 'ITEM']];
   const shipped = volumes.filter((v) => v.status === 'EXPEDIDO').length;
   const closed = volumes.filter((v) => v.status !== 'ABERTO').length;
 
@@ -112,6 +121,7 @@ export default function PackingProject() {
         </div>
         <div className="row">
           <Link className="btn" to={`/embalagem/${id}/romaneio`}>Romaneio</Link>
+          {data.expected.some((e) => e.kind === 'MODULO') && <button onClick={() => window.open(`/etiquetas/imprimir?tipo=MODULO&projeto=${id}`, '_blank')}>Etiquetas dos módulos</button>}
           <button disabled={!closed} onClick={() => printLabels(`projeto=${id}`)}>Etiquetas dos volumes fechados</button>
         </div>
       </div>
@@ -185,8 +195,8 @@ export default function PackingProject() {
                 {vol.description && <div><b>{vol.description}</b></div>}
                 {vol.status === 'ABERTO' && edit && (
                   <>
-                    <label className="f" style={{ marginTop: 10 }}>Bipe a etiqueta da peça
-                      <input ref={input} className="scan-input" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && scan()} autoComplete="off" inputMode="numeric" placeholder="código de barras da peça" />
+                    <label className="f" style={{ marginTop: 10 }}>Bipe a etiqueta da peça ou do módulo
+                      <input ref={input} className="scan-input" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && scan()} autoComplete="off" placeholder="peça ou módulo" />
                     </label>
                     {fb && <div className={`scan-fb ${fb.kind}`}><div className="scan-fb-title">{fb.kind === 'ok' ? '✓ ' : fb.kind === 'err' ? '✕ ' : '! '}{fb.title}</div>{fb.detail && <div>{fb.detail}</div>}</div>}
                   </>

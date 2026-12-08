@@ -170,6 +170,24 @@ describe('Embalagem e carregamento (banco real)', () => {
     expect(re).toMatchObject({ status: 'ABERTO', shippedAt: null });
   });
 
+  it('etiqueta do módulo: bipada na embalagem põe o módulo no volume', async () => {
+    const lab = (await api().get(`/api/module-labels?projectId=${projectId}`).set(as('op')).expect(200)).body;
+    expect(lab.items.map((i: any) => i.vars.MODULO)).toEqual(['M7', 'M8', 'M9', 'M10']);
+    const m7 = lab.items[0].vars;
+    expect(m7).toMatchObject({ MODULO_CODIGO: '0717815036.M7', MODULO_NOME: 'Torre', QTD_PECAS: '43', COPIA: '1/1' });
+    const tpl = (await api().get('/api/label-templates?type=MODULO').set(as('op')).expect(200)).body;
+    expect(tpl[0]).toMatchObject({ type: 'MODULO', isDefault: true });
+    const v = (await api().post(`/api/packing/projects/${projectId}/volumes`).set(as('op')).send({}).expect(201)).body;
+    const ok = (await api().post(`/api/packing/volumes/${v.id}/scan`).set(as('op')).send({ code: '0717815036.M7' }).expect(201)).body;
+    expect(ok).toMatchObject({ result: 'ok', module: { reference: 'M7' }, volume: { number: v.number } });
+    const again = (await api().post(`/api/packing/volumes/${v.id}/scan`).set(as('op')).send({ code: '0717815036.M7' }).expect(201)).body;
+    expect(again).toMatchObject({ result: 'repeated', volume: { number: v.number } });
+    // M9 já foi embalado pelo botão no volume 1.
+    expect((await api().post(`/api/packing/volumes/${v.id}/scan`).set(as('op')).send({ code: '0717815036.M9' }).expect(201)).body).toMatchObject({ result: 'repeated', volume: { number: 1 } });
+    await api().post(`/api/packing/volumes/${v.id}/scan`).set(as('op')).send({ code: '9999.M7' }).expect(400);
+    await api().post(`/api/packing/volumes/${v.id}/scan`).set(as('op')).send({ code: '0717815036.M99' }).expect(404);
+  });
+
   it('resumo do conteúdo para a etiqueta', () => {
     expect(contentSummary([
       { kind: 'MODULO', reference: 'M9', description: 'Torre', quantity: 1, unit: 'un' },

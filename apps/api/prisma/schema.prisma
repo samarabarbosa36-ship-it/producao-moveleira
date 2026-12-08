@@ -45,6 +45,7 @@ model User {
   ticketComments   TicketComment[]
   secondSidesSent  SecondSide[]       @relation("SecondSideCreatedBy")
   secondSidesDone  SecondSide[]       @relation("SecondSideDoneBy")
+  dinaboxImports   DinaboxImport[]
 }
 
 model AuditLog {
@@ -126,7 +127,8 @@ model Project {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  lots Lot[]
+  lots           Lot[]
+  dinaboxImports DinaboxImport[]
 }
 
 // Modelo de importação reutilizável: campo do sistema -> nomes de coluna aceitos.
@@ -652,4 +654,126 @@ model SecondSide {
 
   @@unique([pieceId, face])
   @@index([status])
+}
+
+// ---------- Cadastro de produtos e roteiro (vindos do Speedy) ----------
+
+// Etapa / lista da fábrica (Corte, Duplagem, Almoxarifado, Chapas e Fitas de borda...). Cada item do projeto vai para uma.
+model Operation {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  sequence  Int?
+  sector    String?
+  notes     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+enum ProductKind {
+  FABRICADO
+  COMPRADO
+}
+
+// Produto do cadastro, identificado pela referência que vem do Dinabox (CH15_BRANCO TX, PAR40X45...).
+// No Speedy a mesma referência às vezes aparece em mais de um produto: por isso não é única aqui.
+model Product {
+  id           String         @id @default(uuid())
+  code         String // referência
+  name         String
+  kind         ProductKind
+  family       String?
+  unit         String         @default("un")
+  location     String? // endereço no almoxarifado (H3, G3...)
+  // Saldos copiados do Speedy na importação do cadastro. Reserva e baixa automáticas ficam para a fase do estoque.
+  stock        Decimal        @default(0) @db.Decimal(14, 4)
+  reserved     Decimal        @default(0) @db.Decimal(14, 4)
+  reorderPoint Decimal?       @db.Decimal(14, 4)
+  active       Boolean        @default(true)
+  speedyCod    Int?           @unique // código do produto no Speedy (para reimportar sem duplicar)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  routes       ProductRoute[]
+
+  @@index([code])
+}
+
+// Roteiro do produto ("estrutura" do Speedy): para qual etapa vai, com que nome.
+model ProductRoute {
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String
+  operation String // nome da etapa (Operation.name)
+  packaging Boolean @default(false) // vai para a embalagem
+  notes     String?
+  sort      Int     @default(0)
+
+  @@index([productId])
+}
+
+enum RuleField {
+  REFERENCIA
+  DESCRICAO
+  ACABAMENTO
+  PRIMEIRA_MEDIDA
+}
+
+enum RuleMatch {
+  IGUAL
+  COMECA
+  CONTEM
+}
+
+// Regra aplicada ao importar um projeto do Dinabox ("alterar parâmetros de importação" do Speedy):
+// troca a referência, bloqueia o item, muda a descrição ou a etapa.
+model ImportRule {
+  id           String       @id @default(uuid())
+  sort         Int
+  description  String?
+  field        RuleField
+  match        RuleMatch
+  value        String
+  field2       RuleField?
+  match2       RuleMatch?
+  value2       String?
+  block        Boolean      @default(false)
+  newReference String?
+  newKind      ProductKind?
+  descFrom     String?
+  descTo       String?
+  newOperation String?
+  active       Boolean      @default(true)
+  speedyCd     Int?         @unique
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([sort])
+}
+
+// ---------- Dinabox ----------
+
+// Login do Dinabox usado para buscar os projetos (uma linha só). A senha fica cifrada com a chave do servidor.
+model DinaboxSettings {
+  id          Int      @id @default(1)
+  username    String
+  passwordEnc String
+  // Etapas para itens sem cadastro (no Speedy: Conferir FABRICADO / Conferir COMPRADO).
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+// Cada vez que um projeto é buscado no Dinabox (ou enviado como pedido.json) guardamos o JSON inteiro, sem mexer.
+model DinaboxImport {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id])
+  dinaboxId   String
+  version     Int?
+  source      String // "api" ou "arquivo"
+  raw         Json
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([projectId, createdAt])
 }

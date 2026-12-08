@@ -1,0 +1,163 @@
+import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
+import { PrismaService } from '../common/prisma.service';
+import { AuditService } from '../common/audit.service';
+import { CatalogService } from '../catalog/catalog.service';
+import { buildLines, explodeProject, summarize } from './explode';
+
+/** Endereço da API do Dinabox, o mesmo que o plugin do Speedy usa. */
+const BASE = () => (process.env.DINABOX_URL ?? 'https://www.dinabox.app/api/v1').replace(/\/$/, '');
+
+// A senha do Dinabox fica cifrada com uma chave derivada do segredo do servidor (JWT_SECRET).
+const key = () => createHash('sha256').update(`${process.env.JWT_SECRET ?? ''}:dinabox`).digest();
+export function encrypt(text: string): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', key(), iv);
+  const enc = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+  return [iv, c.getAuthTag(), enc].map((b) => b.toString('base64')).join('.');
+}
+export function decrypt(blob: string): string {
+  const [iv, tag, enc] = blob.split('.').map((s) => Buffer.from(s, 'base64'));
+  const d = createDecipheriv('aes-256-gcm', key(), iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(enc), d.final()]).toString('utf8');
+}
+
+@Injectable()
+export class DinaboxService {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly catalog: CatalogService) {}
+
+  async getSettings() {
+    const s = await this.prisma.dinaboxSettings.findUnique({ where: { id: 1 } });
+    return { username: s?.username ?? '', hasPassword: !!s?.passwordEnc, updatedAt: s?.updatedAt ?? null };
+  }
+
+  async saveSettings(username: string, password: string | null, userId: string) {
+    const current = await this.prisma.dinaboxSettings.findUnique({ where: { id: 1 } });
+    if (!password && !current) throw new BadRequestException('Informe a senha do Dinabox.');
+    const passwordEnc = password ? encrypt(password) : current!.passwordEnc;
+    await this.prisma.dinaboxSettings.upsert({
+      where: { id: 1 }, create: { id: 1, username, passwordEnc, updatedById: userId }, update: { username, passwordEnc, updatedById: userId },
+    });
+    await this.audit.log({ userId, action: 'alterar-login-dinabox', entity: 'dinabox', details: { username, senhaAlterada: !!password } });
+    return this.getSettings();
+  }
+
+  private async token(): Promise<string> {
+    const s = await this.prisma.dinaboxSettings.findUnique({ where: { id: 1 } });
+    if (!s) throw new BadRequestException('Cadastre o usuário e a senha do Dinabox em Configurações > Dinabox.');
+    let password: string;
+    try {
+      password = decrypt(s.passwordEnc);
+    } catch {
+      throw new BadRequestException('Não foi possível ler a senha salva do Dinabox (a chave do servidor mudou). Cadastre a senha de novo.');
+    }
+    const res = await this.call(`${BASE()}/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8' },
+      body: new URLSearchParams({ username: s.username, password }).toString(),
+    });
+    const body: any = await res.json().catch(() => null);
+    if (!res.ok || !body?.token) throw new BadGatewayException('O Dinabox recusou o login. Confira o usuário e a senha em Configurações > Dinabox.');
+    return String(body.token);
+  }
+
+  private async call(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(60_000) });
+    } catch {
+      throw new BadGatewayException('Não foi possível falar com o Dinabox. Verifique a internet do servidor.');
+    }
+  }
+
+  async testLogin() {
+    await this.token();
+    return { ok: true };
+  }
+
+  /** Busca o projeto pelo código do Dinabox, guarda o JSON e devolve o projeto do sistema. */
+  async importFromApi(code: string, userId: string) {
+    const clean = code.trim();
+    if (!/^\d{4,20}$/.test(clean)) throw new BadRequestException('O código do projeto do Dinabox tem só números (ex.: 0717815036).');
+    const token = await this.token();
+    const res = await this.call(`${BASE()}/project?project_id=${encodeURIComponent(clean)}`, {
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    });
+    const body: any = await res.json().catch(() => null);
+    if (!res.ok || !body?.project_id) {
+      throw new BadGatewayException(res.status === 404 || !body?.project_id ? `O Dinabox não encontrou o projeto ${clean}.` : `O Dinabox respondeu com erro ${res.status}.`);
+    }
+    return this.saveProject(body, 'api', userId);
+  }
+
+  async saveProject(raw: any, source: 'api' | 'arquivo', userId: string) {
+    if (!raw?.project_id || !Array.isArray(raw.woodwork)) {
+      throw new BadRequestException('Este arquivo não é um projeto do Dinabox (falta project_id ou woodwork). Envie o pedido.json.');
+    }
+    const code = String(raw.project_id).trim();
+    const name = String(raw.project_description ?? '').trim() || `Projeto ${code}`;
+    const client = String(raw.project_customer_name ?? '').trim() || null;
+    const project = await this.prisma.project.upsert({
+      where: { code },
+      create: { code, name, client },
+      update: { name, ...(client ? { client } : {}) },
+    });
+    const imp = await this.prisma.dinaboxImport.create({
+      data: {
+        projectId: project.id, dinaboxId: code, version: Number.isFinite(Number(raw.project_version)) ? Number(raw.project_version) : null,
+        source, raw, createdById: userId,
+      },
+    });
+    await this.audit.log({ userId, action: 'importar-dinabox', entity: 'project', entityId: project.id, details: { code, versao: imp.version, origem: source } });
+    return { projectId: project.id, importId: imp.id, code, name, client };
+  }
+
+  private async latest(projectId: string) {
+    const imp = await this.prisma.dinaboxImport.findFirst({ where: { projectId }, orderBy: { createdAt: 'desc' }, include: { project: true, createdBy: { select: { name: true } } } });
+    if (!imp) throw new NotFoundException('Este projeto ainda não foi buscado no Dinabox.');
+    return imp;
+  }
+
+  /** Itens do projeto (com regras e roteiro do cadastro atual) e o resumo por etapa. */
+  async projectItems(projectId: string) {
+    const imp = await this.latest(projectId);
+    const cat = await this.catalog.forExplode();
+    const lines = buildLines(explodeProject(imp.raw), cat.rules, cat.products).map((l) => ({ ...l, projectCode: imp.project.code }));
+    const raw = imp.raw as any;
+    return {
+      import: { id: imp.id, version: imp.version, source: imp.source, createdAt: imp.createdAt, createdBy: imp.createdBy.name },
+      project: {
+        id: imp.project.id, code: imp.project.code, name: imp.project.name, client: imp.project.client,
+        author: raw.project_author_name ?? null, status: raw.project_status ?? null, lastModified: raw.project_last_modified ?? null,
+        modules: (raw.woodwork ?? []).length,
+      },
+      catalogEmpty: cat.products.length === 0,
+      lines,
+      groups: summarize(lines, cat.products, cat.operationOrder),
+    };
+  }
+
+  /** Lista combinada de vários projetos (ex.: os cômodos de um mesmo cliente, antes de montar o lote). */
+  async needs(projectIds: string[]) {
+    if (!projectIds.length) throw new BadRequestException('Escolha pelo menos um projeto.');
+    const cat = await this.catalog.forExplode();
+    const all = [];
+    const projects = [];
+    for (const id of projectIds) {
+      const imp = await this.latest(id);
+      projects.push({ id, code: imp.project.code, name: imp.project.name, client: imp.project.client });
+      all.push(...buildLines(explodeProject(imp.raw), cat.rules, cat.products).map((l) => ({ ...l, projectCode: imp.project.code })));
+    }
+    return { projects, groups: summarize(all, cat.products, cat.operationOrder) };
+  }
+
+  /** Projetos que já vieram do Dinabox, com a última busca. */
+  async listProjects() {
+    const rows = await this.prisma.project.findMany({
+      where: { dinaboxImports: { some: {} } },
+      include: { dinaboxImports: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, version: true, source: true } }, _count: { select: { lots: true } } },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return rows.map(({ dinaboxImports, ...p }) => ({ ...p, lastImport: dinaboxImports[0] ?? null }));
+  }
+}

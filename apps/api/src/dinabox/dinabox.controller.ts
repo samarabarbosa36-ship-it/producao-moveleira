@@ -1,0 +1,61 @@
+import { Body, Controller, Get, Param, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
+import { str } from '../common/http';
+import { parseJsonFile } from '../catalog/catalog.controller';
+import { DinaboxService } from './dinabox.service';
+
+@Controller('dinabox')
+export class DinaboxController {
+  constructor(private readonly svc: DinaboxService) {}
+
+  @Get('settings')
+  @RequirePermissions('dinabox.settings')
+  settings() {
+    return this.svc.getSettings();
+  }
+
+  @Put('settings')
+  @RequirePermissions('dinabox.settings')
+  save(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.saveSettings(str(body, 'username', { required: true, max: 200 })!, str(body, 'password', { max: 200 }), me.id);
+  }
+
+  @Post('settings/test')
+  @RequirePermissions('dinabox.settings')
+  test() {
+    return this.svc.testLogin();
+  }
+
+  @Get('projects')
+  @RequirePermissions('dinabox.import')
+  list() {
+    return this.svc.listProjects();
+  }
+
+  @Post('projects')
+  @RequirePermissions('dinabox.import')
+  importApi(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.importFromApi(str(body, 'code', { required: true, max: 30 })!, me.id);
+  }
+
+  @Post('projects/file')
+  @RequirePermissions('dinabox.import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 30 * 1024 * 1024 } }))
+  importFile(@UploadedFile() file: Express.Multer.File, @CurrentUser() me: AuthUser) {
+    return this.svc.saveProject(parseJsonFile(file), 'arquivo', me.id);
+  }
+
+  @Get('projects/:id')
+  @RequirePermissions('dinabox.import')
+  items(@Param('id') id: string) {
+    return this.svc.projectItems(id);
+  }
+
+  @Post('needs')
+  @RequirePermissions('dinabox.import')
+  needs(@Body() body: any) {
+    const ids = Array.isArray(body?.projectIds) ? body.projectIds.filter((x: unknown) => typeof x === 'string').slice(0, 50) : [];
+    return this.svc.needs(ids);
+  }
+}

@@ -16,8 +16,8 @@
  *   aresta (o Lacut faz assim); rasgo com 2 passadas da fresa de 6 mm para 7 mm de largura, passando 1 mm das pontas;
  * - números com 3 casas, só os eixos que mudam, F só quando muda (e de novo depois de cada troca de ferramenta).
  *
- * O que o Lacut faz e este gerador ainda NÃO faz igual: o Lacut aproveita a mesma linha de corte entre duas peças
- * vizinhas (corte comum); aqui cada peça grande é cortada com o próprio contorno (a fresa repassa a linha comum).
+ * Corte único (08/12): peças a uma fresa de distância têm a linha comum cortada uma vez só, como o Lacut (ver
+ * common-cut.ts). Configurável em machining.gcode.commonCut.
  * Conferido em 04/12 contra a exportação completa do Lacut da fábrica (80 exportações, 1229 .nc, 54 CSVs):
  * - contornos C1/C2 ("Usinagem linha"): centro da fresa sobre os pontos do Speedy. Fechado: rampa no fim da volta
  *   e repasse (porta 0007). Aberto (linhas de rebaixo, recortes, curvas): começa a 50 mm, desce voltando pelo
@@ -36,6 +36,7 @@
 
 import { pieceShape, polyDistance, turnPoint } from './shape';
 import { placedParts } from './optimizer';
+import { commonGroups, coverPaths } from './common-cut';
 
 export type Pt = [number, number];
 
@@ -65,6 +66,7 @@ export interface GcodeSettings {
   // 20 mm ficam encostados no zero e a peça encosta neles (sem a fresa passar do zero para fora da mesa).
   secondSideX0: number;
   secondSideY0: number;
+  commonCut: number; // 1 = corte único na linha entre peças vizinhas (Lacut); 0 = cada peça com o próprio contorno
 }
 
 export const LACUT_DEFAULTS: GcodeSettings = {
@@ -88,6 +90,7 @@ export const LACUT_DEFAULTS: GcodeSettings = {
   parkY: 2750,
   secondSideX0: 20,
   secondSideY0: 20,
+  commonCut: 1,
 };
 
 /** Junta o que estiver salvo em machine.machining.gcode com os padrões do Lacut. */
@@ -142,7 +145,7 @@ export interface GcodeResult {
   lines: string[];
   errors: string[]; // impedem o arquivo
   warnings: string[]; // o arquivo sai, mas falta algo
-  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number };
+  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; commonLines: number };
 }
 
 const CM = 10;
@@ -440,7 +443,7 @@ function grooveJob(w: Writer, g: Groove, r: number, zApproach: number, s: GcodeS
 export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings = LACUT_DEFAULTS): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0 };
+  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, commonLines: 0 };
   const router = machine.router;
   if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
   const r = router ? router.diameterMm / 2 : 3;
@@ -745,8 +748,31 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     if (bigs.length) {
       w.raw('(#### Corte ####)');
       useTool(router, true);
-      const loops = bigs.map((x) => makeLoop(x.path ?? sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
-      for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s);
+      // Peças a uma fresa de distância uma da outra: a linha entre elas é cortada uma vez só (corte único).
+      const plain = s.commonCut ? bigs.filter((x) => !x.path) : [];
+      const { groups, segs } = commonGroups(plain.map((x) => ({ x0: x.x0 - r, y0: x.y0 - r, x1: x.x1 + r, y1: x.y1 + r })));
+      const shared = groups.filter((g) => g.length > 1);
+      const inShared = new Set(shared.flat().map((i) => plain[i]));
+      const loops = bigs.filter((x) => !inShared.has(x)).map((x) => makeLoop(x.path ?? sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
+      const jobs: Job[] = loops.map((loop) => [{ start: loop.start, end: loop.path[0], run: () => cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s) }]);
+      for (const g of shared) {
+        const mine = new Set(g);
+        const gsegs = segs.filter((sg) => [...sg.rects].some((i) => mine.has(i)));
+        stats.commonLines++; // grupos de peças com corte único
+        for (const path of coverPaths(gsegs, w.pos())) {
+          const closed = path.length > 2 && same(path[0], path[path.length - 1]);
+          if (closed) {
+            const loop = makeLoop(path, s.rampLengthMm);
+            jobs.push([{ start: loop.start, end: loop.path[0], run: () => cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s) }]);
+          } else {
+            jobs.push([path, [...path].reverse()].map((pp) => ({
+              start: openRamp(pp, s.rampLengthMm).start, end: pp[pp.length - 1],
+              run: () => cutOpen(w, pp, zApproachAll, s.cutZ, s.cutFeed, s),
+            })));
+          }
+        }
+      }
+      runNearest(jobs, w);
     }
     // 6) Retalhos: cortados no tamanho do plano (fresa por fora, como as peças), para sair da mesa prontos para guardar.
     const offPaths: Pt[][] = [];

@@ -55,6 +55,7 @@ const GCODE: [string, string, number][] = [
   ['smallCutFeed', 'Avanço do acabamento (peça pequena)', 8000],
   ['grooveFeed', 'Avanço do rasgo', 12000],
   ['rampLengthMm', 'Comprimento da rampa (mm)', 50],
+  ['commonCut', 'Corte único na linha entre peças vizinhas (1 = sim, 0 = não)', 1],
   ['secondSideX0', 'Usinar do outro lado: canto da peça em X (mm a partir do zero)', 20],
   ['secondSideY0', 'Usinar do outro lado: canto da peça em Y (mm a partir do zero)', 20],
 ];

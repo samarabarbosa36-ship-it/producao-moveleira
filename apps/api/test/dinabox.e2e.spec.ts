@@ -203,6 +203,15 @@ describe('Dinabox (banco real)', () => {
     expect(div).toMatchObject({ moduleCode: 'M8', pieceCode: 'P3', materialRaw: 'Branco TX 15mm', edgeLeft: '0.45 Poente', drillingB: `b${div.externalId}` });
     expect([Number(div.lengthMm), Number(div.widthMm)]).toEqual([1920, 514]); // igual ao Lote 83_Corte.csv
     expect((div.machining as any).A.length).toBeGreaterThan(0);
+    // Editar usinagens da peça (plano de corte): tira tudo da face A e põe um furo; tipo errado é recusado.
+    const url = `/api/lots/${done.lotId}/pieces/${div.id}/machining`;
+    await api().post(url).set(as('op')).send({ machining: {} }).expect(403);
+    await api().post(url).set(as('proj')).send({ machining: { A: [{ t: 'F3', x: 1, y: 1, z: 1, d: 1 }] } }).expect(400);
+    const m = { ...(div.machining as any), A: [{ t: 'F1', x: 25.7, y: 50, z: 1.2, d: 0.5 }] };
+    expect((await api().post(url).set(as('proj')).send({ machining: m, note: 'teste' }).expect(201)).body.operations).toBe(1 + ((div.machining as any).B?.length ?? 0));
+    const after = await prisma.piece.findUniqueOrThrow({ where: { id: div.id } });
+    expect((after.machining as any).A).toEqual([{ t: 'F1', x: 25.7, y: 50, z: 1.2, d: 0.5, r1: '', r2: '' }]);
+    expect(await prisma.auditLog.count({ where: { action: 'alterar_usinagens', entityId: div.id } })).toBe(1);
     // Mesmo número de lote não pode repetir; próximo número sugerido.
     await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(400);
     expect((await api().get('/api/dinabox/next-lot-code').set(as('proj')).expect(200)).body.code).toBe('901');

@@ -6,6 +6,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal, Pager, STATUS_LABEL, LotKindBadge, StatusBadge } from '../ui';
 import MachiningView from '../MachiningView';
 import EdgeEditor from '../EdgeEditor';
+import MachiningEditor from '../MachiningEditor';
 import ProductionLine, { PHASES, phaseIndex } from '../ProductionLine';
 
 const PAGE = 100;
@@ -220,25 +221,7 @@ export function PieceModal({ lotId, pieceId, onClose, onChanged }: { lotId: stri
           <h3 style={{ marginTop: 16 }}>Fitas</h3>
           <EdgeEditor key={p.id} lotId={lotId} piece={p} canEdit={can('cutplans.manage')} onSaved={() => { reload(); onChanged?.(); }} />
           <h3 style={{ marginTop: 16 }}>Usinagens ({ops.length})</h3>
-          {ops.length > 0 && <MachiningView piece={p} />}
-          <p className="muted small">Tabela com os valores exatamente como vieram do arquivo.</p>
-          {ops.length > 0 && (
-            <div className="table-wrap" style={{ maxHeight: 260 }}>
-              <table>
-                <thead><tr><th>Face</th><th>Tipo</th><th className="num">x</th><th className="num">y</th><th className="num">z</th><th className="num">d</th><th>Outros</th></tr></thead>
-                <tbody>
-                  {ops.map(([face, op], i) => (
-                    <tr key={i}>
-                      <td>{face}</td><td>{op.t}</td>
-                      <td className="num">{op.x ?? (op.x1 !== undefined ? `${op.x1}–${op.x2}` : '')}</td>
-                      <td className="num">{op.y}</td><td className="num">{op.z}</td><td className="num">{op.d}</td>
-                      <td className="small mono">{Object.entries(op).filter(([k]) => !['t', 'x', 'y', 'z', 'd', 'x1', 'x2'].includes(k)).map(([k, v]) => k === 'steps' ? `steps: ${(v as unknown[]).length} pontos` : `${k}: ${JSON.stringify(v)}`).join(' · ')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <MachiningEditor key={`${p.id}-${JSON.stringify(p.machining).length}`} lotId={lotId} piece={p} canEdit={can('cutplans.manage')} onSaved={() => { reload(); onChanged?.(); }} />
           <details style={{ marginTop: 12 }}>
             <summary>Linha original do CSV</summary>
             <dl className="kv small" style={{ marginTop: 8 }}>

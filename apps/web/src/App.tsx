@@ -31,6 +31,7 @@ import DinaboxProject from './dinabox/DinaboxProject';
 import DinaboxNeeds from './dinabox/DinaboxNeeds';
 import DinaboxSettings from './dinabox/DinaboxSettings';
 import Catalog from './dinabox/Catalog';
+import Stock from './stock/Stock';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor',
@@ -78,6 +79,7 @@ export default function App() {
       ['/chamados', 'Chamados', 'chamados', seeTickets],
     ]],
     ['Estoque', [
+      ['/estoque', 'Estoque', 'estoque', can('stock.view')],
       ['/retalhos', 'Retalhos', 'retalhos', can('offcuts.view')],
       ['/materiais', 'Materiais', 'materiais', can('materials.view')],
       ['/cadastro', 'Cadastro de produtos', 'cadastro', can('catalog.view')],
@@ -141,6 +143,7 @@ export default function App() {
           <Route path="/dinabox/:id" element={<DinaboxProject />} />
           <Route path="/configuracoes/dinabox" element={<DinaboxSettings />} />
           <Route path="/cadastro" element={<Catalog />} />
+          <Route path="/estoque" element={<Stock />} />
           <Route path="/usuarios" element={<Users />} />
           <Route path="/auditoria" element={<Audit />} />
           <Route path="*" element={<Navigate to="/" />} />

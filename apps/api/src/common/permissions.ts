@@ -26,6 +26,9 @@ export const PERMISSIONS = {
   'catalog.manage': 'Importar o cadastro do Speedy e alterar produtos',
   'dinabox.import': 'Buscar projetos no Dinabox e ver o que pedir',
   'dinabox.settings': 'Configurar o login do Dinabox',
+  'stock.view': 'Consultar o estoque e o histórico de movimentações',
+  'stock.move': 'Dar entrada, saída, reservar e ajustar (contagem) o estoque',
+  'stock.manage': 'Importar saldos do Speedy e alterar local, mínimo, grupo e custo dos produtos',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -33,10 +36,10 @@ const ALL = Object.keys(PERMISSIONS) as Permission[];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: ALL,
-  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage', 'offcuts.view', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'tickets.handle', 'catalog.view', 'dinabox.import'],
+  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage', 'offcuts.view', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'tickets.handle', 'catalog.view', 'dinabox.import', 'stock.view'],
   OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create'],
-  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage'],
-  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import'],
+  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage'],
+  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move'],
 };
 
 export const ROLE_LABELS: Record<Role, string> = {

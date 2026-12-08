@@ -154,7 +154,8 @@ describe('Dinabox (banco real)', () => {
     expect(it.project).toMatchObject({ code: '0717815036', modules: 5, author: 'Paracatu Madeiras' });
     expect(it.import.source).toBe('api');
     const group = (op: string) => it.groups.find((g: any) => g.operation === op);
-    expect(group('Pré Montagem').rows).toEqual([expect.objectContaining({ reference: 'PREMONT', description: 'Torre', quantity: 4 })]);
+    // Um módulo por linha, com ID e medidas (como na Pré Montagem do Speedy).
+    expect(group('Pré Montagem').rows.map((r: any) => [r.reference, r.module.id, r.quantity])).toEqual([['PREMONT', 'M7', 1], ['PREMONT', 'M8', 1], ['PREMONT', 'M9', 1], ['PREMONT', 'M10', 1]]);
     expect(group('Almoxarifado').rows[0]).toMatchObject({ reference: 'PAR40x45', quantity: 60, location: 'G3', available: 3852, missing: false });
     expect(group('Chapas e Fitas de borda').rows[0]).toMatchObject({ reference: 'CH15_Branco TX', missing: true, available: -22 });
     expect(group('Corte').rows.reduce((a: number, x: any) => a + x.quantity, 0)).toBe(74); // todas as peças, sem cadastro de GAVETA neste teste

@@ -37,10 +37,17 @@ export class CatalogService {
       let updated = 0;
       for (const p of cat.products) {
         const { routes, ...data } = p;
-        const existing = await tx.product.findUnique({ where: { speedyCod: p.speedyCod } });
+        const existing = await tx.product.findUnique({ where: { speedyCod: p.speedyCod }, include: { _count: { select: { movements: true } } } });
+        // Depois que o estoque começa a ser movimentado aqui, o saldo é nosso: reimportar o cadastro não mexe nele.
+        const { stock, reserved, location, reorderPoint, ...info } = data;
         const saved = existing
-          ? await tx.product.update({ where: { id: existing.id }, data })
+          ? await tx.product.update({ where: { id: existing.id }, data: existing._count.movements ? info : data })
           : await tx.product.create({ data });
+        if (!existing && (stock || reserved)) {
+          await tx.stockMovement.create({
+            data: { productId: saved.id, type: 'SALDO_INICIAL', quantity: stock, reservedDelta: reserved, stockAfter: stock, reservedAfter: reserved, document: 'cadastro-speedy.json', note: 'Saldo do Speedy', userId },
+          });
+        }
         existing ? updated++ : created++;
         await tx.productRoute.deleteMany({ where: { productId: saved.id } });
         if (routes.length) await tx.productRoute.createMany({ data: routes.map((r) => ({ ...r, productId: saved.id })) });

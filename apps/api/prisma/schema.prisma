@@ -46,6 +46,7 @@ model User {
   secondSidesSent  SecondSide[]       @relation("SecondSideCreatedBy")
   secondSidesDone  SecondSide[]       @relation("SecondSideDoneBy")
   dinaboxImports   DinaboxImport[]
+  stockMovements   StockMovement[]
 }
 
 model AuditLog {
@@ -677,21 +678,24 @@ enum ProductKind {
 // Produto do cadastro, identificado pela referência que vem do Dinabox (CH15_BRANCO TX, PAR40X45...).
 // No Speedy a mesma referência às vezes aparece em mais de um produto: por isso não é única aqui.
 model Product {
-  id           String         @id @default(uuid())
+  id           String          @id @default(uuid())
   code         String // referência
   name         String
   kind         ProductKind
   family       String?
-  unit         String         @default("un")
+  unit         String          @default("un")
   location     String? // endereço no almoxarifado (H3, G3...)
-  // Saldos copiados do Speedy na importação do cadastro. Reserva e baixa automáticas ficam para a fase do estoque.
-  stock        Decimal        @default(0) @db.Decimal(14, 4)
-  reserved     Decimal        @default(0) @db.Decimal(14, 4)
-  reorderPoint Decimal?       @db.Decimal(14, 4)
-  active       Boolean        @default(true)
-  speedyCod    Int?           @unique // código do produto no Speedy (para reimportar sem duplicar)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  // Saldo atual. Só muda por StockMovement (entrada, saída, ajuste, reserva), que guarda o histórico.
+  stock        Decimal         @default(0) @db.Decimal(14, 4)
+  reserved     Decimal         @default(0) @db.Decimal(14, 4)
+  reorderPoint Decimal?        @db.Decimal(14, 4) // estoque mínimo: abaixo disso aparece em "Repor"
+  category     String? // grupo no estoque (Chapas, Fitas de borda, Corrediças...). Vazio = sugerido pela referência
+  cost         Decimal?        @db.Decimal(14, 4) // custo unitário da última entrada
+  movements    StockMovement[]
+  active       Boolean         @default(true)
+  speedyCod    Int?            @unique // código do produto no Speedy (para reimportar sem duplicar)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
   routes       ProductRoute[]
 
   @@index([code])
@@ -776,4 +780,35 @@ model DinaboxImport {
   createdAt   DateTime @default(now())
 
   @@index([projectId, createdAt])
+}
+
+enum StockMoveType {
+  SALDO_INICIAL // saldo trazido do Speedy
+  ENTRADA // compra / nota
+  SAIDA // consumo, perda, devolução
+  AJUSTE // contagem (inventário): o saldo passa a ser o que foi contado
+  RESERVA // separado para um projeto
+  LIBERA_RESERVA // reserva desfeita
+}
+
+// Histórico do estoque: cada linha muda o saldo e/ou a reserva de um produto.
+model StockMovement {
+  id            String        @id @default(uuid())
+  productId     String
+  product       Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type          StockMoveType
+  quantity      Decimal       @db.Decimal(14, 4) // variação do saldo (+ entra, - sai)
+  reservedDelta Decimal       @default(0) @db.Decimal(14, 4) // variação da reserva
+  stockAfter    Decimal       @db.Decimal(14, 4)
+  reservedAfter Decimal       @db.Decimal(14, 4)
+  unitCost      Decimal?      @db.Decimal(14, 4)
+  document      String? // nota fiscal, pedido, projeto
+  supplier      String?
+  note          String?
+  userId        String
+  user          User          @relation(fields: [userId], references: [id])
+  createdAt     DateTime      @default(now())
+
+  @@index([productId, createdAt])
+  @@index([createdAt])
 }

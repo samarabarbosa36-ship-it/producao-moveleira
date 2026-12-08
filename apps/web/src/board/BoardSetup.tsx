@@ -1,0 +1,216 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api';
+import { useLoad } from '../hooks';
+import { ErrorBox, Loading, Modal } from '../ui';
+import { Avatar, BoardData, Column, Person } from './common';
+
+/** Configurar o quadro: equipe (com funções), colunas e importação do Trello. */
+export default function BoardSetup() {
+  const { data, error, loading, reload } = useLoad<BoardData>(() => api.get('/board'), []);
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  async function act(fn: () => Promise<unknown>, ok?: string) {
+    try {
+      await fn();
+      setErr(null);
+      setMsg(ok ?? null);
+      await reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <h1>Colunas e equipe do quadro</h1>
+          <p className="muted">Quem é quem na empresa, as etapas do quadro e a importação do Trello.</p>
+        </div>
+        <Link className="btn" to="/quadro">← Quadro</Link>
+      </div>
+      <ErrorBox error={error ?? err} />
+      {msg && <div className="alert ok">{msg}</div>}
+      <Loading show={loading && !data} />
+      {data && (
+        <div className="setup-grid">
+          <Team data={data} act={act} />
+          <div>
+            <Columns data={data} act={act} />
+            <TrelloImport onDone={(m) => act(async () => undefined, m)} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Act = (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
+
+function Team({ data, act }: { data: BoardData; act: Act }) {
+  const [edit, setEdit] = useState<Person | 'new' | null>(null);
+  const [bulk, setBulk] = useState(false);
+  return (
+    <div className="panel">
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <h2 style={{ margin: 0 }}>Equipe <span className="muted small">{data.team.filter((p) => p.active).length} pessoas</span></h2>
+        <div className="row">
+          <button onClick={() => setBulk(true)}>Colar lista</button>
+          <button className="primary" onClick={() => setEdit('new')}>+ Pessoa</button>
+        </div>
+      </div>
+      <p className="muted small">Não precisa ter login no sistema: montadores e marketing também entram, para aparecer nos cartões. Vendedor e projetista aparecem nas listas do cartão pela função.</p>
+      <table className="tbl">
+        <tbody>
+          {data.team.map((p) => (
+            <tr key={p.id} className={`clickable${p.active ? '' : ' muted'}`} onClick={() => setEdit(p)}>
+              <td style={{ width: 34 }}><Avatar name={p.name} /></td>
+              <td><strong>{p.name}</strong>{!p.active && ' (inativo)'}</td>
+              <td>{p.functions.map((f) => <span key={f} className="badge" style={{ marginRight: 4 }}>{data.functions[f] ?? f}</span>)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {edit && <PersonModal p={edit === 'new' ? null : edit} fns={data.functions} onClose={() => setEdit(null)} act={act} />}
+      {bulk && <BulkModal onClose={() => setBulk(false)} act={act} />}
+    </div>
+  );
+}
+
+function PersonModal({ p, fns, onClose, act }: { p: Person | null; fns: Record<string, string>; onClose: () => void; act: Act }) {
+  const [name, setName] = useState(p?.name ?? '');
+  const [sel, setSel] = useState<string[]>(p?.functions ?? []);
+  const [active, setActive] = useState(p?.active ?? true);
+  const save = () => act(() => (p ? api.patch(`/board/team/${p.id}`, { name, functions: sel, active }) : api.post('/board/team', { name, functions: sel }))).then(onClose);
+  return (
+    <Modal title={p ? p.name : 'Nova pessoa'} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!name.trim()} onClick={save}>Salvar</button></>}>
+      <label className="f">Nome<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <p className="small muted" style={{ marginBottom: 4 }}>Funções (pode marcar várias)</p>
+      <div className="fn-grid">
+        {Object.entries(fns).map(([k, v]) => (
+          <label key={k} className="row small" style={{ alignItems: 'center', gap: 6 }}>
+            <input type="checkbox" checked={sel.includes(k)} onChange={(e) => setSel(e.target.checked ? [...sel, k] : sel.filter((x) => x !== k))} /> {v}
+          </label>
+        ))}
+      </div>
+      {p && <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 10 }}><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Ativo (desmarque quem saiu da empresa; os cartões antigos continuam com o nome)</label>}
+    </Modal>
+  );
+}
+
+function BulkModal({ onClose, act }: { onClose: () => void; act: Act }) {
+  const [text, setText] = useState('');
+  const save = () => act(async () => {
+    const r = await api.post('/board/team/varios', { text });
+    if (r.skipped.length) throw new Error(`Linhas não entendidas: ${r.skipped.join(' | ')}`);
+  }, 'Equipe atualizada.').then(onClose);
+  return (
+    <Modal title="Colar a lista da equipe" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!text.trim()} onClick={save}>Cadastrar</button></>}>
+      <p className="small muted">Uma pessoa por linha, nome e funções separados por dois-pontos. Quem já existe só ganha as funções novas.</p>
+      <textarea rows={12} style={{ width: '100%' }} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Vittor: projetista\nPablo: chefe, chefe de produção, vendedor\nMarcus Tulio: montador, eletricista'} />
+    </Modal>
+  );
+}
+
+function Columns({ data, act }: { data: BoardData; act: Act }) {
+  const [edit, setEdit] = useState<Column | 'new' | null>(null);
+  const team = new Map(data.team.map((p) => [p.id, p]));
+  const count = (id: string) => data.cards.filter((c) => c.columnId === id).length;
+  const moveCol = (i: number, d: number) => {
+    const ids = data.columns.map((c) => c.id);
+    const [x] = ids.splice(i, 1);
+    ids.splice(i + d, 0, x);
+    act(() => api.put('/board/columns/order', { ids }));
+  };
+  return (
+    <div className="panel">
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <h2 style={{ margin: 0 }}>Colunas (etapas)</h2>
+        <button className="primary" onClick={() => setEdit('new')}>+ Coluna</button>
+      </div>
+      <table className="tbl">
+        <tbody>
+          {data.columns.map((c, i) => (
+            <tr key={c.id}>
+              <td style={{ width: 60, whiteSpace: 'nowrap' }}>
+                <button className="link" disabled={i === 0} onClick={() => moveCol(i, -1)} aria-label="Subir">▲</button>{' '}
+                <button className="link" disabled={i === data.columns.length - 1} onClick={() => moveCol(i, 1)} aria-label="Descer">▼</button>
+              </td>
+              <td className="clickable" onClick={() => setEdit(c)}>
+                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}
+                <div className="muted small">{c.ownerIds.map((id) => team.get(id)?.name).filter(Boolean).join(', ') || 'sem responsável'}</div>
+              </td>
+              <td className="num muted small">{count(c.id)} cartões</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {edit && <ColumnModal col={edit === 'new' ? null : edit} team={data.team} onClose={() => setEdit(null)} act={act} />}
+    </div>
+  );
+}
+
+function ColumnModal({ col, team, onClose, act }: { col: Column | null; team: Person[]; onClose: () => void; act: Act }) {
+  const [name, setName] = useState(col?.name ?? '');
+  const [owners, setOwners] = useState<string[]>(col?.ownerIds ?? []);
+  const [done, setDone] = useState(col?.done ?? false);
+  const save = () => act(() => (col ? api.patch(`/board/columns/${col.id}`, { name, ownerIds: owners, done }) : api.post('/board/columns', { name, ownerIds: owners, done }))).then(onClose);
+  return (
+    <Modal title={col ? `Coluna "${col.name}"` : 'Nova coluna'} onClose={onClose}
+      actions={<>
+        {col && <button className="danger" style={{ marginRight: 'auto' }} onClick={() => window.confirm(`Tirar a coluna "${col.name}" do quadro? Ela precisa estar vazia.`) && act(() => api.patch(`/board/columns/${col.id}`, { archived: true })).then(onClose)}>Tirar do quadro</button>}
+        <button onClick={onClose}>Cancelar</button><button className="primary" disabled={!name.trim()} onClick={save}>Salvar</button>
+      </>}>
+      <label className="f">Nome<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <p className="small muted" style={{ marginBottom: 4 }}>Responsáveis pela etapa</p>
+      <div className="fn-grid">
+        {team.filter((p) => p.active || owners.includes(p.id)).map((p) => (
+          <label key={p.id} className="row small" style={{ alignItems: 'center', gap: 6 }}>
+            <input type="checkbox" checked={owners.includes(p.id)} onChange={(e) => setOwners(e.target.checked ? [...owners, p.id] : owners.filter((x) => x !== p.id))} /> {p.name}
+          </label>
+        ))}
+      </div>
+      <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 10 }}>
+        <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} /> Coluna de concluídos (o cartão que entra ganha a data de conclusão e conta no mês)
+      </label>
+    </Modal>
+  );
+}
+
+function TrelloImport({ onDone }: { onDone: (msg: string) => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [mode, setMode] = useState<'abertos' | 'tudo'>('abertos');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function run() {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('modo', mode);
+      const r = await api.upload('/board/importar-trello', form);
+      setErr(null);
+      onDone(`Trello importado: ${r.cards} cartões, ${r.columns} colunas, ${r.checklists} checklists, ${r.comments} comentários e ${r.attachments} anexos (como link).${r.skipped ? ` ${r.skipped} cartões já tinham vindo antes e foram pulados.` : ''}${r.people ? ` ${r.people} pessoas do Trello não estavam na equipe e foram criadas sem função.` : ''}`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="panel">
+      <h2>Importar do Trello</h2>
+      <p className="muted small">No Trello: menu do quadro › Imprimir, exportar e compartilhar › Exportar como JSON. Cadastre a equipe antes, para os cartões já virem com projetista e vendedor. Pode importar de novo: o que já veio é pulado.</p>
+      <ErrorBox error={err} />
+      <div className="row" style={{ alignItems: 'center' }}>
+        <input type="file" accept=".json,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <select value={mode} onChange={(e) => setMode(e.target.value as any)}>
+          <option value="abertos">Só os cartões em aberto</option>
+          <option value="tudo">Também os concluídos antigos (histórico)</option>
+        </select>
+        <button className="primary" disabled={!file || busy} onClick={run}>{busy ? 'Importando…' : 'Importar'}</button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,651 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { CardPriority, Prisma } from '@prisma/client';
+import { PrismaService } from '../common/prisma.service';
+import { AuditService } from '../common/audit.service';
+import { ProgressService } from '../projects/progress.service';
+import {
+  dinaboxFromText, doneListMonth, isDoneList, isTemplateDesc, niceTitle, norm, parseTrello, splitListName, TrelloBoard,
+} from './trello';
+
+/** Funções da equipe (uma pessoa pode ter várias). */
+export const FUNCTIONS: Record<string, string> = {
+  CHEFE: 'Chefe',
+  VENDEDOR: 'Vendedor',
+  PROJETISTA: 'Projetista',
+  GERENTE_PRODUCAO: 'Gerente de produção',
+  CHEFE_PRODUCAO: 'Chefe de produção',
+  CNC: 'Máquina CNC',
+  LAMINACAO: 'Máquina de laminação',
+  ALMOXARIFADO: 'Almoxarifado',
+  MARKETING: 'Marketing',
+  MONTADOR: 'Montador',
+  ELETRICISTA: 'Eletricista',
+  PINTOR: 'Pintor',
+};
+
+/** Reconhece as funções escritas em texto livre ("chefe, chefe de produção e vendedor"). */
+export function functionsFromText(text: string): string[] {
+  let t = ` ${norm(text)} `;
+  const out = new Set<string>();
+  const take = (re: RegExp, key: string) => {
+    if (re.test(t)) {
+      out.add(key);
+      t = t.replace(re, ' ');
+    }
+  };
+  take(/chefe de producao/g, 'CHEFE_PRODUCAO');
+  take(/gerente de producao/g, 'GERENTE_PRODUCAO');
+  take(/gestora? (da )?(maquina )?(cnc)/g, 'CNC');
+  take(/\bcnc\b/g, 'CNC');
+  take(/(gestora? (da )?)?(maquina (de )?)?laminacao/g, 'LAMINACAO');
+  take(/(gestora? (do )?)?almoxarifado|almoxarife/g, 'ALMOXARIFADO');
+  take(/\bchef[ea]s?\b/g, 'CHEFE');
+  take(/\bvendedor(a|es)?\b/g, 'VENDEDOR');
+  take(/\bprojetistas?\b/g, 'PROJETISTA');
+  take(/\bmarketing\b/g, 'MARKETING');
+  take(/\bmontador(a|es)?\b/g, 'MONTADOR');
+  take(/\beletricista\b/g, 'ELETRICISTA');
+  take(/\bpintor(a)?\b/g, 'PINTOR');
+  return [...out];
+}
+
+/** Checklists que todo cartão novo recebe (os mesmos do Trello). */
+export const DEFAULT_CHECKLISTS: [string, string[]][] = [
+  ['Checklist venda', ['Pedido no sistema', 'Projeto com todas as informações do modelo', 'OS com lista de materiais']],
+  ['Checklist produção', [
+    'Checagem de estoque', 'Pedido de materiais efetuado', 'Visita técnica com marceneiro local da obra', 'Materiais disponíveis para produção',
+    'Corte de chapas', 'Pré-montagem', 'Acabamento', 'Inspeção', 'Entrega', 'Montagem', 'Visita pós-venda',
+  ]],
+];
+
+const PRIORITIES = Object.keys(CardPriority) as CardPriority[];
+const person = { select: { id: true, name: true } } as const;
+const cardSummary = {
+  id: true, number: true, columnId: true, position: true, title: true, clientName: true, city: true, environments: true,
+  sellerId: true, designerId: true, memberIds: true, materials: true, handles: true, dinaboxCode: true, saleValue: true,
+  dueDate: true, priority: true, labels: true, completedAt: true, archived: true, updatedAt: true,
+  seller: person, designer: person,
+  checklists: { select: { items: { select: { done: true } } } },
+  _count: { select: { comments: true, attachments: true } },
+} satisfies Prisma.BoardCardSelect;
+
+type Summary = Prisma.BoardCardGetPayload<{ select: typeof cardSummary }>;
+
+function shapeSummary(c: Summary, values: boolean) {
+  const items = c.checklists.flatMap((l) => l.items);
+  const { checklists, saleValue, ...rest } = c;
+  return { ...rest, saleValue: values && saleValue != null ? Number(saleValue) : null, checkDone: items.filter((i) => i.done).length, checkTotal: items.length };
+}
+
+/** Quantos dias o cartão concluído continua aparecendo na coluna de concluídos do quadro. */
+const DONE_DAYS_ON_BOARD = 45;
+
+@Injectable()
+export class BoardService {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly progress: ProgressService) {}
+
+  // ---------- Quadro ----------
+
+  async board(values: boolean, opts: { archived?: boolean } = {}) {
+    const since = new Date(Date.now() - DONE_DAYS_ON_BOARD * 86400000);
+    const [columns, cards, team] = await Promise.all([
+      this.prisma.boardColumn.findMany({ where: { archived: false }, orderBy: { position: 'asc' } }),
+      this.prisma.boardCard.findMany({
+        where: {
+          archived: opts.archived ? true : false,
+          OR: [{ column: { done: false } }, { completedAt: null }, { completedAt: { gte: since } }],
+        },
+        select: cardSummary,
+        orderBy: { position: 'asc' },
+      }),
+      this.team(),
+    ]);
+    const labels = [...new Set(cards.flatMap((c) => c.labels))].sort();
+    return { columns, cards: cards.map((c) => shapeSummary(c, values)), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD };
+  }
+
+  async card(id: string, values: boolean) {
+    const c = await this.prisma.boardCard.findUnique({
+      where: { id },
+      include: {
+        column: { select: { id: true, name: true, done: true } },
+        seller: person, designer: person,
+        checklists: { orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' } } } },
+        comments: { orderBy: { createdAt: 'desc' }, include: { user: person } },
+        attachments: { orderBy: { createdAt: 'desc' }, select: { id: true, fileName: true, mimeType: true, sizeBytes: true, url: true, createdAt: true, createdBy: person } },
+      },
+    });
+    if (!c) throw new NotFoundException('Cartão não encontrado.');
+    // Produção: o nº do Dinabox liga o cartão ao projeto e ao acompanhamento das etapas da fábrica.
+    let production: unknown = null;
+    if (c.dinaboxCode) {
+      const p = await this.prisma.project.findUnique({ where: { code: c.dinaboxCode }, select: { id: true } });
+      if (p) production = await this.progress.progress(p.id).catch(() => null);
+    }
+    return {
+      ...c,
+      saleValue: values && c.saleValue != null ? Number(c.saleValue) : null,
+      paymentTerms: values ? c.paymentTerms : null,
+      production,
+    };
+  }
+
+  private async nextPosition(columnId: string, top = false) {
+    const agg = await this.prisma.boardCard.aggregate({ where: { columnId }, _max: { position: true }, _min: { position: true } });
+    return top ? (agg._min.position ?? 1024) - 1024 : (agg._max.position ?? 0) + 1024;
+  }
+
+  private async fields(body: any, values: boolean, partial: boolean) {
+    const data: Prisma.BoardCardUncheckedUpdateInput = {};
+    const text = (k: string, max: number) => {
+      if (!(k in (body ?? {}))) return;
+      const v = body[k];
+      if (v === null || v === '') return ((data as any)[k] = null);
+      if (typeof v !== 'string') throw new BadRequestException(`Campo "${k}" deve ser texto.`);
+      if (v.length > max) throw new BadRequestException(`Campo "${k}" excede ${max} caracteres.`);
+      (data as any)[k] = v.trim();
+    };
+    if ('title' in (body ?? {}) || !partial) {
+      const t = typeof body?.title === 'string' ? body.title.trim() : '';
+      if (!t) throw new BadRequestException('Dê um nome ao cartão (cliente / projeto).');
+      if (t.length > 200) throw new BadRequestException('Nome do cartão muito longo.');
+      data.title = t;
+    }
+    text('clientName', 120); text('phone', 40); text('city', 80); text('materials', 2000); text('handles', 1000);
+    text('hardware', 2000); text('description', 20000);
+    if ('dinaboxCode' in (body ?? {})) {
+      const v = body.dinaboxCode == null ? '' : String(body.dinaboxCode).trim();
+      if (v && !/^[\w.-]{1,40}$/.test(v)) throw new BadRequestException('Nº do Dinabox inválido.');
+      data.dinaboxCode = v || null;
+    }
+    if ('environments' in (body ?? {})) {
+      const list = Array.isArray(body.environments) ? body.environments : [];
+      data.environments = list.map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 40);
+    }
+    if ('labels' in (body ?? {})) {
+      const list = Array.isArray(body.labels) ? body.labels : [];
+      data.labels = [...new Set<string>(list.map((x: unknown) => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 20);
+    }
+    for (const k of ['sellerId', 'designerId'] as const) {
+      if (!(k in (body ?? {}))) continue;
+      const v = body[k] || null;
+      if (v && !(await this.prisma.teamMember.findUnique({ where: { id: v } }))) throw new BadRequestException('Pessoa não encontrada na equipe.');
+      (data as any)[k] = v;
+    }
+    if ('memberIds' in (body ?? {})) {
+      const ids: string[] = Array.isArray(body.memberIds) ? body.memberIds.map(String) : [];
+      const found = await this.prisma.teamMember.count({ where: { id: { in: ids } } });
+      if (found !== new Set(ids).size) throw new BadRequestException('Pessoa não encontrada na equipe.');
+      data.memberIds = [...new Set(ids)];
+    }
+    if ('priority' in (body ?? {})) {
+      if (!PRIORITIES.includes(body.priority)) throw new BadRequestException('Prioridade inválida.');
+      data.priority = body.priority;
+    }
+    if ('dueDate' in (body ?? {})) {
+      const v = body.dueDate;
+      if (v === null || v === '') data.dueDate = null;
+      else if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) data.dueDate = new Date(`${v}T00:00:00Z`);
+      else throw new BadRequestException('Data de entrega inválida (AAAA-MM-DD).');
+    }
+    // Valor e pagamento: quem não tem board.values não vê nem altera (os campos são ignorados).
+    if (values) {
+      if ('saleValue' in (body ?? {})) {
+        const v = body.saleValue;
+        if (v === null || v === '') data.saleValue = null;
+        else {
+          const n = typeof v === 'number' ? v : Number(String(v).replace(/\./g, '').replace(',', '.'));
+          if (!Number.isFinite(n) || n < 0) throw new BadRequestException('Valor inválido.');
+          data.saleValue = new Prisma.Decimal(n.toFixed(2));
+        }
+      }
+      text('paymentTerms', 2000);
+    }
+    return data;
+  }
+
+  async createCard(body: any, values: boolean, userId: string) {
+    const columnId = String(body?.columnId ?? '');
+    const column = await this.prisma.boardColumn.findUnique({ where: { id: columnId } });
+    if (!column || column.archived) throw new BadRequestException('Escolha a coluna do cartão.');
+    const data = await this.fields(body, values, false);
+    const position = await this.nextPosition(columnId, !!body?.top);
+    const card = await this.prisma.boardCard.create({
+      data: {
+        ...(data as Prisma.BoardCardUncheckedCreateInput),
+        columnId,
+        position,
+        completedAt: column.done ? new Date() : null,
+        checklists: {
+          create: DEFAULT_CHECKLISTS.map(([name, items], i) => ({
+            name, position: (i + 1) * 1024, items: { create: items.map((text, j) => ({ text, position: (j + 1) * 1024 })) },
+          })),
+        },
+        comments: { create: { userId, type: 'movido', text: `Cartão criado em "${column.name}".` } },
+      },
+    });
+    await this.audit.log({ userId, action: 'criar-cartao', entity: 'board-card', entityId: card.id, details: { titulo: card.title } });
+    return this.card(card.id, values);
+  }
+
+  async updateCard(id: string, body: any, values: boolean, userId: string) {
+    await this.mustCard(id);
+    const data = await this.fields(body, values, true);
+    if ('archived' in (body ?? {})) data.archived = !!body.archived;
+    await this.prisma.boardCard.update({ where: { id }, data });
+    if ('archived' in (body ?? {})) {
+      await this.prisma.boardComment.create({ data: { cardId: id, userId, type: 'movido', text: body.archived ? 'Cartão arquivado.' : 'Cartão restaurado.' } });
+    }
+    return this.card(id, values);
+  }
+
+  /** Move o cartão para outra coluna (ou outra posição). beforeId = cartão que fica logo abaixo; sem ele vai para o fim. */
+  async moveCard(id: string, columnId: string, beforeId: string | null, userId: string) {
+    const card = await this.prisma.boardCard.findUnique({ where: { id }, include: { column: true } });
+    if (!card) throw new NotFoundException('Cartão não encontrado.');
+    const column = await this.prisma.boardColumn.findUnique({ where: { id: columnId } });
+    if (!column || column.archived) throw new BadRequestException('Coluna não encontrada.');
+    let position: number;
+    if (beforeId) {
+      const before = await this.prisma.boardCard.findUnique({ where: { id: beforeId } });
+      if (!before || before.columnId !== columnId) throw new BadRequestException('Posição inválida.');
+      const prev = await this.prisma.boardCard.findFirst({
+        where: { columnId, position: { lt: before.position }, id: { not: id } }, orderBy: { position: 'desc' },
+      });
+      position = prev ? (prev.position + before.position) / 2 : before.position - 1024;
+    } else {
+      const last = await this.prisma.boardCard.findFirst({ where: { columnId, id: { not: id } }, orderBy: { position: 'desc' } });
+      position = (last?.position ?? 0) + 1024;
+    }
+    const changed = card.columnId !== columnId;
+    await this.prisma.boardCard.update({
+      where: { id },
+      data: {
+        columnId, position,
+        ...(changed ? { completedAt: column.done ? new Date() : null } : {}),
+      },
+    });
+    if (changed) {
+      await this.prisma.boardComment.create({ data: { cardId: id, userId, type: 'movido', text: `Movido de "${card.column.name}" para "${column.name}".` } });
+    }
+    return { ok: true, position };
+  }
+
+  async deleteCard(id: string, userId: string) {
+    const c = await this.mustCard(id);
+    await this.prisma.boardCard.delete({ where: { id } });
+    await this.audit.log({ userId, action: 'excluir-cartao', entity: 'board-card', entityId: id, details: { titulo: c.title } });
+    return { ok: true };
+  }
+
+  private async mustCard(id: string) {
+    const c = await this.prisma.boardCard.findUnique({ where: { id } });
+    if (!c) throw new NotFoundException('Cartão não encontrado.');
+    return c;
+  }
+
+  // ---------- Comentários, checklists e anexos ----------
+
+  async comment(cardId: string, text: string, userId: string) {
+    await this.mustCard(cardId);
+    await this.prisma.boardComment.create({ data: { cardId, userId, text } });
+    await this.prisma.boardCard.update({ where: { id: cardId }, data: { updatedAt: new Date() } });
+    return { ok: true };
+  }
+
+  async addChecklist(cardId: string, name: string) {
+    await this.mustCard(cardId);
+    const last = await this.prisma.boardChecklist.findFirst({ where: { cardId }, orderBy: { position: 'desc' } });
+    return this.prisma.boardChecklist.create({ data: { cardId, name, position: (last?.position ?? 0) + 1024 } });
+  }
+
+  async renameChecklist(id: string, name: string) {
+    return this.prisma.boardChecklist.update({ where: { id }, data: { name } });
+  }
+
+  async deleteChecklist(id: string) {
+    await this.prisma.boardChecklist.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  async addItem(checklistId: string, text: string) {
+    const last = await this.prisma.boardChecklistItem.findFirst({ where: { checklistId }, orderBy: { position: 'desc' } });
+    return this.prisma.boardChecklistItem.create({ data: { checklistId, text, position: (last?.position ?? 0) + 1024 } });
+  }
+
+  async updateItem(id: string, body: { text?: string | null; done?: boolean | null }) {
+    const data: Prisma.BoardChecklistItemUpdateInput = {};
+    if (body.text) data.text = body.text;
+    if (typeof body.done === 'boolean') data.done = body.done;
+    return this.prisma.boardChecklistItem.update({ where: { id }, data });
+  }
+
+  async deleteItem(id: string) {
+    await this.prisma.boardChecklistItem.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  async addFiles(cardId: string, files: { name: string; mime: string; buf: Buffer }[], userId: string) {
+    await this.mustCard(cardId);
+    for (const f of files) {
+      await this.prisma.boardAttachment.create({
+        data: { cardId, fileName: f.name, mimeType: f.mime, sizeBytes: f.buf.length, content: new Uint8Array(f.buf), createdById: userId },
+      });
+    }
+    return { ok: true };
+  }
+
+  async addLink(cardId: string, url: string, name: string | null, userId: string) {
+    await this.mustCard(cardId);
+    if (!/^https?:\/\//i.test(url)) throw new BadRequestException('O link deve começar com http:// ou https://');
+    await this.prisma.boardAttachment.create({ data: { cardId, url, fileName: name || url.slice(0, 200), createdById: userId } });
+    return { ok: true };
+  }
+
+  async attachment(id: string) {
+    const a = await this.prisma.boardAttachment.findUnique({ where: { id } });
+    if (!a) throw new NotFoundException('Anexo não encontrado.');
+    return a;
+  }
+
+  async deleteAttachment(id: string) {
+    await this.prisma.boardAttachment.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  // ---------- Colunas ----------
+
+  async createColumn(body: any) {
+    const name = String(body?.name ?? '').trim();
+    if (!name) throw new BadRequestException('Dê um nome à coluna.');
+    const last = await this.prisma.boardColumn.findFirst({ where: { archived: false }, orderBy: { position: 'desc' } });
+    return this.prisma.boardColumn.create({
+      data: { name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds: await this.owners(body?.ownerIds), color: body?.color || null },
+    });
+  }
+
+  private async owners(v: unknown) {
+    const ids = Array.isArray(v) ? [...new Set(v.map(String))] : [];
+    if (ids.length && (await this.prisma.teamMember.count({ where: { id: { in: ids } } })) !== ids.length) throw new BadRequestException('Pessoa não encontrada na equipe.');
+    return ids;
+  }
+
+  async updateColumn(id: string, body: any) {
+    const data: Prisma.BoardColumnUpdateInput = {};
+    if (typeof body?.name === 'string' && body.name.trim()) data.name = body.name.trim().slice(0, 80);
+    if ('ownerIds' in (body ?? {})) data.ownerIds = await this.owners(body.ownerIds);
+    if (typeof body?.done === 'boolean') data.done = body.done;
+    if ('color' in (body ?? {})) data.color = body.color || null;
+    if (typeof body?.archived === 'boolean') {
+      if (body.archived && (await this.prisma.boardCard.count({ where: { columnId: id, archived: false } }))) {
+        throw new BadRequestException('Mova ou arquive os cartões desta coluna antes de tirá-la do quadro.');
+      }
+      data.archived = body.archived;
+    }
+    return this.prisma.boardColumn.update({ where: { id }, data });
+  }
+
+  /** Nova ordem das colunas (lista de ids, da esquerda para a direita). */
+  async orderColumns(ids: string[]) {
+    await this.prisma.$transaction(ids.map((id, i) => this.prisma.boardColumn.update({ where: { id }, data: { position: (i + 1) * 1024 } })));
+    return { ok: true };
+  }
+
+  // ---------- Equipe ----------
+
+  team() {
+    return this.prisma.teamMember.findMany({ orderBy: [{ active: 'desc' }, { name: 'asc' }], select: { id: true, name: true, functions: true, active: true } });
+  }
+
+  private cleanFunctions(v: unknown) {
+    const list = Array.isArray(v) ? v.map(String) : [];
+    const bad = list.filter((f) => !FUNCTIONS[f]);
+    if (bad.length) throw new BadRequestException(`Função inválida: ${bad.join(', ')}`);
+    return [...new Set(list)];
+  }
+
+  async createMember(body: any) {
+    const name = String(body?.name ?? '').trim();
+    if (!name) throw new BadRequestException('Informe o nome.');
+    if (await this.findMember(name)) throw new BadRequestException(`"${name}" já está na equipe.`);
+    return this.prisma.teamMember.create({ data: { name: name.slice(0, 80), functions: this.cleanFunctions(body?.functions) } });
+  }
+
+  async updateMember(id: string, body: any) {
+    const data: Prisma.TeamMemberUpdateInput = {};
+    if (typeof body?.name === 'string' && body.name.trim()) data.name = body.name.trim().slice(0, 80);
+    if ('functions' in (body ?? {})) data.functions = this.cleanFunctions(body.functions);
+    if (typeof body?.active === 'boolean') data.active = body.active;
+    return this.prisma.teamMember.update({ where: { id }, data });
+  }
+
+  private async findMember(name: string) {
+    const all = await this.prisma.teamMember.findMany();
+    return all.find((m) => norm(m.name) === norm(name)) ?? null;
+  }
+
+  /**
+   * Cadastra vários de uma vez, uma pessoa por linha: "Nome: função, função" (ou "Nome - função").
+   * Quem já existe tem as funções atualizadas.
+   */
+  async bulkMembers(text: string) {
+    let created = 0, updated = 0;
+    const skipped: string[] = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      const m = /^(.+?)\s*(?::|\s[-–]\s|\s(?:é|É|sao|são|SAO|SÃO)\s)\s*(.+)$/i.exec(line);
+      const name = (m ? m[1] : line).trim();
+      const fns = m ? functionsFromText(m[2]) : [];
+      if (!name || name.length > 80) {
+        skipped.push(line);
+        continue;
+      }
+      const ex = await this.findMember(name);
+      if (ex) {
+        await this.prisma.teamMember.update({ where: { id: ex.id }, data: { functions: [...new Set([...ex.functions, ...fns])], active: true } });
+        updated++;
+      } else {
+        await this.prisma.teamMember.create({ data: { name: niceTitle(name), functions: fns } });
+        created++;
+      }
+    }
+    return { created, updated, skipped };
+  }
+
+  // ---------- Concluídos por mês ----------
+
+  async doneMonths(values: boolean) {
+    const rows = await this.prisma.boardCard.findMany({
+      where: { completedAt: { not: null } },
+      select: { completedAt: true, saleValue: true },
+    });
+    const map = new Map<string, { month: string; count: number; total: number }>();
+    for (const r of rows) {
+      const k = r.completedAt!.toISOString().slice(0, 7);
+      const e = map.get(k) ?? { month: k, count: 0, total: 0 };
+      e.count++;
+      e.total += r.saleValue ? Number(r.saleValue) : 0;
+      map.set(k, e);
+    }
+    return [...map.values()].sort((a, b) => b.month.localeCompare(a.month)).map((e) => ({ ...e, total: values ? e.total : null }));
+  }
+
+  async doneCards(month: string, values: boolean) {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Mês inválido (AAAA-MM).');
+    const [y, m] = month.split('-').map(Number);
+    const cards = await this.prisma.boardCard.findMany({
+      where: { completedAt: { gte: new Date(Date.UTC(y, m - 1, 1)), lt: new Date(Date.UTC(y, m, 1)) } },
+      select: cardSummary,
+      orderBy: { completedAt: 'asc' },
+    });
+    return cards.map((c) => shapeSummary(c, values));
+  }
+
+  // ---------- Importar do Trello ----------
+
+  /**
+   * Traz o quadro do Trello. mode "abertos" = colunas e cartões em aberto; "tudo" = também os concluídos das listas arquivadas.
+   * Todas as listas de concluídos viram uma coluna só ("Concluído"), com a data de conclusão pelo mês da lista.
+   * Pode rodar de novo: o que já veio (mesmo id do Trello) é pulado.
+   */
+  async importTrello(buf: Buffer, mode: 'abertos' | 'tudo', userId: string) {
+    let b: TrelloBoard;
+    try {
+      b = parseTrello(buf);
+    } catch (e: any) {
+      throw new BadRequestException(e.message);
+    }
+    const res = { columns: 0, cards: 0, skipped: 0, people: 0, comments: 0, attachments: 0, checklists: 0 };
+
+    // Pessoas: membros do Trello ligados pela primeira palavra do nome a quem já está na equipe.
+    const team = await this.prisma.teamMember.findMany();
+    const first = (s: string) => norm(s).split(/\s+/)[0];
+    const memberOf = new Map<string, string>(); // id Trello -> TeamMember.id
+    for (const m of b.members) {
+      let t = team.find((x) => x.trelloId === m.id) ?? team.find((x) => norm(x.name) === norm(m.fullName));
+      if (!t) {
+        const same = team.filter((x) => first(x.name) === first(m.fullName));
+        if (same.length === 1) t = same[0];
+      }
+      if (!t) {
+        t = await this.prisma.teamMember.create({ data: { name: niceTitle(m.fullName), trelloId: m.id } });
+        team.push(t);
+        res.people++;
+      } else if (!t.trelloId && !team.some((x) => x.trelloId === m.id)) {
+        t = await this.prisma.teamMember.update({ where: { id: t.id }, data: { trelloId: m.id } });
+      }
+      memberOf.set(m.id, t.id);
+    }
+    const byOwnerName = (s: string) => {
+      const same = team.filter((x) => norm(x.name) === norm(s) || first(x.name) === first(s));
+      return same.length ? same[0].id : null;
+    };
+
+    // Colunas.
+    const lists = [...b.lists].sort((a, z) => a.pos - z.pos);
+    const columnOf = new Map<string, string>();
+    let doneColumn = await this.prisma.boardColumn.findFirst({ where: { done: true, archived: false }, orderBy: { position: 'asc' } });
+    let pos = ((await this.prisma.boardColumn.aggregate({ _max: { position: true } }))._max.position ?? 0) + 1024;
+    for (const l of lists) {
+      if (isDoneList(l.name)) continue;
+      if (l.closed) continue;
+      const ex = await this.prisma.boardColumn.findUnique({ where: { trelloId: l.id } });
+      if (ex) {
+        columnOf.set(l.id, ex.id);
+        continue;
+      }
+      const { name, owners } = splitListName(l.name);
+      const ownerIds = [...new Set(owners.map(byOwnerName).filter((x): x is string => !!x))];
+      const c = await this.prisma.boardColumn.create({ data: { name: niceTitle(name).slice(0, 80), position: pos, ownerIds, trelloId: l.id } });
+      pos += 1024;
+      columnOf.set(l.id, c.id);
+      res.columns++;
+    }
+    if (!doneColumn) {
+      doneColumn = await this.prisma.boardColumn.create({ data: { name: 'Concluído', position: pos, done: true } });
+      res.columns++;
+    }
+
+    const labelName = new Map(b.labels.map((l) => [l.id, (l.name || '').trim()]));
+    const checklistsByCard = new Map<string, TrelloBoard['checklists']>();
+    for (const cl of b.checklists) checklistsByCard.set(cl.idCard, [...(checklistsByCard.get(cl.idCard) ?? []), cl]);
+    const commentsByCard = new Map<string, TrelloBoard['actions']>();
+    for (const a of b.actions) {
+      if (a.type !== 'commentCard' || !a.data?.card?.id) continue;
+      commentsByCard.set(a.data.card.id, [...(commentsByCard.get(a.data.card.id) ?? []), a]);
+    }
+    const listById = new Map(b.lists.map((l) => [l.id, l]));
+
+    const cards = [...b.cards].sort((a, z) => a.pos - z.pos);
+    for (const c of cards) {
+      if (c.closed) continue;
+      const list = listById.get(c.idList);
+      if (!list) continue;
+      const done = isDoneList(list.name);
+      if (!done && !columnOf.has(list.id)) continue; // lista arquivada que não é de concluídos
+      if (done && list.closed && mode !== 'tudo') continue;
+      if (await this.prisma.boardCard.findUnique({ where: { trelloId: c.id } })) {
+        res.skipped++;
+        continue;
+      }
+      const columnId = done ? doneColumn.id : columnOf.get(list.id)!;
+      const completedAt = done ? doneListMonth(list.name) ?? (c.dateLastActivity ? new Date(c.dateLastActivity) : new Date()) : null;
+
+      // Etiquetas: urgência vira prioridade; atrasado/prazo próximo/concluído o sistema calcula sozinho.
+      const names = c.idLabels.map((id) => labelName.get(id) ?? '').filter(Boolean);
+      let priority: CardPriority = 'NORMAL';
+      const labels: string[] = [];
+      for (const n of names) {
+        const k = norm(n);
+        if (k.includes('urgente')) priority = 'URGENTE';
+        else if (k.includes('prioridade: baixa') || k.includes('prioridade baixa')) priority = priority === 'URGENTE' ? priority : 'BAIXA';
+        else if (k.includes('atrasado') || k.includes('prazo proximo') || k === 'concluido') continue;
+        else labels.push(niceTitle(n.replace(/[⚠️]/g, '').trim()).slice(0, 40));
+      }
+
+      // Pessoas do cartão: projetista e vendedor pela função; o resto fica em "pessoas".
+      const ids = [...new Set(c.idMembers.map((m) => memberOf.get(m)).filter((x): x is string => !!x))];
+      const people = team.filter((t) => ids.includes(t.id));
+      let designerId = people.find((p) => p.functions.includes('PROJETISTA'))?.id ?? null;
+      const sellerId = people.find((p) => p.functions.includes('VENDEDOR') && p.id !== designerId)?.id ?? null;
+      if (!designerId && !done) {
+        // Coluna de um projetista ("PROJETO EXECUTIVO (VITTOR)"): ele é o projetista do cartão.
+        const { owners } = splitListName(list.name);
+        const owner = owners.map(byOwnerName).find((id) => id && team.find((t) => t.id === id)?.functions.includes('PROJETISTA'));
+        if (owner) designerId = owner;
+      }
+      const memberIds = ids.filter((id) => id !== designerId && id !== sellerId);
+
+      const desc = (c.desc ?? '').trim();
+      const description = desc && !isTemplateDesc(desc) ? desc.slice(0, 20000) : null;
+      const created = await this.prisma.boardCard.create({
+        data: {
+          columnId,
+          position: c.pos,
+          title: c.name.trim().slice(0, 200) || 'Sem nome',
+          description,
+          dinaboxCode: dinaboxFromText(desc) ?? dinaboxFromText(c.name),
+          dueDate: c.due ? new Date(`${c.due.slice(0, 10)}T00:00:00Z`) : null,
+          priority,
+          labels: [...new Set(labels)],
+          designerId,
+          sellerId,
+          memberIds,
+          completedAt,
+          trelloId: c.id,
+          trelloUrl: c.shortUrl ?? c.url ?? null,
+        },
+      });
+      res.cards++;
+
+      for (const [i, cl] of (checklistsByCard.get(c.id) ?? []).sort((a, z) => a.pos - z.pos).entries()) {
+        await this.prisma.boardChecklist.create({
+          data: {
+            cardId: created.id, name: cl.name.trim().slice(0, 120) || 'Checklist', position: (i + 1) * 1024,
+            items: { create: [...cl.checkItems].sort((a, z) => a.pos - z.pos).map((it, j) => ({ text: it.name.slice(0, 500), done: it.state === 'complete', position: (j + 1) * 1024 })) },
+          },
+        });
+        res.checklists++;
+      }
+      for (const a of commentsByCard.get(c.id) ?? []) {
+        await this.prisma.boardComment.create({
+          data: { cardId: created.id, type: 'trello', authorName: a.memberCreator?.fullName ?? null, text: String(a.data.text ?? '').slice(0, 20000), createdAt: new Date(a.date) },
+        });
+        res.comments++;
+      }
+      for (const a of c.attachments ?? []) {
+        if (!a.url) continue;
+        await this.prisma.boardAttachment.create({
+          data: {
+            cardId: created.id, fileName: (a.name || a.url).slice(0, 200), url: a.url, mimeType: a.mimeType ?? null, sizeBytes: a.bytes ?? null,
+            createdAt: a.date ? new Date(a.date) : undefined,
+          },
+        });
+        res.attachments++;
+      }
+    }
+    await this.audit.log({ userId, action: 'importar-trello', entity: 'board', details: { quadro: b.name, modo: mode, ...res } });
+    return res;
+  }
+}

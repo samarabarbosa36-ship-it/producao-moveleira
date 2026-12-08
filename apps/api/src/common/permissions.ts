@@ -29,6 +29,7 @@ export const PERMISSIONS = {
   'stock.view': 'Consultar o estoque e o histórico de movimentações',
   'stock.move': 'Dar entrada, saída, reservar e ajustar (contagem) o estoque',
   'stock.manage': 'Importar saldos do Speedy e alterar local, mínimo, grupo e custo dos produtos',
+  'projects.approve': 'Aprovar projetos (chefes): libera para produzir e dá baixa no estoque',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;

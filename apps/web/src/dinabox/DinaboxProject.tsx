@@ -1,9 +1,11 @@
 import { Fragment, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { NeedsView } from './NeedsView';
+import { useAuth } from '../auth';
+import { ApprovalBadge, RequestApproval } from '../approvals/common';
 
 const SOURCE: Record<string, string> = { MODULO: 'Módulo', PECA: 'Peça', CHAPA: 'Chapa', FITA: 'Fita', COMPRADO: 'Comprado' };
 
@@ -12,6 +14,10 @@ export default function DinaboxProject() {
   const [view, setView] = useState<'pedir' | 'itens'>('pedir');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const nav = useNavigate();
+  const { can } = useAuth();
+  const approval = useLoad(() => api.get<any[]>('/approvals').then((all) => all.find((a) => a.project.id === id) ?? null), [id]);
   const { data, error, loading, reload } = useLoad(() => api.get<any>(`/dinabox/projects/${id}`), [id]);
   const modules = useMemo(() => {
     const m = new Map<string, any[]>();
@@ -48,8 +54,20 @@ export default function DinaboxProject() {
           <Link to="/dinabox"><button>Voltar</button></Link>
           <Link to={`/projetos/${p.id}`}><button>Lotes do projeto</button></Link>
           <button className="primary" disabled={busy} onClick={refetch}>{busy ? 'Buscando…' : 'Buscar de novo no Dinabox'}</button>
+          {(!approval.data || ['RECUSADO', 'ESTORNADO'].includes(approval.data.status)) && can('dinabox.import') && (
+            <button className="primary" onClick={() => setAsking(true)}>Enviar para aprovação</button>
+          )}
         </div>
       </div>
+      {approval.data && (
+        <div className="alert small">
+          Aprovação: <ApprovalBadge status={approval.data.status} missing={approval.data.missingItems} /> · <Link to={`/aprovacoes/${approval.data.id}`}>ver</Link>
+          {approval.data.dinaboxImport && approval.data.dinaboxImport.id !== data.import.id && approval.data.status !== 'RECUSADO' && approval.data.status !== 'ESTORNADO' && (
+            <> · <b style={{ color: 'var(--warn)' }}>o projeto foi buscado de novo depois do envio (versão {approval.data.dinaboxImport.version ?? '?'} foi para aprovação)</b></>
+          )}
+        </div>
+      )}
+      {asking && <RequestApproval projectId={p.id} onClose={() => setAsking(false)} onDone={(aid) => nav(`/aprovacoes/${aid}`)} />}
       <ErrorBox error={err} />
       {data.catalogEmpty && <div className="alert warn">O cadastro de produtos está vazio: tudo cai em "Conferir". Importe o cadastro do Speedy em <Link to="/cadastro">Cadastro de produtos</Link>.</div>}
       <div className="tabs">

@@ -32,21 +32,23 @@ model User {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  auditLogs        AuditLog[]
-  imports          Import[]
-  lotEvents        LotEvent[]
-  cutPlansCreated  CutPlan[]          @relation("CutPlanCreatedBy")
-  cutPlansApproved CutPlan[]          @relation("CutPlanApprovedBy")
-  offcutsCreated   Offcut[]           @relation("OffcutCreatedBy")
-  damagesReported  Damage[]
-  ticketsRequested Ticket[]           @relation("TicketRequestedBy")
-  ticketsAssigned  Ticket[]           @relation("TicketAssignee")
-  ticketFiles      TicketAttachment[]
-  ticketComments   TicketComment[]
-  secondSidesSent  SecondSide[]       @relation("SecondSideCreatedBy")
-  secondSidesDone  SecondSide[]       @relation("SecondSideDoneBy")
-  dinaboxImports   DinaboxImport[]
-  stockMovements   StockMovement[]
+  auditLogs          AuditLog[]
+  imports            Import[]
+  lotEvents          LotEvent[]
+  cutPlansCreated    CutPlan[]          @relation("CutPlanCreatedBy")
+  cutPlansApproved   CutPlan[]          @relation("CutPlanApprovedBy")
+  offcutsCreated     Offcut[]           @relation("OffcutCreatedBy")
+  damagesReported    Damage[]
+  ticketsRequested   Ticket[]           @relation("TicketRequestedBy")
+  ticketsAssigned    Ticket[]           @relation("TicketAssignee")
+  ticketFiles        TicketAttachment[]
+  ticketComments     TicketComment[]
+  secondSidesSent    SecondSide[]       @relation("SecondSideCreatedBy")
+  secondSidesDone    SecondSide[]       @relation("SecondSideDoneBy")
+  dinaboxImports     DinaboxImport[]
+  stockMovements     StockMovement[]
+  approvalsRequested ProjectApproval[]  @relation("ApprovalRequestedBy")
+  approvalsDecided   ProjectApproval[]  @relation("ApprovalDecidedBy")
 }
 
 model AuditLog {
@@ -130,6 +132,7 @@ model Project {
 
   lots           Lot[]
   dinaboxImports DinaboxImport[]
+  approvals      ProjectApproval[]
 }
 
 // Modelo de importação reutilizável: campo do sistema -> nomes de coluna aceitos.
@@ -768,16 +771,17 @@ model DinaboxSettings {
 
 // Cada vez que um projeto é buscado no Dinabox (ou enviado como pedido.json) guardamos o JSON inteiro, sem mexer.
 model DinaboxImport {
-  id          String   @id @default(uuid())
+  id          String            @id @default(uuid())
   projectId   String
-  project     Project  @relation(fields: [projectId], references: [id])
+  project     Project           @relation(fields: [projectId], references: [id])
   dinaboxId   String
   version     Int?
   source      String // "api" ou "arquivo"
   raw         Json
   createdById String
-  createdBy   User     @relation(fields: [createdById], references: [id])
-  createdAt   DateTime @default(now())
+  createdBy   User              @relation(fields: [createdById], references: [id])
+  createdAt   DateTime          @default(now())
+  approvals   ProjectApproval[]
 
   @@index([projectId, createdAt])
 }
@@ -811,4 +815,38 @@ model StockMovement {
 
   @@index([productId, createdAt])
   @@index([createdAt])
+}
+
+enum ApprovalStatus {
+  PENDENTE // aguardando os chefes
+  APROVADO // pode produzir; deu baixa no estoque do que havia
+  RECUSADO
+  ESTORNADO // aprovação desfeita: o que foi baixado voltou ao estoque
+}
+
+// Aprovação do projeto pelos chefes (valor + pode produzir). Ao aprovar dá baixa no estoque dos itens comprados
+// (chapas, fitas, ferragens); o que não havia fica como falta (em vermelho), não vira compra.
+model ProjectApproval {
+  id              String         @id @default(uuid())
+  projectId       String
+  project         Project        @relation(fields: [projectId], references: [id])
+  dinaboxImportId String? // versão do projeto (busca no Dinabox) que foi para aprovação
+  dinaboxImport   DinaboxImport? @relation(fields: [dinaboxImportId], references: [id])
+  status          ApprovalStatus @default(PENDENTE)
+  price           Decimal?       @db.Decimal(14, 2) // preço de fábrica informado
+  materialCost    Decimal        @default(0) @db.Decimal(14, 2) // custo estimado dos itens comprados (custo do cadastro)
+  deliveryDate    DateTime?      @db.Date
+  note            String?
+  // Itens comprados: [{productId, reference, description, unit, quantity, unitCost, availableAtRequest, taken, missing}]
+  items           Json
+  requestedById   String
+  requestedBy     User           @relation("ApprovalRequestedBy", fields: [requestedById], references: [id])
+  requestedAt     DateTime       @default(now())
+  decidedById     String?
+  decidedBy       User?          @relation("ApprovalDecidedBy", fields: [decidedById], references: [id])
+  decidedAt       DateTime?
+  decisionNote    String?
+
+  @@index([status, requestedAt])
+  @@index([projectId])
 }

@@ -599,3 +599,20 @@ tr.row-missing td { background: var(--err-soft); }
 .wa-btn { background: #25d366; color: #fff; padding: 6px 12px; border-radius: 999px; text-decoration: none; font-weight: 600; font-size: 13px; white-space: nowrap; }
 .wa-btn.done { background: #e5e7eb; color: #374151; }
 .wa-text { white-space: pre-wrap; background: #f9fafb; padding: 8px; border-radius: 6px; font-size: 12px; }
+
+/* Apontamento (bipagem) */
+.scan-stages { display: flex; gap: 6px; }
+.scan-stages button { font-size: 16px; padding: 10px 18px; }
+.scan-stages button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.scan-input { font-size: 28px; padding: 12px 14px; letter-spacing: 1px; width: 100%; }
+.scan-fb { margin-top: 12px; border-radius: 10px; padding: 14px 16px; font-size: 15px; }
+.scan-fb-title { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+.scan-fb.ok { background: var(--ok-soft); color: var(--ok); }
+.scan-fb.warn, .scan-fb.choose { background: var(--warn-soft); color: var(--warn); }
+.scan-fb.err { background: var(--err-soft); color: var(--err); }
+.stage-bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 8px; }
+.stage-bar .bar { height: 10px; background: #e5e7eb; display: block; width: 100%; border-radius: 999px; overflow: hidden; margin-top: 4px; }
+.stage-bar .bar > div { height: 100%; background: var(--accent); }
+.stage-bar .bar > div.done { background: var(--ok); }
+.stage-bar .bar > div.opt { background: #9ca3af; }
+@media (max-width: 800px) { .stage-bars { grid-template-columns: 1fr; } }

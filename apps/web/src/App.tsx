@@ -26,6 +26,11 @@ import LabelPrint from './labels/LabelPrint';
 import Tickets from './tickets/Tickets';
 import TicketNew from './tickets/TicketNew';
 import TicketDetail from './tickets/TicketDetail';
+import DinaboxProjects from './dinabox/DinaboxProjects';
+import DinaboxProject from './dinabox/DinaboxProject';
+import DinaboxNeeds from './dinabox/DinaboxNeeds';
+import DinaboxSettings from './dinabox/DinaboxSettings';
+import Catalog from './dinabox/Catalog';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor',
@@ -63,6 +68,7 @@ export default function App() {
   const groups: [string, [string, string, string, boolean][]][] = [
     ['Produção', [
       ['/', 'Painel', 'painel', can('lots.view')],
+      ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
       ['/importar', 'Importar CSV', 'importar', can('imports.manage')],
       ['/importacoes', 'Importações', 'importacoes', can('imports.manage')],
       ['/lotes', 'Lotes', 'lotes', can('lots.view')],
@@ -74,10 +80,12 @@ export default function App() {
     ['Estoque', [
       ['/retalhos', 'Retalhos', 'retalhos', can('offcuts.view')],
       ['/materiais', 'Materiais', 'materiais', can('materials.view')],
+      ['/cadastro', 'Cadastro de produtos', 'cadastro', can('catalog.view')],
     ]],
     ['Configurações', [
       ['/configuracoes', 'Máquina e ferramentas', 'maquina', can('materials.view')],
       ['/etiquetas', 'Etiquetas', 'etiquetas', can('lots.view')],
+      ['/configuracoes/dinabox', 'Dinabox', 'dinabox', can('dinabox.settings')],
       ['/usuarios', 'Usuários', 'usuarios', can('users.manage')],
       ['/auditoria', 'Auditoria', 'auditoria', can('audit.view')],
     ]],
@@ -95,7 +103,7 @@ export default function App() {
               <div key={g} style={{ display: 'contents' }}>
                 <div className="group">{g}</div>
                 {ok.map(([to, label, icon]) => (
-                  <NavLink key={to} to={to} end={to === '/'}><Icon name={icon} />{label}{to === '/chamados' && mine > 0 && <span className="nav-count">{mine}</span>}{to === '/outro-lado' && otherSide > 0 && <span className="nav-count">{otherSide}</span>}</NavLink>
+                  <NavLink key={to} to={to} end={to === '/' || to === '/configuracoes'}><Icon name={icon} />{label}{to === '/chamados' && mine > 0 && <span className="nav-count">{mine}</span>}{to === '/outro-lado' && otherSide > 0 && <span className="nav-count">{otherSide}</span>}</NavLink>
                 ))}
               </div>
             );
@@ -128,6 +136,11 @@ export default function App() {
           <Route path="/etiquetas" element={<LabelTemplates />} />
           <Route path="/etiquetas/:id" element={<LabelEditor />} />
           <Route path="/materiais" element={<Materials />} />
+          <Route path="/dinabox" element={<DinaboxProjects />} />
+          <Route path="/dinabox/pedir" element={<DinaboxNeeds />} />
+          <Route path="/dinabox/:id" element={<DinaboxProject />} />
+          <Route path="/configuracoes/dinabox" element={<DinaboxSettings />} />
+          <Route path="/cadastro" element={<Catalog />} />
           <Route path="/usuarios" element={<Users />} />
           <Route path="/auditoria" element={<Audit />} />
           <Route path="*" element={<Navigate to="/" />} />

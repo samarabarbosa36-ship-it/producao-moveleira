@@ -204,9 +204,17 @@ export class DinaboxService {
   async listProjects() {
     const rows = await this.prisma.project.findMany({
       where: { dinaboxImports: { some: {} } },
-      include: { dinaboxImports: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, version: true, source: true } }, _count: { select: { lots: true } } },
+      include: {
+        dinaboxImports: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, version: true, source: true } },
+        approvals: { orderBy: { requestedAt: 'desc' }, take: 1, select: { id: true, status: true, items: true } },
+        _count: { select: { lots: true } },
+      },
       orderBy: { updatedAt: 'desc' },
     });
-    return rows.map(({ dinaboxImports, ...p }) => ({ ...p, lastImport: dinaboxImports[0] ?? null }));
+    return rows.map(({ dinaboxImports, approvals, ...p }) => {
+      const a = approvals[0];
+      const missing = a ? ((a.items as any[]) ?? []).filter((i) => Number(i.missing) > 0).length : 0;
+      return { ...p, lastImport: dinaboxImports[0] ?? null, approval: a ? { id: a.id, status: a.status, missing } : null };
+    });
   }
 }

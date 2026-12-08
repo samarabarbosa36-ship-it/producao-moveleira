@@ -92,7 +92,8 @@ export class StockService {
   }
 
   /** Aplica uma movimentação com o produto travado (duas pessoas mexendo no mesmo item não perdem saldo). */
-  private async apply(tx: Tx, m: MoveInput, userId: string, allowNegative = false) {
+  /** Uma movimentação dentro de uma transação (trava o produto). Usado também pela aprovação de projetos. */
+  async apply(tx: Tx, m: MoveInput, userId: string, allowNegative = false) {
     await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${m.productId} FOR UPDATE`;
     const p = await tx.product.findUnique({ where: { id: m.productId } });
     if (!p) throw new NotFoundException('Produto não encontrado.');

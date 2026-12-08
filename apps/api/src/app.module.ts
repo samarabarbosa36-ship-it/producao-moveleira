@@ -28,6 +28,8 @@ import { DinaboxController } from './dinabox/dinabox.controller';
 import { DinaboxService } from './dinabox/dinabox.service';
 import { StockController } from './stock/stock.controller';
 import { StockService } from './stock/stock.service';
+import { ApprovalsController } from './approvals/approvals.controller';
+import { ApprovalsService } from './approvals/approvals.service';
 
 const secret = process.env.JWT_SECRET;
 if (!secret) throw new Error('Defina a variável JWT_SECRET.');
@@ -38,8 +40,8 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
     AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, CutPlansController,
     OffcutsController, LabelsController, MachinesController, DamagesController, TicketsController, OtherSideController,
-    CatalogController, DinaboxController, StockController,
+    CatalogController, DinaboxController, StockController, ApprovalsController,
   ],
-  providers: [PrismaService, AuditService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [PrismaService, AuditService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

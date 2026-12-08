@@ -4,6 +4,7 @@ import { api, fmtDate } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
+import { ApprovalBadge } from '../approvals/common';
 
 export default function DinaboxProjects() {
   const { can } = useAuth();
@@ -96,7 +97,7 @@ export default function DinaboxProjects() {
         {data && (
           <div className="table-wrap">
             <table>
-              <thead><tr><th></th><th>Código</th><th>Projeto</th><th>Cliente</th><th>Versão</th><th>Buscado em</th><th className="num">Lotes</th></tr></thead>
+              <thead><tr><th></th><th>Código</th><th>Projeto</th><th>Cliente</th><th>Versão</th><th>Buscado em</th><th>Aprovação</th><th className="num">Lotes</th></tr></thead>
               <tbody>
                 {rows.map((p) => (
                   <tr key={p.id}>
@@ -105,10 +106,11 @@ export default function DinaboxProjects() {
                     <td>{p.name}</td><td>{p.client}</td>
                     <td>{p.lastImport?.version}{p.lastImport?.source === 'arquivo' && <span className="muted small"> (arquivo)</span>}</td>
                     <td>{fmtDate(p.lastImport?.createdAt)}</td>
+                    <td>{p.approval ? <Link to={`/aprovacoes/${p.approval.id}`}><ApprovalBadge status={p.approval.status} missing={p.approval.missing} /></Link> : <span className="muted small">não enviado</span>}</td>
                     <td className="num">{p._count.lots}</td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={7} className="muted">Nenhum projeto buscado ainda.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={8} className="muted">Nenhum projeto buscado ainda.</td></tr>}
               </tbody>
             </table>
           </div>

@@ -14,6 +14,7 @@ const P: Record<string, string> = {
   chamados: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 9h8M8 13h5',
   outrolado: 'M4 7h13l-3-3M20 17H7l3 3M4 7v4M20 17v-4',
   dinabox: 'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',
+  aprovacoes: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
   estoque: 'M3 21V8l9-5 9 5v13M7 21v-8h10v8M7 17h10',
   cadastro: 'M4 4h16v16H4zM8 8h8M8 12h8M8 16h5',
   auditoria: 'M14 2H6v20h12V6zM14 2v4h4M8 13h8M8 17h8M8 9h2',

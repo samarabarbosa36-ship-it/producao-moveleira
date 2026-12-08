@@ -32,6 +32,8 @@ import DinaboxNeeds from './dinabox/DinaboxNeeds';
 import DinaboxSettings from './dinabox/DinaboxSettings';
 import Catalog from './dinabox/Catalog';
 import Stock from './stock/Stock';
+import Approvals from './approvals/Approvals';
+import ApprovalDetail from './approvals/ApprovalDetail';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor',
@@ -42,6 +44,7 @@ export default function App() {
   const loc = useLocation();
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
+  const [approvals, setApprovals] = useState(0);
   const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
   useEffect(() => {
@@ -61,6 +64,15 @@ export default function App() {
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, loc.pathname]);
+  // Projetos aguardando aprovação: contador para os chefes.
+  useEffect(() => {
+    if (!me || !can('projects.approve')) return;
+    const load = () => api.get<any[]>('/approvals?status=PENDENTE').then((r) => setApprovals(r.length)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, loc.pathname]);
   if (loading) return <p className="muted" style={{ padding: 24 }}>Carregando…</p>;
   if (!me) return <Login />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
@@ -70,6 +82,7 @@ export default function App() {
     ['Produção', [
       ['/', 'Painel', 'painel', can('lots.view')],
       ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
+      ['/aprovacoes', 'Aprovação de projetos', 'aprovacoes', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
       ['/importar', 'Importar CSV', 'importar', can('imports.manage')],
       ['/importacoes', 'Importações', 'importacoes', can('imports.manage')],
       ['/lotes', 'Lotes', 'lotes', can('lots.view')],
@@ -105,7 +118,7 @@ export default function App() {
               <div key={g} style={{ display: 'contents' }}>
                 <div className="group">{g}</div>
                 {ok.map(([to, label, icon]) => (
-                  <NavLink key={to} to={to} end={to === '/' || to === '/configuracoes'}><Icon name={icon} />{label}{to === '/chamados' && mine > 0 && <span className="nav-count">{mine}</span>}{to === '/outro-lado' && otherSide > 0 && <span className="nav-count">{otherSide}</span>}</NavLink>
+                  <NavLink key={to} to={to} end={to === '/' || to === '/configuracoes'}><Icon name={icon} />{label}{to === '/chamados' && mine > 0 && <span className="nav-count">{mine}</span>}{to === '/outro-lado' && otherSide > 0 && <span className="nav-count">{otherSide}</span>}{to === '/aprovacoes' && approvals > 0 && <span className="nav-count">{approvals}</span>}</NavLink>
                 ))}
               </div>
             );
@@ -144,6 +157,8 @@ export default function App() {
           <Route path="/configuracoes/dinabox" element={<DinaboxSettings />} />
           <Route path="/cadastro" element={<Catalog />} />
           <Route path="/estoque" element={<Stock />} />
+          <Route path="/aprovacoes" element={<Approvals />} />
+          <Route path="/aprovacoes/:id" element={<ApprovalDetail />} />
           <Route path="/usuarios" element={<Users />} />
           <Route path="/auditoria" element={<Audit />} />
           <Route path="*" element={<Navigate to="/" />} />

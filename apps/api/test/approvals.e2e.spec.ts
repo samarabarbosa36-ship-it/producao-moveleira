@@ -1,0 +1,148 @@
+/**
+ * Aprovação de projetos (fase 3): projeto do Dinabox vai para os chefes; ao aprovar dá baixa no estoque dos itens
+ * comprados; o que não houver fica em falta. Estorno devolve ao estoque.
+ */
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { execSync } from 'child_process';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import request from 'supertest';
+import * as bcrypt from 'bcryptjs';
+import { PrismaClient } from '@prisma/client';
+
+const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
+const DB_NAME = `producao_e2e_aprov_${process.pid}_${Date.now()}`;
+const dbUrl = (name: string) => {
+  const u = new URL(SERVER);
+  u.pathname = `/${name}`;
+  return u.toString();
+};
+const TEST_DB = dbUrl(DB_NAME);
+process.env.DATABASE_URL = TEST_DB;
+process.env.JWT_SECRET = 'segredo-de-teste';
+
+const PEDIDO = readFileSync(join(__dirname, 'fixtures/dinabox/pedido-0717815036.json'));
+const CADASTRO = {
+  formato: 'speedy-cadastro-v1',
+  operacoes: [{ name: 'Corte', sequence: 10 }, { name: 'Almoxarifado', sequence: null }, { name: 'Chapas e Fitas de borda', sequence: null }],
+  produtos: [
+    { cod: 6, code: 'PC_GEN', name: 'PEÇA GENÉRICA', kind: 'F', family: 'Geral', unit: 'un', location: null, stock: 0, reserved: 0, reorder_point: 0 },
+    { cod: 32, code: 'CH15_BRANCO TX', name: 'CHAPA 15MM BRANCO TX', kind: 'C', family: 'MDF', unit: 'm2', location: null, stock: 10, reserved: 0, reorder_point: 0 },
+    { cod: 38, code: 'PAR40X45', name: 'PARAFUSO 4.0 X 45 MM', kind: 'C', family: 'Geral', unit: 'un', location: 'G3', stock: 3852, reserved: 0, reorder_point: 1000 },
+  ],
+  roteiros: [
+    { product_cod: 6, name: 'Peça genérica', operation: 'Corte', packaging: 1, notes: null },
+    { product_cod: 32, name: 'Chapa 15mm Branco TX', operation: 'Chapas e Fitas de borda', packaging: 0, notes: null },
+    { product_cod: 38, name: 'Parafuso 4.0 x 45 mm%', operation: 'Almoxarifado', packaging: 1, notes: null },
+  ],
+  regras: [
+    { sort: 129, criterio: 'A descrição começa com...', value: 'Parafuso 4.0 x 45', condicao2: null, block: false, new_reference: 'PAR40x45', new_kind: 'COMPRADO' },
+  ],
+};
+
+describe('Aprovação de projetos (banco real)', () => {
+  let app: INestApplication;
+  let prisma: PrismaClient;
+  let adminDb: PrismaClient;
+  const tok: Record<string, string> = {};
+
+  beforeAll(async () => {
+    adminDb = new PrismaClient({ datasources: { db: { url: dbUrl('postgres') } } });
+    await adminDb.$executeRawUnsafe(`CREATE DATABASE "${DB_NAME}"`);
+    execSync('npx prisma migrate deploy', { cwd: join(__dirname, '..'), env: { ...process.env, DATABASE_URL: TEST_DB }, stdio: 'ignore' });
+    prisma = new PrismaClient({ datasources: { db: { url: TEST_DB } } });
+    const hash = await bcrypt.hash('senha-forte-1', 4);
+    for (const [k, role] of [['adm', 'ADMIN'], ['proj', 'PROJETISTA'], ['ges', 'GESTOR']] as const) {
+      await prisma.user.create({ data: { email: `${k}@teste`, name: k, role, passwordHash: hash } });
+    }
+    const { AppModule } = await import('../src/app.module');
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication();
+    app.setGlobalPrefix('api');
+    await app.init();
+    for (const k of ['adm', 'proj', 'ges']) {
+      tok[k] = (await request(app.getHttpServer()).post('/api/auth/login').send({ email: `${k}@teste`, password: 'senha-forte-1' }).expect(200)).body.token;
+    }
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await prisma?.$disconnect();
+    await adminDb?.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${DB_NAME}" WITH (FORCE)`);
+    await adminDb?.$disconnect();
+  });
+
+  const api = () => request(app.getHttpServer());
+  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}` });
+  const stockOf = async (code: string) => Number((await prisma.product.findFirst({ where: { code } }))!.stock);
+  let projectId = '';
+  let approvalId = '';
+
+  it('projetista envia o projeto para aprovação com preço e entrega', async () => {
+    await api().post('/api/catalog/import-speedy').set(as('adm')).attach('file', Buffer.from(JSON.stringify(CADASTRO)), 'cadastro-speedy.json').expect(201);
+    await prisma.product.updateMany({ where: { code: 'PAR40X45' }, data: { cost: 0.1 } });
+    projectId = (await api().post('/api/dinabox/projects/file').set(as('proj')).attach('file', PEDIDO, 'pedido.json').expect(201)).body.projectId;
+    await api().post('/api/approvals').set(as('proj')).send({ projectId, deliveryDate: '20/12/2026' }).expect(400);
+    const a = (await api().post('/api/approvals').set(as('proj')).send({ projectId, price: 12500.5, deliveryDate: '2026-12-20', note: 'cliente com pressa' }).expect(201)).body;
+    approvalId = a.id;
+    expect(a.status).toBe('PENDENTE');
+    expect(Number(a.price)).toBe(12500.5);
+    const par = a.items.find((i: any) => i.reference === 'PAR40x45');
+    const ch = a.items.find((i: any) => /^CH15/i.test(i.reference));
+    expect(par.quantity).toBe(60);
+    expect(ch.quantity).toBeGreaterThan(10);
+    expect(Number(a.materialCost)).toBe(6); // 60 × 0,10 (chapa sem custo)
+    // Só um pedido aberto por projeto.
+    await api().post('/api/approvals').set(as('proj')).send({ projectId }).expect(400);
+    // Previsão: parafusos saem inteiros, chapa só 10.
+    const prev = (await api().get(`/api/approvals/${approvalId}/preview`).set(as('proj')).expect(200)).body;
+    expect(prev.find((p: any) => p.productId === par.productId)).toMatchObject({ take: 60, missing: 0 });
+    expect(prev.find((p: any) => p.productId === ch.productId).take).toBe(10);
+  });
+
+  it('só os chefes aprovam; ao aprovar sai do estoque o que há e o resto fica em falta', async () => {
+    await api().post(`/api/approvals/${approvalId}/approve`).set(as('proj')).send({}).expect(403);
+    await api().post(`/api/approvals/${approvalId}/approve`).set(as('ges')).send({}).expect(403);
+    const a = (await api().post(`/api/approvals/${approvalId}/approve`).set(as('adm')).send({ note: 'ok' }).expect(201)).body;
+    expect(a.status).toBe('APROVADO');
+    expect(a.decidedBy.name).toBe('adm');
+    expect(await stockOf('PAR40X45')).toBe(3852 - 60);
+    expect(await stockOf('CH15_BRANCO TX')).toBe(0);
+    const ch = a.items.find((i: any) => /^CH15/i.test(i.reference));
+    expect(ch.taken).toBe(10);
+    expect(ch.missing).toBeCloseTo(ch.quantity - 10, 4);
+    expect(a.missingItems).toBeGreaterThanOrEqual(1);
+    const mv = await prisma.stockMovement.findMany({ where: { document: 'Projeto 0717815036' } });
+    expect(mv.length).toBe(2);
+    // Aprovar de novo não dá baixa outra vez.
+    await api().post(`/api/approvals/${approvalId}/approve`).set(as('adm')).send({}).expect(400);
+    const list = (await api().get('/api/dinabox/projects').set(as('proj')).expect(200)).body;
+    expect(list[0].approval).toMatchObject({ status: 'APROVADO' });
+  });
+
+  it('chegou chapa: dá baixa do que faltava', async () => {
+    const before = (await api().get(`/api/approvals/${approvalId}`).set(as('adm')).expect(200)).body;
+    const ch = before.items.find((i: any) => /^CH15/i.test(i.reference));
+    await prisma.product.update({ where: { id: ch.productId }, data: { stock: 1000 } });
+    const a = (await api().post(`/api/approvals/${approvalId}/take-missing`).set(as('ges')).expect(201)).body;
+    expect(a.changed).toBe(true);
+    const ch2 = a.items.find((i: any) => /^CH15/i.test(i.reference));
+    expect(ch2.missing).toBe(0);
+    expect(await stockOf('CH15_BRANCO TX')).toBeCloseTo(1000 - (ch.quantity - 10), 3);
+  });
+
+  it('estorno devolve ao estoque e permite enviar de novo', async () => {
+    await api().post(`/api/approvals/${approvalId}/reverse`).set(as('adm')).send({}).expect(400); // sem motivo
+    const a = (await api().post(`/api/approvals/${approvalId}/reverse`).set(as('adm')).send({ note: 'cliente desistiu' }).expect(201)).body;
+    expect(a.status).toBe('ESTORNADO');
+    expect(await stockOf('PAR40X45')).toBe(3852);
+    expect(await stockOf('CH15_BRANCO TX')).toBeCloseTo(1010, 3);
+    const b = (await api().post('/api/approvals').set(as('proj')).send({ projectId }).expect(201)).body;
+    const r = (await api().post(`/api/approvals/${b.id}/reject`).set(as('adm')).send({ note: 'preço errado' }).expect(201)).body;
+    expect(r.status).toBe('RECUSADO');
+    expect(await stockOf('PAR40X45')).toBe(3852);
+    const pend = (await api().get('/api/approvals?status=PENDENTE').set(as('proj')).expect(200)).body;
+    expect(pend).toHaveLength(0);
+  });
+});

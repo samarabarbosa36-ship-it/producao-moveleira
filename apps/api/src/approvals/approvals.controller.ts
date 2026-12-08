@@ -20,6 +20,12 @@ export class ApprovalsController {
     return this.svc.byProject(ids);
   }
 
+  @Get('notify-targets')
+  @RequirePermissions('projects.view')
+  notifyTargets() {
+    return this.svc.notifyTargets();
+  }
+
   @Get(':id')
   @RequirePermissions('projects.view')
   get(@Param('id') id: string) {

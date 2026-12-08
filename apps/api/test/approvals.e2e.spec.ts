@@ -145,4 +145,18 @@ describe('Aprovação de projetos (banco real)', () => {
     const pend = (await api().get('/api/approvals?status=PENDENTE').set(as('proj')).expect(200)).body;
     expect(pend).toHaveLength(0);
   });
+
+  it('WhatsApp: telefone no usuário e lista de quem pode aprovar', async () => {
+    const adm = await prisma.user.findFirst({ where: { email: 'adm@teste' } });
+    const ges = await prisma.user.findFirst({ where: { email: 'ges@teste' } });
+    await api().patch(`/api/users/${adm!.id}`).set(as('adm')).send({ phone: '123' }).expect(400);
+    await api().patch(`/api/users/${adm!.id}`).set(as('adm')).send({ phone: '(38) 99999-1234' }).expect(200);
+    expect((await prisma.user.findUnique({ where: { id: adm!.id } }))!.phone).toBe('5538999991234');
+    // Gestor ganha a permissão de aprovar, sem telefone.
+    await api().patch(`/api/users/${ges!.id}`).set(as('adm')).send({ extraPermissions: ['projects.approve'] }).expect(200);
+    const t = (await api().get('/api/approvals/notify-targets').set(as('proj')).expect(200)).body;
+    expect(t).toEqual([{ id: adm!.id, name: 'adm', phone: '5538999991234' }, { id: ges!.id, name: 'ges', phone: null }]);
+    await api().patch(`/api/users/${adm!.id}`).set(as('adm')).send({ phone: '' }).expect(200);
+    expect((await prisma.user.findUnique({ where: { id: adm!.id } }))!.phone).toBeNull();
+  });
 });

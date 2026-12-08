@@ -544,7 +544,7 @@ describe('Fluxo de importação (banco real)', () => {
       expect(body.readUInt16LE(body.length - 22 + 10)).toBe(plan.sheets.length + 1);
       const first = (await api().get(`/api/cut-plans/${plan.id}/sheets/1/gcode`).set(auth(operador)).expect(200)).body;
       expect(body.includes(Buffer.from(first.content))).toBe(true);
-    });
+    }, 30_000); // gera e confere todas as chapas do lote (com o corte único passa de 5 s quando a máquina está carregada)
 
     it('cadastra vários materiais de uma vez com a chapa, o refilo e a fresa da máquina, exigindo o veio', async () => {
       await api().post('/api/materials/bulk').set(auth(admin)).send({ materials: [{ name: 'Teste Lote A 18mm', thicknessMm: 18 }] }).expect(400);

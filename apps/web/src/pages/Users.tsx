@@ -5,7 +5,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 
 function UserForm({ user, catalog, onClose, onSaved }: { user?: any; catalog: any; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ name: user?.name ?? '', email: user?.email ?? '', role: user?.role ?? 'PROJETISTA', password: '', active: user?.active ?? true });
+  const [f, setF] = useState({ name: user?.name ?? '', email: user?.email ?? '', role: user?.role ?? 'PROJETISTA', password: '', active: user?.active ?? true, phone: user?.phone ?? '' });
   const [extra, setExtra] = useState<string[]>(user?.extraPermissions ?? []);
   const [revoked, setRevoked] = useState<string[]>(user?.revokedPermissions ?? []);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +21,7 @@ function UserForm({ user, catalog, onClose, onSaved }: { user?: any; catalog: an
   const save = async () => {
     setError(null);
     const body: any = {
-      name: f.name, role: f.role, active: f.active,
+      name: f.name, role: f.role, active: f.active, phone: f.phone,
       extraPermissions: extra.filter((p) => !roleDefaults.includes(p)),
       revokedPermissions: revoked.filter((p) => roleDefaults.includes(p)),
     };
@@ -49,6 +49,7 @@ function UserForm({ user, catalog, onClose, onSaved }: { user?: any; catalog: an
             {catalog.roles.map((r: any) => <option key={r.key} value={r.key}>{r.label}</option>)}
           </select>
         </label>
+        <label className="f">WhatsApp<input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="38 99999-1234" inputMode="tel" title="Para receber avisos (ex.: projeto aguardando aprovação)" /></label>
         <label className="f">{user ? 'Nova senha (opcional)' : 'Senha (mín. 8)'}<input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
         {user && <label className="small"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> ativo</label>}
       </div>
@@ -77,11 +78,11 @@ export default function Users() {
       <Loading show={users.loading} />
       {users.data && (
         <table>
-          <thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th></th></tr></thead>
+          <thead><tr><th>Nome</th><th>E-mail</th><th>WhatsApp</th><th>Perfil</th><th>Situação</th><th></th></tr></thead>
           <tbody>
             {users.data.map((u) => (
               <tr key={u.id}>
-                <td>{u.name}{u.id === me?.id && <span className="muted"> (você)</span>}</td><td>{u.email}</td><td>{roleLabel(u.role)}</td>
+                <td>{u.name}{u.id === me?.id && <span className="muted"> (você)</span>}</td><td>{u.email}</td><td>{fmtPhone(u.phone)}</td><td>{roleLabel(u.role)}</td>
                 <td>{u.active ? <span className="badge ok">ativo</span> : <span className="badge">inativo</span>}</td>
                 <td><button className="link" onClick={() => setEditing(u)}>Editar</button></td>
               </tr>
@@ -94,4 +95,11 @@ export default function Users() {
       )}
     </>
   );
+}
+
+/** 5538999991234 → (38) 99999-1234 */
+export function fmtPhone(p?: string | null) {
+  if (!p) return '';
+  const d = p.startsWith('55') ? p.slice(2) : p;
+  return d.length >= 10 ? `(${d.slice(0, 2)}) ${d.slice(2, -4)}-${d.slice(-4)}` : p;
 }

@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { DinaboxService } from '../dinabox/dinabox.service';
 import { StockService } from '../stock/stock.service';
+import { effectivePermissions } from '../common/permissions';
 
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
@@ -56,7 +57,15 @@ export class ApprovalsService {
     return this.view(r);
   }
 
-  /** Últimas aprovações de cada projeto (para mostrar a situação na lista de projetos do Dinabox). */
+  /** Quem pode aprovar (para escolher a quem mandar o aviso no WhatsApp). Sem telefone aparece, mas sem botão. */
+  async notifyTargets() {
+    const users = await this.prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' } });
+    return users
+      .filter((u) => effectivePermissions(u).includes('projects.approve'))
+      .map((u) => ({ id: u.id, name: u.name, phone: u.phone }));
+  }
+
+    /** Últimas aprovações de cada projeto (para mostrar a situação na lista de projetos do Dinabox). */
   async byProject(projectIds: string[]) {
     const rows = await this.prisma.projectApproval.findMany({
       where: { projectId: { in: projectIds } }, orderBy: { requestedAt: 'desc' },

@@ -29,6 +29,8 @@ model User {
   // Permissões retiradas individualmente do perfil.
   revokedPermissions String[] @default([])
   active             Boolean  @default(true)
+  // WhatsApp (só dígitos, com DDI 55 e DDD), para avisos como "projeto aguardando aprovação".
+  phone              String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

@@ -18,6 +18,16 @@ function permList(body: any, key: string): string[] | null {
   return v;
 }
 
+/** Telefone do WhatsApp: guarda só dígitos com DDI (55 + DDD + número). Vazio = sem telefone. */
+export function phoneOf(body: any): string | null | undefined {
+  if (body?.phone === undefined) return undefined;
+  const d = String(body.phone ?? '').replace(/\D/g, '');
+  if (!d) return null;
+  const full = d.length === 10 || d.length === 11 ? `55${d}` : d;
+  if (full.length < 12 || full.length > 13) throw new BadRequestException('Telefone inválido: use DDD + número (ex.: 38 99999-1234).');
+  return full;
+}
+
 function validPassword(p: unknown): string {
   if (typeof p !== 'string' || p.length < 8) throw new BadRequestException('A senha deve ter pelo menos 8 caracteres.');
   return p;
@@ -57,6 +67,7 @@ export class UsersController {
         passwordHash: await bcrypt.hash(validPassword(body?.password), 10),
         extraPermissions: permList(body, 'extraPermissions') ?? [],
         revokedPermissions: permList(body, 'revokedPermissions') ?? [],
+        phone: phoneOf(body) ?? null,
       },
     });
     await this.audit.log({ userId: me.id, action: 'criar', entity: 'user', entityId: user.id, details: { email, role } });
@@ -84,6 +95,8 @@ export class UsersController {
     if (extra) data.extraPermissions = extra;
     const revoked = permList(body, 'revokedPermissions');
     if (revoked) data.revokedPermissions = revoked;
+    const phone = phoneOf(body);
+    if (phone !== undefined) data.phone = phone;
     if (body?.password !== undefined) data.passwordHash = await bcrypt.hash(validPassword(body.password), 10);
 
     await this.prisma.user.update({ where: { id }, data });

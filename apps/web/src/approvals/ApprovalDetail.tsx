@@ -4,7 +4,7 @@ import { api, fmtDate } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
-import { ApprovalBadge, money, qty } from './common';
+import { ApprovalBadge, money, qty, WhatsAppNotify } from './common';
 
 export default function ApprovalDetail() {
   const { id } = useParams();
@@ -12,6 +12,7 @@ export default function ApprovalDetail() {
   const a = useLoad(() => api.get<any>(`/approvals/${id}`), [id]);
   const prev = useLoad(() => api.get<any[]>(`/approvals/${id}/preview`), [id]);
   const [ask, setAsk] = useState<null | 'approve' | 'reject' | 'reverse'>(null);
+  const [wa, setWa] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -55,6 +56,7 @@ export default function ApprovalDetail() {
         <div className="row">
           <Link to="/aprovacoes"><button>Voltar</button></Link>
           <Link to={`/dinabox/${d.project.id}`}><button>Ver projeto</button></Link>
+          {pending && <button onClick={() => setWa(true)}>Avisar no WhatsApp</button>}
           {pending && can('projects.approve') && <>
             <button onClick={() => setAsk('reject')}>Recusar</button>
             <button className="primary" onClick={() => setAsk('approve')}>Aprovar e dar baixa</button>
@@ -103,6 +105,7 @@ export default function ApprovalDetail() {
         </div>
       ))}
       {items.length === 0 && <div className="panel muted">Este projeto não tem itens comprados com cadastro (confira o cadastro de produtos).</div>}
+      {wa && <Modal title="Avisar no WhatsApp" onClose={() => setWa(false)} actions={<button onClick={() => setWa(false)}>Fechar</button>}><WhatsAppNotify approval={d} /></Modal>}
       {ask && (
         <Modal
           title={ask === 'approve' ? 'Aprovar o projeto' : ask === 'reject' ? 'Recusar o projeto' : 'Estornar a aprovação'}

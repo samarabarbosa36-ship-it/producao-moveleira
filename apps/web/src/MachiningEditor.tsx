@@ -123,7 +123,7 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
                 <td className="num">{o.t[0] !== 'C' ? num(o, 'z', 70) : mm(o.raw?.z)}</td>
                 <td>
                   {(o.face === 'C' || o.face === 'D') ? <span className="muted small">não vai na CNC</span> : (
-                    <select value={o.tool ?? ''} disabled={!canEdit} style={{ maxWidth: 190 }} onChange={(e) => set(o.key, { tool: e.target.value })}>
+                    <select value={o.tool ?? ''} disabled={!canEdit} style={{ width: 150 }} onChange={(e) => set(o.key, { tool: e.target.value })}>
                       <option value="">Automática</option>
                       {o.tool && !tools.some((t) => t.id === o.tool) && <option value={o.tool}>(ferramenta não encontrada)</option>}
                       {tools.map((t) => <option key={t.id} value={t.id}>T{t.position} · {t.name} (Ø {String(Number(t.diameterMm)).replace('.', ',')})</option>)}

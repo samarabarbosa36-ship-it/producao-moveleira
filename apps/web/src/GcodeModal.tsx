@@ -100,7 +100,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
       </div>
       <div className="alert warn small">
         <b>Antes de cortar:</b> abra o arquivo no NcStudio e confira no <b>Simulate</b>. Na primeira vez, compare com o arquivo do Lacut da mesma chapa.
-        O sistema copia o padrão do Lacut; peças grandes são cortadas cada uma no seu contorno (o Lacut aproveita a linha comum entre vizinhas).
+        O sistema copia o padrão do Lacut: peças grandes vizinhas têm a linha entre elas cortada uma vez só (corte único); peças pequenas saem cada uma no seu contorno, em 2 passadas, para não se moverem.
       </div>
       <ErrorBox error={err} />
       <Loading show={!data && !err} />
@@ -113,11 +113,11 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
             </div>
           )}
           <p className="small">
-            {data.stats.pieces} peças ({data.stats.smallPieces} pequenas, cortadas em 2 passadas) · {data.stats.holes} furos · {data.stats.grooves} rasgos · {data.stats.contours ?? 0} contornos{data.stats.offcuts ? ` · ${data.stats.offcuts} retalho(s) cortado(s) no tamanho` : ""}
+            {data.stats.pieces} peças ({data.stats.smallPieces} pequenas, cortadas em 2 passadas) · {data.stats.holes} furos · {data.stats.grooves} rasgos · {data.stats.contours ?? 0} contornos{data.stats.commonPieces ? ` · corte único em ${data.stats.commonPieces} peças grandes` : " · sem corte único"}{data.stats.offcuts ? ` · ${data.stats.offcuts} retalho(s) cortado(s) no tamanho` : ""}
           </p>
           {data.warnings.length > 0 && (
             <details className="alert warn small" open={data.warnings.length <= 6}>
-              <summary><b>{data.warnings.length} aviso(s)</b>: usinagens que NÃO estão no arquivo</summary>
+              <summary><b>{data.warnings.length} aviso(s)</b></summary>
               <ul>{data.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}</ul>
             </details>
           )}

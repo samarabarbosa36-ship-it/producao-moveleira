@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from './api';
 import { ErrorBox } from './ui';
 import MachiningView from './MachiningView';
@@ -9,7 +9,7 @@ import MachiningView from './MachiningView';
  * Posição como no Speedy: furo x = ao longo da largura, y = ao longo do comprimento;
  * rasgo de x1 a x2 ao longo do comprimento, y = ao longo da largura.
  */
-type Op = { key: number; face: string; t: string; raw?: any; x?: string; y?: string; x1?: string; x2?: string; z?: string; d?: string };
+type Op = { key: number; face: string; t: string; raw?: any; tool?: string; x?: string; y?: string; x1?: string; x2?: string; z?: string; d?: string };
 
 const TYPE: Record<string, { hole: string; groove?: string }> = { A: { hole: 'F1', groove: 'R1' }, B: { hole: 'F2', groove: 'R2' }, C: { hole: 'F3' }, D: { hole: 'F4' } };
 const LABEL: Record<string, string> = { F: 'Furo', R: 'Rasgo', C: 'Contorno' };
@@ -23,7 +23,7 @@ function toOps(m: any): Op[] {
   let k = 1;
   for (const face of ['A', 'B', 'C', 'D', 'E', 'F']) {
     for (const op of Array.isArray(m?.[face]) ? m[face] : []) {
-      out.push({ key: k++, face, t: op.t, raw: op, x: mm(op.x), y: mm(op.y), x1: mm(op.x1), x2: mm(op.x2), z: mm(op.z), d: mm(op.d) });
+      out.push({ key: k++, face, t: op.t, raw: op, tool: typeof op.tool === 'string' ? op.tool : '', x: mm(op.x), y: mm(op.y), x1: mm(op.x1), x2: mm(op.x2), z: mm(op.z), d: mm(op.d) });
     }
   }
   return out;
@@ -35,7 +35,9 @@ function fromOps(ops: Op[], invert: boolean) {
     let v: any;
     if (o.t.startsWith('F')) v = { ...(o.raw ?? { r1: '', r2: '' }), t: o.t, x: cm(o.x), y: cm(o.y), z: cm(o.z), d: cm(o.d) };
     else if (o.t.startsWith('R')) v = { ...(o.raw ?? { r1: '', r2: '' }), t: o.t, x1: cm(o.x1), x2: cm(o.x2), y: cm(o.y), z: cm(o.z), d: cm(o.d) };
-    else v = o.raw;
+    else v = { ...o.raw };
+    delete v.tool;
+    if (o.tool) v.tool = o.tool;
     m[o.face] = [...(m[o.face] ?? []), v];
   }
   return m;
@@ -47,6 +49,14 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
+  const [tools, setTools] = useState<{ id: string; name: string; position: number; diameterMm: string; type: string }[]>([]);
+  useEffect(() => {
+    // Ferramentas da máquina (com posição no magazine) para escolher a de cada usinagem.
+    api.get('/machines/default')
+      .then((m: any) => api.get(`/machines/${m.id}`))
+      .then((m: any) => setTools((m.tools ?? []).filter((t: any) => t.position && t.active !== false).sort((a: any, b: any) => a.position - b.position)))
+      .catch(() => setTools([]));
+  }, []);
   const invert = !!piece.machining?.invert;
   const L = Number(piece.lengthMm);
   const W = Number(piece.widthMm);
@@ -89,7 +99,7 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
       <div className="table-wrap" style={{ maxHeight: 320 }}>
         <table>
           <thead>
-            <tr><th>Tipo</th><th>Face</th><th>Posição (mm)</th><th className="num">Ø / largura (mm)</th><th className="num">Profundidade (mm)</th><th></th></tr>
+            <tr><th>Tipo</th><th>Face</th><th>Posição (mm)</th><th className="num">Ø / largura (mm)</th><th className="num">Profundidade (mm)</th><th>Ferramenta</th><th></th></tr>
           </thead>
           <tbody>
             {ops.map((o) => (
@@ -111,10 +121,19 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
                 </td>
                 <td className="num">{o.t[0] !== 'C' && num(o, 'd', 70)}</td>
                 <td className="num">{o.t[0] !== 'C' ? num(o, 'z', 70) : mm(o.raw?.z)}</td>
+                <td>
+                  {(o.face === 'C' || o.face === 'D') ? <span className="muted small">não vai na CNC</span> : (
+                    <select value={o.tool ?? ''} disabled={!canEdit} style={{ width: 150 }} onChange={(e) => set(o.key, { tool: e.target.value })}>
+                      <option value="">Automática</option>
+                      {o.tool && !tools.some((t) => t.id === o.tool) && <option value={o.tool}>(ferramenta não encontrada)</option>}
+                      {tools.map((t) => <option key={t.id} value={t.id}>T{t.position} · {t.name} (Ø {String(Number(t.diameterMm)).replace('.', ',')})</option>)}
+                    </select>
+                  )}
+                </td>
                 <td>{canEdit && <button className="link" onClick={() => { setOps(ops.filter((x) => x.key !== o.key)); setDirty(true); setOk(false); }}>tirar</button>}</td>
               </tr>
             ))}
-            {ops.length === 0 && <tr><td colSpan={6} className="muted">Sem usinagens.</td></tr>}
+            {ops.length === 0 && <tr><td colSpan={7} className="muted">Sem usinagens.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -129,7 +148,8 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
       )}
       <p className="muted small">
         Furo: posição ao longo da largura e do comprimento, a partir do canto. Rasgo: de onde a onde no comprimento e a que distância na largura.
-        Medidas em mm (o arquivo guarda em cm, como o Speedy). Peça {String(L).replace('.', ',')} × {String(W).replace('.', ',')} × {String(T).replace('.', ',')} mm.
+        Medidas em mm (o arquivo guarda em cm, como o Speedy). Ferramenta "Automática" = a que o G-code já usa (broca do diâmetro do furo, fresa de corte nos rasgos,
+        fresa de contorno nos contornos). Escolhendo outra, ela sai num bloco próprio do G-code; furo só com ferramenta do mesmo diâmetro e rasgo só se for pelo menos da largura dela. Peça {String(L).replace('.', ',')} × {String(W).replace('.', ',')} × {String(T).replace('.', ',')} mm.
         A usinagem original continua no CSV importado e a anterior fica na auditoria.
       </p>
     </div>

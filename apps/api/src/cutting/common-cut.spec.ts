@@ -59,4 +59,10 @@ describe('Corte único (linha comum entre peças, como o Lacut)', () => {
     const far = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece(10, 10, 600, 400), piece(10, 500, 600, 400)] }, MACHINE);
     expect(far.stats.commonLines).toBe(0);
   });
+
+  it('espaço do plano maior que a fresa: avisa que o corte único ficou desligado', () => {
+    const wide = generateSheetGcode({ marginMm: 10, kerfMm: 7, placements: [piece(10, 10, 600, 400), piece(10, 417, 600, 400)] }, MACHINE);
+    expect(wide.stats.commonLines).toBe(0);
+    expect(wide.warnings.join(' ')).toContain('Corte único desligado');
+  });
 });

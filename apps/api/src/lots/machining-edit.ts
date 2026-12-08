@@ -27,7 +27,12 @@ export function validateMachining(input: unknown): Record<string, unknown> {
       if (!op || typeof op !== 'object') throw new BadRequestException(`Usinagem inválida (${where}).`);
       const t = String(op.t ?? '');
       if (!FACE_TYPES[face].includes(t)) throw new BadRequestException(`Tipo ${t || '(vazio)'} não existe na face ${face}.`);
-      const extra = { r1: typeof op.r1 === 'string' ? op.r1 : '', r2: typeof op.r2 === 'string' ? op.r2 : '' };
+      const extra: Record<string, unknown> = { r1: typeof op.r1 === 'string' ? op.r1 : '', r2: typeof op.r2 === 'string' ? op.r2 : '' };
+      // Ferramenta escolhida à mão (id do cadastro em Máquina e ferramentas); sem ela, o G-code escolhe sozinho.
+      if (op.tool !== undefined && op.tool !== null && op.tool !== '') {
+        if (typeof op.tool !== 'string' || !/^[0-9a-f-]{36}$/i.test(op.tool)) throw new BadRequestException(`Ferramenta inválida (${where}).`);
+        extra.tool = op.tool;
+      }
       if (t.startsWith('F')) {
         return { t, x: num(op.x, where), y: num(op.y, where), z: num(op.z, where, 0.001), d: num(op.d, where, 0.001), ...extra, ...(op.origin !== undefined ? { origin: op.origin } : {}) };
       }
@@ -36,7 +41,8 @@ export function validateMachining(input: unknown): Record<string, unknown> {
       }
       // Contorno: mantido como veio (só dá para tirar), mas confere o básico.
       if (!Array.isArray(op.steps)) throw new BadRequestException(`Contorno sem pontos (${where}).`);
-      return op;
+      const { tool: _old, ...rest } = op;
+      return { ...rest, ...(extra.tool ? { tool: extra.tool } : {}) };
     });
     total += (out[face] as unknown[]).length;
   }

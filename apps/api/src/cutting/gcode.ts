@@ -145,7 +145,7 @@ export interface GcodeResult {
   lines: string[];
   errors: string[]; // impedem o arquivo
   warnings: string[]; // o arquivo sai, mas falta algo
-  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; commonLines: number };
+  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; commonLines: number; commonPieces: number };
 }
 
 const CM = 10;
@@ -443,12 +443,15 @@ function grooveJob(w: Writer, g: Groove, r: number, zApproach: number, s: GcodeS
 export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings = LACUT_DEFAULTS): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, commonLines: 0 };
+  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, commonLines: 0, commonPieces: 0 };
   const router = machine.router;
   if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
   const r = router ? router.diameterMm / 2 : 3;
   if (router && sheet.kerfMm + EPS < router.diameterMm) {
     errors.push(`O espaço entre peças do plano (${sheet.kerfMm} mm) é menor que a fresa (${router.diameterMm} mm): o corte de uma peça entraria na vizinha.`);
+  }
+  if (router && s.commonCut && sheet.kerfMm > router.diameterMm + 0.01) {
+    warnings.push(`Corte único desligado nesta chapa: o espaço entre peças do plano é ${sheet.kerfMm} mm e a fresa de corte tem ${router.diameterMm} mm. Para cortar a linha entre vizinhas uma vez só, o espaço tem que ser igual à fresa: acerte o "Espaço entre peças" do material (ou a fresa padrão de Corte) e refaça o plano.`);
   }
   if (router && sheet.marginMm + EPS < r) errors.push(`O refilo do plano (${sheet.marginMm} mm) é menor que o raio da fresa.`);
   if (router && !router.rpm) errors.push(`A fresa "${router.name}" está sem rotação (RPM) cadastrada.`);
@@ -759,6 +762,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
         const mine = new Set(g);
         const gsegs = segs.filter((sg) => [...sg.rects].some((i) => mine.has(i)));
         stats.commonLines++; // grupos de peças com corte único
+        stats.commonPieces += g.length;
         for (const path of coverPaths(gsegs, w.pos())) {
           const closed = path.length > 2 && same(path[0], path[path.length - 1]);
           if (closed) {

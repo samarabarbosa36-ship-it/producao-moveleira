@@ -421,6 +421,7 @@ describe('Fluxo de importação (banco real)', () => {
       expect(list.map((t: any) => [t.type, Number(t.widthMm), Number(t.heightMm), t.isDefault])).toEqual([
         ['PECA', 100, 50, true],
         ['RETALHO', 100, 50, true],
+        ['VOLUME', 100, 50, true],
       ]);
       await api().post('/api/label-templates').set(auth(operador)).send({ name: 'x', type: 'PECA', widthMm: 100, heightMm: 50, elements: [] }).expect(403);
       await api().post('/api/label-templates').set(auth(admin)).send({ name: 'x', type: 'PECA', widthMm: 100, heightMm: 50, elements: [{ type: 'foguete', x: 0, y: 0, w: 1, h: 1 }] }).expect(400);

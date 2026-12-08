@@ -6,7 +6,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { ELEMENT_LABELS, ElementView, LabelElement, LabelTemplate } from './LabelRender';
 
-type Vars = Record<'PECA' | 'RETALHO', { key: string; label: string }[]>;
+type Vars = Record<'PECA' | 'RETALHO' | 'VOLUME', { key: string; label: string }[]>;
 
 const ADDABLE: { type: LabelElement['type']; icon: string; hint: string }[] = [
   { type: 'rect', icon: '▢', hint: 'Moldura / borda' },
@@ -24,8 +24,8 @@ const r1 = (n: number) => Math.round(n * 2) / 2; // grade de 0,5 mm
 let seq = 0;
 const newId = () => `e${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-function defaults(type: LabelElement['type'], kind: 'PECA' | 'RETALHO'): Omit<LabelElement, 'id' | 'x' | 'y'> {
-  const main = kind === 'PECA' ? '{{PECA_ID}}' : '{{CODIGO}}';
+function defaults(type: LabelElement['type'], kind: 'PECA' | 'RETALHO' | 'VOLUME'): Omit<LabelElement, 'id' | 'x' | 'y'> {
+  const main = kind === 'PECA' ? '{{PECA_ID}}' : kind === 'VOLUME' ? '{{VOLUME_CODIGO}}' : '{{CODIGO}}';
   switch (type) {
     case 'text': return { type, w: 40, h: 4, text: 'Texto', fontSize: 8 };
     case 'rect': return { type, w: 30, h: 15, strokeMm: 0.3 };
@@ -59,7 +59,7 @@ export default function LabelEditor() {
 
   useEffect(() => {
     if (isNew) {
-      setTpl({ name: '', type: sp.get('tipo') === 'RETALHO' ? 'RETALHO' : 'PECA', widthMm: 100, heightMm: 50, elements: [], isDefault: false });
+      setTpl({ name: '', type: sp.get('tipo') === 'RETALHO' ? 'RETALHO' : sp.get('tipo') === 'VOLUME' ? 'VOLUME' : 'PECA', widthMm: 100, heightMm: 50, elements: [], isDefault: false });
       return;
     }
     api.get<LabelTemplate>(`/label-templates/${id}`)
@@ -283,9 +283,10 @@ export default function LabelEditor() {
               <h3>Etiqueta</h3>
               <label className="f">Nome<input value={tpl.name} disabled={readOnly} onChange={(e) => change((t) => ({ ...t, name: e.target.value }))} /></label>
               <label className="f">Tipo
-                <select value={tpl.type} disabled={readOnly || !isNew} onChange={(e) => change((t) => ({ ...t, type: e.target.value as 'PECA' | 'RETALHO' }))}>
+                <select value={tpl.type} disabled={readOnly || !isNew} onChange={(e) => change((t) => ({ ...t, type: e.target.value as 'PECA' | 'RETALHO' | 'VOLUME' }))}>
                   <option value="PECA">Peças</option>
                   <option value="RETALHO">Retalhos</option>
+                  <option value="VOLUME">Volumes (embalagem)</option>
                 </select>
               </label>
               <div className="row">

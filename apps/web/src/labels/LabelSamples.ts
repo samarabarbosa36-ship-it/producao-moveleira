@@ -1,7 +1,7 @@
 import type { LabelElement, LabelItem } from './LabelRender';
 
 /** Dados de exemplo só para a pré-visualização dos modelos (não vêm de nenhum lote). */
-export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO', LabelItem> = {
+export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO' | 'VOLUME', LabelItem> = {
   PECA: {
     key: 'exemplo',
     vars: {
@@ -12,6 +12,14 @@ export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO', LabelItem> = {
     },
     piece: { lengthMm: 720, widthMm: 560, edges: { top: true, bottom: false, left: true, right: false } },
     sheet: { index: 3, placement: 1 },
+  },
+  VOLUME: {
+    key: 'exemplo',
+    vars: {
+      CLIENTE: 'Cliente exemplo', PROJETO_CODIGO: '1234', PROJETO_NOME: 'Cozinha', VOLUME: '3', TOTAL_VOLUMES: '12', VOLUME_CODIGO: 'V000123',
+      DESCRICAO: 'Torres', CONTEUDO: 'M9 Torre; M10 Torre; 4 peças; Parafuso 4.0 x 45 mm ×36', MODULOS: 'M9, M10', QTD_ITENS: '7', DATA: new Date().toLocaleDateString('pt-BR'),
+    },
+    piece: { lengthMm: 100, widthMm: 50, edges: { top: false, bottom: false, left: false, right: false } },
   },
   RETALHO: {
     key: 'exemplo',

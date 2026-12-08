@@ -19,7 +19,7 @@ export class CatalogService {
       products: products.map((p) => ({
         id: p.id, code: p.code, name: p.name, kind: p.kind, unit: p.unit, location: p.location,
         stock: Number(p.stock), reserved: Number(p.reserved),
-        routes: p.routes.map((r) => ({ name: r.name, operation: r.operation, packaging: r.packaging, notes: r.notes })),
+        routes: p.routes.map((r) => ({ name: r.name, operation: r.operation, packaging: r.packaging, packWhenPremounted: r.packWhenPremounted, notes: r.notes })),
       })),
       rules: rules.map((r) => ({ ...r })),
       operationOrder: ops.map((o) => o.name),

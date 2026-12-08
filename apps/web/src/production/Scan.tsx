@@ -9,7 +9,7 @@ const STAGES = ['Corte', 'Duplagem', 'Fitagem'];
 const KEY = 'scan.stage';
 
 /** Bip curto: agudo = ok, duplo grave = erro/repetida. */
-function beep(kind: 'ok' | 'warn' | 'err') {
+export function beep(kind: 'ok' | 'warn' | 'err') {
   try {
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
     const tones = kind === 'ok' ? [[1200, 0.12]] : kind === 'warn' ? [[600, 0.12], [600, 0.12]] : [[250, 0.2], [250, 0.2]];

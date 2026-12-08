@@ -24,7 +24,7 @@ export interface SpeedyCatalog {
   products: {
     speedyCod: number; code: string; name: string; kind: 'FABRICADO' | 'COMPRADO'; family: string | null; unit: string;
     location: string | null; stock: number; reserved: number; reorderPoint: number | null;
-    routes: { name: string; operation: string; packaging: boolean; notes: string | null; sort: number }[];
+    routes: { name: string; operation: string; packaging: boolean; packWhenPremounted: boolean; notes: string | null; sort: number }[];
   }[];
   rules: {
     speedyCd: number; sort: number; description: string | null; field: RuleField; match: RuleMatch; value: string;
@@ -55,6 +55,7 @@ export function parseSpeedyCatalog(json: any): SpeedyCatalog & { inactiveRules: 
     stock: num(p.stock), reserved: num(p.reserved), reorderPoint: p.reorder_point === null ? null : num(p.reorder_point),
     routes: (routesBy.get(p.cod) ?? []).map((r: any, i: number) => ({
       name: String(r.name ?? '').replace(/%$/, '').trim(), operation: String(r.operation ?? '').trim(), packaging: Number(r.packaging) === 1,
+      packWhenPremounted: Number(r.bloqueia_premontado) === 1,
       notes: t(r.notes), sort: i,
     })).filter((r: any) => r.operation),
   }));

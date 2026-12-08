@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
-import { KIND_LABEL, VOL_STATUS, View, itemText } from './PackingProject';
+import { KIND_LABEL, VOL_STATUS, View, fmtKg, itemText } from './PackingProject';
 
 const qty = (n: string | number) => String(Math.round(Number(n) * 1000) / 1000).replace('.', ',');
 
@@ -29,7 +29,7 @@ export default function Romaneio() {
           <div>Cliente: {data.project.client ?? '—'}</div>
         </div>
         <div className="rom-tot">
-          <div>{vols.length} volume(s)</div>
+          <div>{vols.length} volume(s) · {fmtKg(data.weightKg)}</div>
           <div className="muted small">Emitido em {new Date().toLocaleString('pt-BR')}</div>
         </div>
       </div>
@@ -39,7 +39,7 @@ export default function Romaneio() {
           {vols.map((v) => (
             v.items.length ? v.items.map((i, k) => (
               <tr key={i.id} className={k === 0 ? 'first' : ''}>
-                {k === 0 && <td rowSpan={v.items.length}><b style={{ fontSize: 16 }}>{v.number}</b><div className="small">{v.code}</div>{v.description && <div className="small">{v.description}</div>}{v.status !== 'FECHADO' && <div className="small">{VOL_STATUS[v.status][0]}</div>}</td>}
+                {k === 0 && <td rowSpan={v.items.length}><b style={{ fontSize: 16 }}>{v.number}</b><div className="small">{v.code}</div>{v.description && <div className="small">{v.description}</div>}<div className="small"><b>{fmtKg(v.weightKg)}</b></div>{v.status !== 'FECHADO' && <div className="small">{VOL_STATUS[v.status][0]}</div>}</td>}
                 <td><span className="muted small">{KIND_LABEL[i.kind]} · </span>{itemText(i)}</td>
                 <td>{qty(i.quantity)} {i.unit}</td>
                 {k === 0 && <td rowSpan={v.items.length} className="rom-check">☐{v.shippedAt && <div className="small">carregado {fmtDate(v.shippedAt)}</div>}</td>}

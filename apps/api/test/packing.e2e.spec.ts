@@ -136,6 +136,13 @@ describe('Embalagem e carregamento (banco real)', () => {
     expect(after.expected.find((e: any) => e.kind === 'ITEM').packed).toBe(36);
     expect(after.expected.filter((e: any) => e.kind === 'PECA').reduce((a: number, e: any) => a + e.packed, 0)).toBe(1);
     expect(after.volumes[0].items).toHaveLength(4);
+    // Peso como no Speedy: peças a 700 kg/m³; módulo = soma das peças; ferragem e item à mão = 0.
+    const pk = (l: any, w: any, t: any) => Number(l) * Number(w) * Number(t) / 1e9 * 700;
+    const m9raw = JSON.parse(PEDIDO.toString()).woodwork.find((m: any) => m.ref === 'M9');
+    const m9kg = m9raw.parts.reduce((a: number, x: any) => a + pk(x.height, x.width, x.thickness) * (Number(x.count) || 1), 0);
+    const pkg = pk(piece!.lengthMm, piece!.widthMm, piece!.thicknessMm);
+    expect(after.volumes[0].weightKg).toBeCloseTo(m9kg + pkg, 2);
+    expect(after.weightKg).toBeCloseTo(m9kg + pkg, 2);
   });
 
   it('fecha, imprime a etiqueta e confere no carregamento', async () => {
@@ -157,6 +164,7 @@ describe('Embalagem e carregamento (banco real)', () => {
     expect(lab.items).toHaveLength(1);
     expect(lab.items[0].vars).toMatchObject({ VOLUME: '1', TOTAL_VOLUMES: '1', VOLUME_CODIGO: c.code, PROJETO_CODIGO: '0717815036', DESCRICAO: 'Tamponamentos', MODULOS: 'M9' });
     expect(lab.items[0].vars.CONTEUDO).toContain('1 peça');
+    expect(Number(lab.items[0].vars.PESO.replace(',', '.'))).toBeCloseTo(c.weightKg, 1);
     const tpl = (await api().get('/api/label-templates?type=VOLUME').set(as('op')).expect(200)).body;
     expect(tpl[0]).toMatchObject({ type: 'VOLUME', isDefault: true });
 

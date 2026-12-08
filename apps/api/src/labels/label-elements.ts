@@ -92,6 +92,7 @@ export const LABEL_VARIABLES = {
     ['CONTEUDO', 'Resumo do conteúdo (módulos, nº de peças, ferragens)'],
     ['MODULOS', 'Módulos no volume (M7, M8...)'],
     ['QTD_ITENS', 'Quantidade de itens no volume'],
+    ['PESO', 'Peso do volume em kg (peças a 700 kg/m³, como no Speedy)'],
     ['DATA', 'Data de impressão'],
   ],
   MODULO: [
@@ -222,6 +223,7 @@ export const DEFAULT_VOLUME: LabelElement[] = [
   T('vol', 70, 11.2, 28, 11, '{{VOLUME}}', { fontSize: 30, bold: true, align: 'center' }),
   T('tot', 70, 23.6, 28, 4, 'de {{TOTAL_VOLUMES}}', { fontSize: 9, align: 'center' }),
   { id: 'bar', type: 'barcode', x: 2, y: 31, w: 74, h: 16, value: '{{VOLUME_CODIGO}}', showValue: true },
+  T('peso', 78, 31.5, 20, 4.4, '{{PESO}} kg', { fontSize: 10, bold: true, align: 'right' }),
   T('data', 78, 44, 20, 3, '{{DATA}}', { fontSize: 6, align: 'right' }),
 ];
 /** Etiqueta do módulo pré-montado 100 × 50 mm: ID grande, nome, medidas, projeto e código de barras para a embalagem. */
@@ -238,7 +240,7 @@ export const DEFAULT_MODULO: LabelElement[] = [
   { id: 'bar', type: 'barcode', x: 2, y: 31, w: 96, h: 16.5, value: '{{MODULO_CODIGO}}', showValue: true },
 ];
 
-const VOLUME_LOGO: LabelElement[] = [...DEFAULT_VOLUME, { id: 'logo', type: 'image', x: 80, y: 31, w: 16, h: 12 }];
+const VOLUME_LOGO: LabelElement[] = [...DEFAULT_VOLUME, { id: 'logo', type: 'image', x: 82, y: 36.5, w: 12, h: 7.5 }];
 
 // ---------- Galeria de modelos prontos (100 × 50 mm) ----------
 // Elementos de imagem com id começando em "logo" e sem src recebem a logo da empresa na tela antes de salvar.

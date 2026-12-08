@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { buildLines, explodeProject } from '../dinabox/explode';
+import { THICKNESS_FIX } from '../dinabox/lot-csv';
 
 /**
  * Embalagem e carregamento (como no Speedy: Apontamento de embalagem e de volumes, Michael 08/12).
@@ -15,6 +16,14 @@ import { buildLines, explodeProject } from '../dinabox/explode';
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const isPreMontagem = (op: string) => op.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() === 'pre montagem';
+/**
+ * Peso como no Speedy (conferido no backup: todas as peças de Corte): comprimento × largura × espessura × 700 kg/m³.
+ * Módulo = soma das peças dele; ferragem e item escrito à mão não pesam (no Speedy também ficam 0).
+ */
+export const DENSITY_KG_M3 = 700;
+export const pieceKg = (l: unknown, w: unknown, t: unknown) => (Number(l) * Number(w) * Number(t) / 1e9) * DENSITY_KG_M3;
+const kg = (n: number) => Math.round(n * 1000) / 1000;
+
 const ACTIVE_LOTS = ['LIBERADO', 'EM_PRODUCAO', 'COM_PENDENCIAS', 'FINALIZADO'] as const;
 
 export interface ExpectedRow {
@@ -161,20 +170,47 @@ export class PackingService {
     };
   }
 
+  /** Peso de cada módulo do projeto (M:<mid> → kg), somando as peças do Dinabox. */
+  private async moduleWeights(projectId: string) {
+    const imp = await this.prisma.dinaboxImport.findFirst({ where: { projectId }, orderBy: { createdAt: 'desc' }, select: { raw: true } });
+    const out = new Map<string, number>();
+    for (const m of Array.isArray((imp?.raw as any)?.woodwork) ? (imp!.raw as any).woodwork : []) {
+      let w = 0;
+      for (const p of Array.isArray(m.parts) ? m.parts : []) {
+        const t = THICKNESS_FIX[String(Number(p.thickness))] ?? Number(p.thickness);
+        w += pieceKg(p.height, p.width, t) * (Number(p.count) || 1);
+      }
+      out.set(`M:${m.mid ?? m.ref}`, w);
+    }
+    return out;
+  }
+
+  /** Peso de cada item e do volume. */
+  private weigh<V extends { items: { kind: string; itemKey: string | null; quantity: Prisma.Decimal; piece?: { lengthMm: Prisma.Decimal; widthMm: Prisma.Decimal; thicknessMm: Prisma.Decimal } | null }[] }>(v: V, mods: Map<string, number>) {
+    const items = v.items.map((i) => {
+      const w = i.kind === 'PECA' && i.piece ? pieceKg(i.piece.lengthMm, i.piece.widthMm, i.piece.thicknessMm)
+        : i.kind === 'MODULO' && i.itemKey ? (mods.get(i.itemKey) ?? 0) * Number(i.quantity) : 0;
+      return { ...i, weightKg: kg(w) };
+    });
+    return { ...v, items, weightKg: kg(items.reduce((a, i) => a + i.weightKg, 0)) };
+  }
+
   /** Tela do projeto: volumes com o conteúdo e o que falta embalar. */
   async projectView(projectId: string) {
     const project = await this.project(projectId);
-    const [volumes, exp] = await Promise.all([
+    const [volumes, exp, mods] = await Promise.all([
       this.prisma.packVolume.findMany({ where: { projectId }, orderBy: { number: 'asc' }, include: volumeInclude }),
       this.expected(projectId),
+      this.moduleWeights(projectId),
     ]);
-    return { project, volumes, expected: exp.rows, fromDinabox: exp.fromDinabox };
+    const vols = volumes.map((v) => this.weigh(v, mods));
+    return { project, volumes: vols, weightKg: kg(vols.reduce((a, v) => a + v.weightKg, 0)), expected: exp.rows, fromDinabox: exp.fromDinabox };
   }
 
   async getVolume(id: string) {
     const v = await this.prisma.packVolume.findUnique({ where: { id }, include: { ...volumeInclude, project: { select: { id: true, code: true, name: true, client: true } } } });
     if (!v) throw new NotFoundException('Volume não encontrado.');
-    return v;
+    return this.weigh(v, await this.moduleWeights(v.projectId));
   }
 
   async createVolume(projectId: string, description: string | null, userId: string) {
@@ -404,8 +440,13 @@ export class PackingService {
     const list = await this.prisma.packVolume.findMany({
       where: ids.length ? { id: { in: ids } } : { projectId: q.projectId, status: { not: 'ABERTO' } },
       orderBy: [{ projectId: 'asc' }, { number: 'asc' }],
-      include: { project: { select: { id: true, code: true, name: true, client: true } }, items: { orderBy: { createdAt: 'asc' } } },
+      include: {
+        project: { select: { id: true, code: true, name: true, client: true } },
+        items: { orderBy: { createdAt: 'asc' }, include: { piece: { select: { lengthMm: true, widthMm: true, thicknessMm: true } } } },
+      },
     });
+    const weights = new Map<string, Map<string, number>>();
+    for (const pid of new Set(list.map((v) => v.projectId))) weights.set(pid, await this.moduleWeights(pid));
     const totals = new Map<string, number>();
     for (const pid of new Set(list.map((v) => v.projectId))) totals.set(pid, await this.prisma.packVolume.count({ where: { projectId: pid } }));
     const date = new Date().toLocaleDateString('pt-BR');
@@ -425,6 +466,7 @@ export class PackingService {
             CONTEUDO: contentSummary(v.items),
             MODULOS: mods.join(', '),
             QTD_ITENS: String(v.items.length),
+            PESO: String(this.weigh(v, weights.get(v.projectId)!).weightKg.toFixed(1)).replace('.', ','),
             DATA: date,
           },
           piece: { lengthMm: 100, widthMm: 50, edges: { top: false, bottom: false, left: false, right: false } },

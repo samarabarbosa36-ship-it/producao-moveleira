@@ -16,17 +16,19 @@ export type Volume = {
   createdAt: string; closedAt: string | null; shippedAt: string | null;
   createdBy: { name: string }; closedBy: { name: string } | null; shippedBy: { name: string } | null;
   items: PackItem[];
+  weightKg: number;
 };
 type Expected = {
   key: string; kind: 'MODULO' | 'PECA' | 'ITEM'; reference: string; description: string; unit: string; quantity: number; packed: number;
   operation: string; pieceIds?: string[]; size?: string | null;
 };
-export type View = { project: { id: string; code: string; name: string; client: string | null }; volumes: Volume[]; expected: Expected[]; fromDinabox: boolean };
+export type View = { project: { id: string; code: string; name: string; client: string | null }; volumes: Volume[]; weightKg: number; expected: Expected[]; fromDinabox: boolean };
 type Fb = { kind: 'ok' | 'warn' | 'err'; title: string; detail?: string };
 
 export const VOL_STATUS: Record<Volume['status'], [string, string]> = {
   ABERTO: ['embalando', 'warn'], FECHADO: ['fechado, p/ carregar', 'info'], EXPEDIDO: ['carregado', 'ok'],
 };
+export const fmtKg = (n: number) => `${(Math.round(n * 10) / 10).toLocaleString('pt-BR')} kg`;
 const qty = (n: number | string) => String(Math.round(Number(n) * 1000) / 1000).replace('.', ',');
 export const itemText = (i: PackItem) =>
   i.kind === 'PECA' && i.piece ? `${i.piece.externalId} · ${i.piece.name} ${fmtMm(i.piece.lengthMm)}×${fmtMm(i.piece.widthMm)}${i.piece.moduleCode ? ` · ${i.piece.moduleCode}` : ''}`
@@ -130,6 +132,7 @@ export default function PackingProject() {
         <div className="kpi"><div className="muted small">Embalando</div><b>{volumes.length - closed}</b></div>
         <div className="kpi"><div className="muted small">Fechados</div><b>{closed}</b></div>
         <div className="kpi"><div className="muted small">Carregados</div><b>{shipped} de {volumes.length}</b></div>
+        <div className="kpi"><div className="muted small">Peso total</div><b>{fmtKg(data.weightKg)}</b></div>
         <div className="kpi"><div className="muted small">Falta embalar</div><b>{data.fromDinabox ? `${left.length} item(ns)` : '—'}</b></div>
       </div>
       <div className="tabs">
@@ -159,7 +162,7 @@ export default function PackingProject() {
                 {volumes.map((v) => (
                   <tr key={v.id} className={v.status === 'EXPEDIDO' ? '' : 'row-missing'}>
                     <td><b>{v.number}</b><div className="muted small">{v.code}</div></td>
-                    <td className="small">{v.description && <b>{v.description} · </b>}{v.items.length} item(ns)</td>
+                    <td className="small">{v.description && <b>{v.description} · </b>}{v.items.length} item(ns) · {fmtKg(v.weightKg)}</td>
                     <td><span className={`badge ${VOL_STATUS[v.status][1]}`}>{VOL_STATUS[v.status][0]}</span>{v.shippedAt && <div className="muted small">{fmtDate(v.shippedAt)} · {v.shippedBy?.name}</div>}</td>
                   </tr>
                 ))}
@@ -190,7 +193,7 @@ export default function PackingProject() {
               <>
                 <div className="spread" style={{ marginTop: 12 }}>
                   <h2 style={{ margin: 0 }}>Volume {vol.number} <span className={`badge ${VOL_STATUS[vol.status][1]}`}>{VOL_STATUS[vol.status][0]}</span></h2>
-                  <span className="muted small">{vol.code}</span>
+                  <span className="muted small">{fmtKg(vol.weightKg)} · {vol.code}</span>
                 </div>
                 {vol.description && <div><b>{vol.description}</b></div>}
                 {vol.status === 'ABERTO' && edit && (

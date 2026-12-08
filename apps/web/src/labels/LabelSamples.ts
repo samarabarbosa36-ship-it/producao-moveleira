@@ -17,7 +17,7 @@ export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO', Labe
     key: 'exemplo',
     vars: {
       CLIENTE: 'Cliente exemplo', PROJETO_CODIGO: '1234', PROJETO_NOME: 'Cozinha', VOLUME: '3', TOTAL_VOLUMES: '12', VOLUME_CODIGO: 'V000123',
-      DESCRICAO: 'Torres', CONTEUDO: 'M9 Torre; M10 Torre; 4 peças; Parafuso 4.0 x 45 mm ×36', MODULOS: 'M9, M10', QTD_ITENS: '7', DATA: new Date().toLocaleDateString('pt-BR'),
+      DESCRICAO: 'Torres', CONTEUDO: 'M9 Torre; M10 Torre; 4 peças; Parafuso 4.0 x 45 mm ×36', MODULOS: 'M9, M10', QTD_ITENS: '7', PESO: '37,5', DATA: new Date().toLocaleDateString('pt-BR'),
     },
     piece: { lengthMm: 100, widthMm: 50, edges: { top: false, bottom: false, left: false, right: false } },
   },

@@ -68,11 +68,14 @@ export default function Scan() {
           beep('warn');
           setFb({ kind: 'warn', title: `Já bipada no ${stage}: ${p.externalId} · ${p.name}`, detail: `por ${r.scan.user.name} às ${new Date(r.scan.createdAt).toLocaleTimeString('pt-BR')} · ${where}` });
         } else {
-          beep(p.expected || stage === 'Duplagem' ? 'ok' : 'warn');
+          // Peça fora da regra da etapa: grava a bipagem, mas avisa (pode ser erro de leitura ou de arquivo).
+          const note = p.expected ? '' : stage === 'Fitagem' ? ' · atenção: esta peça não tem fita no arquivo'
+            : stage === 'Duplagem' ? ' · atenção: esta peça não está marcada para duplagem/engrossamento' : '';
+          beep(p.expected ? 'ok' : 'warn');
           setFb({
-            kind: p.expected || stage === 'Duplagem' ? 'ok' : 'warn',
+            kind: p.expected ? 'ok' : 'warn',
             title: `${p.externalId} · ${p.name}`,
-            detail: `${dims} · ${where}${!p.expected && stage === 'Fitagem' ? ' · atenção: esta peça não tem fita no arquivo' : ''}`,
+            detail: `${dims} · ${where}${note}`,
           });
         }
         setLotId(p.lot.id);

@@ -5,8 +5,9 @@ import { AuditService } from '../common/audit.service';
 
 /**
  * Etapas da peça na fábrica (Michael, 08/12): Corte (operador da CNC) → Duplagem (se tiver, antes da fita) → Fitagem
- * (coladeira). Todas as peças passam pelo Corte; pela Fitagem, as que têm fita em algum lado. Duplagem: só quem
- * bipar (ainda não sabemos pelo arquivo quais peças são duplas).
+ * (coladeira). Todas as peças passam pelo Corte; pela Fitagem, as que têm fita em algum lado; pela Duplagem, as que têm
+ * "duplagem" ou "engross..." na observação (Michael, 08/12: o Dinabox manda "encaminha para duplagem ou engrossamento"
+ * nas informações da peça; no CSV do Speedy sai "Enc. p/ duplagem." na Observacao).
  */
 export const STAGES = ['Corte', 'Duplagem', 'Fitagem'] as const;
 export type Stage = (typeof STAGES)[number];
@@ -14,18 +15,25 @@ export type Stage = (typeof STAGES)[number];
 /** Lote em que dá para bipar. Liberado passa a Em produção na primeira bipagem. */
 const SCANNABLE: LotStatus[] = ['LIBERADO', 'EM_PRODUCAO', 'COM_PENDENCIAS'];
 
-const hasEdge = (p: { edgeTop: string | null; edgeLeft: string | null; edgeRight: string | null; edgeBottom: string | null }) =>
+type StagePiece = { edgeTop: string | null; edgeLeft: string | null; edgeRight: string | null; edgeBottom: string | null; notes: string | null };
+
+const hasEdge = (p: StagePiece) =>
   [p.edgeTop, p.edgeLeft, p.edgeRight, p.edgeBottom].some((e) => !!e && e.trim() !== '' && e.trim() !== '0');
 
-export function expectsStage(stage: string, p: Parameters<typeof hasEdge>[0]) {
+/** "Enc. p/ duplagem.", "encaminha para duplagem", "engrossamento", "Engrosso"... (sem acento, maiúscula ou minúscula). */
+export const goesToDoubling = (notes: string | null | undefined) =>
+  /duplag|engross/.test((notes ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+
+export function expectsStage(stage: string, p: StagePiece) {
   if (stage === 'Corte') return true;
   if (stage === 'Fitagem') return hasEdge(p);
+  if (stage === 'Duplagem') return goesToDoubling(p.notes);
   return false;
 }
 
 const pieceSelect = {
   id: true, externalId: true, name: true, lengthMm: true, widthMm: true, thicknessMm: true, moduleCode: true, furnitureName: true,
-  edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, materialRaw: true,
+  edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, notes: true, materialRaw: true,
   lot: { select: { id: true, code: true, status: true, sourceLotId: true, project: { select: { code: true, name: true, client: true } } } },
 } satisfies Prisma.PieceSelect;
 
@@ -92,7 +100,7 @@ export class ScansService {
   async lotProgress(lotId: string) {
     const lot = await this.prisma.lot.findUnique({ where: { id: lotId }, select: { id: true, code: true, status: true } });
     if (!lot) throw new NotFoundException('Lote não encontrado.');
-    const pieces = await this.prisma.piece.findMany({ where: { lotId }, select: { id: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true } });
+    const pieces = await this.prisma.piece.findMany({ where: { lotId }, select: { id: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, notes: true } });
     const scans = await this.prisma.pieceScan.findMany({ where: { lotId }, select: { pieceId: true, stage: true } });
     const by = new Map<string, Set<string>>();
     for (const s of scans) by.set(s.stage, (by.get(s.stage) ?? new Set()).add(s.pieceId));
@@ -107,8 +115,8 @@ export class ScansService {
           expected: expected.length,
           scanned: done.size,
           doneExpected: expected.filter((p) => done.has(p.id)).length,
-          // Duplagem: não dá para saber pelo arquivo; conta só o que foi bipado.
-          optional: stage === 'Duplagem',
+          // Lote sem peça para duplar (ex.: arquivo antigo): a Duplagem só conta o que foi bipado.
+          optional: stage === 'Duplagem' && !expected.length,
         };
       }),
     };
@@ -128,10 +136,10 @@ export class ScansService {
     const st = this.checkStage(stage);
     const pieces = await this.prisma.piece.findMany({
       where: { lotId }, orderBy: { externalId: 'asc' },
-      select: { id: true, externalId: true, name: true, lengthMm: true, widthMm: true, moduleCode: true, materialRaw: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, scans: { where: { stage: st }, select: { id: true, createdAt: true, user: { select: { name: true } } } } },
+      select: { id: true, externalId: true, name: true, lengthMm: true, widthMm: true, moduleCode: true, materialRaw: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, notes: true, scans: { where: { stage: st }, select: { id: true, createdAt: true, user: { select: { name: true } } } } },
     });
     return pieces.map(({ scans, edgeTop, edgeLeft, edgeRight, edgeBottom, ...p }) => ({
-      ...p, expected: expectsStage(st, { edgeTop, edgeLeft, edgeRight, edgeBottom }), scan: scans[0] ?? null,
+      ...p, expected: expectsStage(st, { edgeTop, edgeLeft, edgeRight, edgeBottom, notes: p.notes }), scan: scans[0] ?? null,
     }));
   }
 }

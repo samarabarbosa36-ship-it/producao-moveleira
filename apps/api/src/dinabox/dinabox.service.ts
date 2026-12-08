@@ -185,8 +185,16 @@ export class DinaboxService {
     for (const id of ids) imps.push(await this.latest(id));
     // Módulo vai para a Pré Montagem quando o roteiro dele (depois das regras) manda para lá.
     const pre = new Set<string>();
+    // Observação do roteiro da peça (ex.: "Enc. p/ duplagem."), como o Speedy escreve no CSV. O "%" do fim é do Speedy.
+    const routeNotes = new Map<string, string[]>();
     for (const imp of imps) {
       for (const l of buildLines(explodeProject(imp.raw), cat.rules, cat.products)) {
+        const rn = (l.routeNotes ?? '').replace(/%+\s*$/, '').trim();
+        if (l.source === 'PECA' && !l.blocked && rn && l.pieceId) {
+          const k = `${(imp.raw as any).project_id}|${l.pieceId}`;
+          const cur = routeNotes.get(k) ?? [];
+          if (!cur.includes(rn)) routeNotes.set(k, [...cur, rn]);
+        }
         if (l.source === 'MODULO' && !l.blocked && l.operation.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() === 'pre montagem') {
           pre.add(`${(imp.raw as any).project_id}|${l.moduleMid}`);
         }
@@ -203,6 +211,7 @@ export class DinaboxService {
       lotCode,
       nextCode: () => String(codes[i++].v),
       preMontagem: (pid, mid) => pre.has(`${pid}|${mid}`),
+      routeNotes: (pid, partId) => routeNotes.get(`${pid}|${partId}`) ?? [],
     });
     const name = `Lote ${lotCode} - Dinabox ${imps.map((x) => x.project.code).join(' ')}.csv`;
     const r = await this.imports.createPreview({ originalname: name, buffer: toCsv(rows) }, {}, userId);

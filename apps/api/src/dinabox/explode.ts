@@ -10,7 +10,7 @@ export type Kind = 'FABRICADO' | 'COMPRADO';
 export type RuleField = 'REFERENCIA' | 'DESCRICAO' | 'ACABAMENTO' | 'PRIMEIRA_MEDIDA';
 export type RuleMatch = 'IGUAL' | 'COMECA' | 'CONTEM';
 
-export interface CatalogRoute { name: string; operation: string; packaging: boolean }
+export interface CatalogRoute { name: string; operation: string; packaging: boolean; notes?: string | null }
 export interface CatalogProduct {
   id: string; code: string; name: string; kind: Kind; unit: string; location: string | null;
   stock: number; reserved: number; routes: CatalogRoute[];
@@ -39,6 +39,8 @@ export interface ProjectLine extends RawItem {
   originalReference: string; originalDescription: string;
   blocked: boolean; rules: number[];
   operation: string; routeName: string | null; packaging: boolean;
+  /** Observação do roteiro (ex.: "Enc. p/ duplagem."), que o Speedy escreve na peça. */
+  routeNotes?: string | null;
   productId: string | null; productName: string | null; location: string | null;
   /** Sem cadastro, referência repetida no cadastro... */
   warning: string | null;
@@ -205,7 +207,7 @@ export function buildLines(rawItems: RawItem[], rulesIn: Rule[], products: Catal
       continue;
     }
     for (const r of product.routes) {
-      lines.push({ ...base, ...prod, operation: r.operation, routeName: r.name, packaging: r.packaging, warning });
+      lines.push({ ...base, ...prod, operation: r.operation, routeName: r.name, packaging: r.packaging, routeNotes: r.notes ?? null, warning });
     }
   }
   return lines;

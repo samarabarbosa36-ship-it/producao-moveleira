@@ -26,11 +26,12 @@ const thick = (v: unknown) => THICKNESS_FIX[String(n(v))] ?? n(v);
 const SIDES = ['top', 'left', 'right', 'bottom'] as const;
 
 /** Observação que o Speedy escreve na peça: laminação (fita), cor da fita diferente da chapa, furos e encaminhamento. */
-export function pieceNote(p: any, preMontagem: boolean): string {
+export function pieceNote(p: any, preMontagem: boolean, extra: string[] = []): string {
   const has = (side: string) => !!s(p[`edge_${side}`]).trim();
   const c = ['left', 'right'].filter(has).length; // lados do comprimento
   const l = ['top', 'bottom'].filter(has).length; // lados da largura
-  const parts: string[] = [];
+  // Encaminhamento que vem antes da laminação no Speedy ("Enc. p/ duplagem., Lam. 2C, enc. p/ Pre Montagem").
+  const parts: string[] = extra.map((x) => ascii(x).trim()).filter(Boolean);
   if (c || l) {
     let lam = c === 2 && l === 2 ? 'Lam. 4L' : `Lam. ${[c ? `${c}C` : '', l ? `${l}L` : ''].filter(Boolean).join(' e ')}`;
     const colors = [...new Set(SIDES.filter(has).map((x) => s(p[`edge_${x}`]).trim()))];
@@ -41,7 +42,10 @@ export function pieceNote(p: any, preMontagem: boolean): string {
     parts.push(lam);
   } else {
     const h = p.holes ?? {};
-    if (['A', 'B', 'C', 'D', 'E', 'F'].some((f) => Array.isArray(h[f]) && h[f].length)) parts.push(h.A?.length && h.B?.length ? 'C/ furos (AB)' : 'C/ furos');
+    if (['A', 'B', 'C', 'D', 'E', 'F'].some((f) => Array.isArray(h[f]) && h[f].length)) {
+      const t = h.A?.length && h.B?.length ? 'c/ furos (AB)' : 'c/ furos';
+      parts.push(parts.length ? t : t[0].toUpperCase() + t.slice(1));
+    }
   }
   if (preMontagem) parts.push(parts.length ? 'enc. p/ Pre Montagem' : 'Enc. p/ Pre Montagem');
   return parts.join(', ');
@@ -53,6 +57,17 @@ export interface LotCsvOptions {
   nextCode: () => string;
   /** Módulo (mid) vai para a Pré Montagem? (roteiro do cadastro, depois das regras) */
   preMontagem: (projectId: string, mid: string) => boolean;
+  /** Observações do roteiro da peça (ex.: "Enc. p/ duplagem."), pelo id da peça no Dinabox. */
+  routeNotes?: (projectId: string, partId: string) => string[];
+}
+
+/**
+ * Encaminhamento escrito pelo projetista na peça do Dinabox ("encaminha para duplagem", "engrossamento"). Só esse
+ * texto entra na observação: outros avisos da peça (ex.: "COM RASGO") o Speedy não leva para o CSV.
+ */
+export function partRouting(p: any): string[] {
+  const t = s(p.note).trim();
+  return /duplag|engross/.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()) ? [t] : [];
 }
 
 export function lotCsvRows(projects: any[], o: LotCsvOptions): string[][] {
@@ -73,7 +88,7 @@ export function lotCsvRows(projects: any[], o: LotCsvOptions): string[][] {
             rows.push([
               code, ascii(p.name).trim(), n(p.height).toFixed(3), n(p.width).toFixed(3), t.toFixed(1),
               ascii(`${s(p.material_name).trim()} ${t}mm`), ascii(m.ref), '1', '1', '1', ascii(m.name), ascii(ambiente), ascii(customer),
-              pieceNote(p, pre), o.lotCode, h.A?.length && h.B?.length ? `b${code}` : '', JSON.stringify(h),
+              pieceNote(p, pre, [...new Set([...(o.routeNotes?.(pid, s(p.id)) ?? []), ...partRouting(p)])]), o.lotCode, h.A?.length && h.B?.length ? `b${code}` : '', JSON.stringify(h),
               ascii(edge('top')), ascii(edge('left')), ascii(edge('right')), ascii(edge('bottom')),
               ascii(m.ref), 'A', `https://www.dinabox.app/apps/3d/module-viewer/?qrcode=${pid}-${s(m.mid)}-${s(p.id)}-${s(raw.project_author)}`,
               // No CSV do Speedy, "Fabricante" recebe a coleção e "Linha" o fabricante do Dinabox.

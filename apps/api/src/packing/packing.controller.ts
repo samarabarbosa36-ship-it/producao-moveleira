@@ -82,6 +82,12 @@ export class PackingController {
     return this.svc.ship(str(body, 'code', { required: true, max: 30 })!, str(body, 'projectId', { max: 60 }), me.id);
   }
 
+  @Get('module-labels')
+  @RequirePermissions('lots.view')
+  moduleLabels(@Query('projectId') projectId: string) {
+    return this.svc.moduleLabels(projectId);
+  }
+
   @Get('volume-labels')
   @RequirePermissions('lots.view')
   labels(@Query('ids') ids?: string, @Query('projectId') projectId?: string) {

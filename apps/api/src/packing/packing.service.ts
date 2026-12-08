@@ -210,7 +210,10 @@ export class PackingService {
     const vol = await this.openVolume(volumeId);
     const c = code.trim();
     if (!c) throw new BadRequestException('Código vazio.');
-    if (/^V\d+$/i.test(c)) throw new BadRequestException('Este é o código de um volume. Aqui se bipa a etiqueta da peça.');
+    if (/^V\d+$/i.test(c)) throw new BadRequestException('Este é o código de um volume. Aqui se bipa a etiqueta da peça ou do módulo.');
+    // Etiqueta do módulo: "<projeto>.<módulo>" (ex.: 0717815036.M7).
+    const dot = c.lastIndexOf('.');
+    if (dot > 0 && !/^\d+(\.\d+)?$/.test(c)) return this.scanModule(vol, c.slice(0, dot), c.slice(dot + 1), userId);
     const imp = await this.prisma.dinaboxImport.findFirst({ where: { projectId: vol.projectId }, orderBy: { createdAt: 'desc' }, select: { raw: true } });
     const pid = String((imp?.raw as any)?.project_id ?? '');
     const all = await this.prisma.piece.findMany({
@@ -250,6 +253,71 @@ export class PackingService {
       }
       throw e;
     }
+  }
+
+  /** Bipou a etiqueta do módulo: põe o módulo inteiro no volume aberto. */
+  private async scanModule(vol: { id: string; number: number; code: string; projectId: string; project: { code: string; name: string } }, projectCode: string, ref: string, userId: string) {
+    if (projectCode !== vol.project.code) {
+      const other = await this.prisma.project.findUnique({ where: { code: projectCode }, select: { name: true } });
+      throw new BadRequestException(`O módulo ${ref} é do projeto ${projectCode}${other ? ` ${other.name}` : ''}, não deste.`);
+    }
+    const exp = await this.expected(vol.projectId);
+    const row = exp.rows.find((r) => r.kind === 'MODULO' && r.reference.toUpperCase() === ref.toUpperCase());
+    if (!row) throw new NotFoundException(`Módulo ${ref} não está na lista da embalagem do projeto ${projectCode}.`);
+    const module = { reference: row.reference, description: row.description, size: row.size ?? null };
+    if (row.packed >= row.quantity - 1e-9) {
+      const it = await this.prisma.packItem.findFirst({ where: { itemKey: row.key, volume: { projectId: vol.projectId } }, orderBy: { createdAt: 'desc' }, select: { volume: { select: { number: true, code: true } } } });
+      return { result: 'repeated' as const, module, volume: it?.volume ?? null };
+    }
+    const item = await this.prisma.packItem.create({
+      data: { volumeId: vol.id, kind: 'MODULO', itemKey: row.key, reference: row.reference, description: row.description, quantity: 1, unit: 'un', userId },
+    });
+    return { result: 'ok' as const, module, item, volume: { number: vol.number, code: vol.code } };
+  }
+
+  /**
+   * Etiquetas dos módulos que vão para a embalagem inteiros (Pré Montagem). Uma por unidade; o código de barras é
+   * "<projeto>.<módulo>" e, bipado na embalagem, põe o módulo no volume.
+   */
+  async moduleLabels(projectId: string) {
+    const project = await this.project(projectId);
+    const imp = await this.prisma.dinaboxImport.findFirst({ where: { projectId }, orderBy: { createdAt: 'desc' }, select: { raw: true } });
+    if (!imp) throw new BadRequestException('Projeto sem Dinabox: não há lista de módulos.');
+    const raw = imp.raw as any;
+    const exp = await this.expected(projectId);
+    const date = new Date().toLocaleDateString('pt-BR');
+    const mods = new Map<string, any>();
+    for (const m of Array.isArray(raw?.woodwork) ? raw.woodwork : []) mods.set(String(m.mid ?? m.ref), m);
+    const amb = [String(raw?.project_description ?? '').trim()].filter(Boolean).join(' ');
+    const items: { key: string; vars: Record<string, string>; piece: unknown }[] = [];
+    for (const r of exp.rows.filter((x) => x.kind === 'MODULO')) {
+      const m = mods.get(r.key.slice(2)) ?? {};
+      const parts = (Array.isArray(m.parts) ? m.parts : []).reduce((a: number, p: any) => a + (Number(p.count) || 1), 0);
+      const n = Math.max(1, Math.round(r.quantity));
+      for (let i = 1; i <= n; i++) {
+        items.push({
+          key: `${r.key}#${i}`,
+          vars: {
+            CLIENTE: project.client ?? '',
+            PROJETO_CODIGO: project.code,
+            PROJETO_NOME: project.name,
+            AMBIENTE: amb,
+            MODULO: r.reference,
+            MODULO_NOME: r.description,
+            LARGURA: mm(m.width ?? 0),
+            ALTURA: mm(m.height ?? 0),
+            PROFUNDIDADE: mm(m.thickness ?? 0),
+            MEDIDAS: `${mm(m.width ?? 0)} × ${mm(m.height ?? 0)} × ${mm(m.thickness ?? 0)}`,
+            QTD_PECAS: String(parts),
+            MODULO_CODIGO: `${project.code}.${r.reference}`,
+            COPIA: `${i}/${n}`,
+            DATA: date,
+          },
+          piece: { lengthMm: Number(m.width) || 100, widthMm: Number(m.height) || 50, edges: { top: false, bottom: false, left: false, right: false } },
+        });
+      }
+    }
+    return { items };
   }
 
   /** Põe no volume um módulo, uma ferragem (da lista do que falta) ou um item escrito à mão. */

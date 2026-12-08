@@ -7,11 +7,11 @@ import { ErrorBox, Loading } from '../ui';
 import { LabelElement, LabelSvg, LabelTemplate } from './LabelRender';
 import { LOGO_URL, SAMPLE_ITEMS, logoDataUrl, withLogo } from './LabelSamples';
 
-type Preset = { key: string; type: 'PECA' | 'RETALHO' | 'VOLUME'; name: string; description: string; elements: LabelElement[] };
+type Preset = { key: string; type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO'; name: string; description: string; elements: LabelElement[] };
 
-const TYPE_LABEL = { PECA: 'Etiquetas de peças', RETALHO: 'Etiquetas de retalhos', VOLUME: 'Etiquetas de volumes (embalagem)' } as const;
-const TYPE_SHORT = { PECA: 'Peças', RETALHO: 'Retalhos', VOLUME: 'Volumes' } as const;
-const TYPES = ['PECA', 'RETALHO', 'VOLUME'] as const;
+const TYPE_LABEL = { PECA: 'Etiquetas de peças', RETALHO: 'Etiquetas de retalhos', VOLUME: 'Etiquetas de volumes (embalagem)', MODULO: 'Etiquetas de módulos (Pré Montagem)' } as const;
+const TYPE_SHORT = { PECA: 'Peças', RETALHO: 'Retalhos', VOLUME: 'Volumes', MODULO: 'Módulos' } as const;
+const TYPES = ['PECA', 'RETALHO', 'VOLUME', 'MODULO'] as const;
 
 export default function LabelTemplates() {
   const { can } = useAuth();
@@ -89,6 +89,7 @@ export default function LabelTemplates() {
             <Link className="btn" to="/etiquetas/novo?tipo=PECA">+ Modelo de peça</Link>
             <Link className="btn" to="/etiquetas/novo?tipo=RETALHO">+ Modelo de retalho</Link>
             <Link className="btn" to="/etiquetas/novo?tipo=VOLUME">+ Modelo de volume</Link>
+            <Link className="btn" to="/etiquetas/novo?tipo=MODULO">+ Modelo de módulo</Link>
           </div>
         )}
       </div>

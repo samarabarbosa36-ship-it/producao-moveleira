@@ -26,7 +26,7 @@ export interface LabelElement {
 export interface LabelTemplate {
   id?: string;
   name: string;
-  type: 'PECA' | 'RETALHO' | 'VOLUME';
+  type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO';
   widthMm: number | string;
   heightMm: number | string;
   elements: LabelElement[];

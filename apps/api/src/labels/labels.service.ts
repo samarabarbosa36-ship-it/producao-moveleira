@@ -5,7 +5,7 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser } from '../common/decorators';
 import { bool, num, str } from '../common/http';
 import { faceUp } from '../cutting/face-up';
-import { DEFAULT_PECA, DEFAULT_RETALHO, DEFAULT_VOLUME, LABEL_VARIABLES, validateElements } from './label-elements';
+import { DEFAULT_PECA, DEFAULT_RETALHO, DEFAULT_VOLUME, DEFAULT_MODULO, LABEL_VARIABLES, validateElements } from './label-elements';
 
 const TYPES = Object.values(LabelType);
 
@@ -39,6 +39,7 @@ export class LabelsService {
       ['PECA', 'Peça 100×50 (padrão)', DEFAULT_PECA],
       ['RETALHO', 'Retalho 100×50 (padrão)', DEFAULT_RETALHO],
       ['VOLUME', 'Volume 100×50 (padrão)', DEFAULT_VOLUME],
+      ['MODULO', 'Módulo 100×50 (padrão)', DEFAULT_MODULO],
     ];
     for (const [type, name, elements] of defaults) {
       if ((await this.prisma.labelTemplate.count({ where: { type } })) === 0) {
@@ -68,7 +69,7 @@ export class LabelsService {
     const name = str(body, 'name', { required: !partial, max: 120 });
     if (name) data.name = name;
     if (body?.type !== undefined || !partial) {
-      if (!TYPES.includes(body?.type)) throw new BadRequestException('Tipo de etiqueta inválido (PECA, RETALHO ou VOLUME).');
+      if (!TYPES.includes(body?.type)) throw new BadRequestException('Tipo de etiqueta inválido (PECA, RETALHO, VOLUME ou MODULO).');
       data.type = body.type;
     }
     const w = num(body, 'widthMm', { required: !partial, min: 10 });

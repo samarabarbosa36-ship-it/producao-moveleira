@@ -127,6 +127,22 @@ export class MaterialsController {
     }
   }
 
+  /** Espaço entre peças (fresa) da máquina em todos os materiais ativos que estão diferentes. Plano já gerado não muda. */
+  @Post('use-machine-kerf')
+  @RequirePermissions('materials.manage')
+  async useMachineKerf(@CurrentUser() me: AuthUser) {
+    const machine = await defaultMachine(this.prisma);
+    const kerf = machine.kerfMm;
+    return this.prisma.$transaction(async (tx) => {
+      const diff = await tx.material.findMany({ where: { active: true, NOT: { kerfMm: kerf } }, select: { id: true, code: true, kerfMm: true } });
+      if (diff.length) await tx.material.updateMany({ where: { id: { in: diff.map((m) => m.id) } }, data: { kerfMm: kerf } });
+      for (const m of diff) {
+        await this.audit.log({ userId: me.id, action: 'alterar', entity: 'material', entityId: m.id, details: { kerfMm: { de: Number(m.kerfMm), para: Number(kerf) }, motivo: 'espaço da máquina em todos' } }, tx);
+      }
+      return { updated: diff.length, kerfMm: Number(kerf) };
+    });
+  }
+
   @Post()
   @RequirePermissions('materials.manage')
   async create(@Body() body: any, @CurrentUser() me: AuthUser) {

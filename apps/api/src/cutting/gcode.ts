@@ -453,7 +453,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     errors.push(`O espaço entre peças do plano (${sheet.kerfMm} mm) é menor que a fresa (${router.diameterMm} mm): o corte de uma peça entraria na vizinha.`);
   }
   if (router && s.commonCut && sheet.kerfMm > router.diameterMm + 0.01) {
-    warnings.push(`Corte único desligado nesta chapa: o espaço entre peças do plano é ${sheet.kerfMm} mm e a fresa de corte tem ${router.diameterMm} mm. Para cortar a linha entre vizinhas uma vez só, o espaço tem que ser igual à fresa: acerte o "Espaço entre peças" do material (ou a fresa padrão de Corte) e refaça o plano.`);
+    warnings.push(`Corte único desligado nesta chapa: o espaço entre peças do plano é ${sheet.kerfMm} mm e a fresa de corte tem ${router.diameterMm} mm. Para cortar a linha entre vizinhas uma vez só, o espaço tem que ser igual à fresa: em Materiais use o botão "Usar espaço da máquina em todos" (ou acerte o Kerf do material) e refaça o plano; o plano guarda o espaço de quando foi feito.`);
   }
   if (router && sheet.marginMm + EPS < r) errors.push(`O refilo do plano (${sheet.marginMm} mm) é menor que o raio da fresa.`);
   if (router && !router.rpm) errors.push(`A fresa "${router.name}" está sem rotação (RPM) cadastrada.`);

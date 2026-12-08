@@ -16,6 +16,7 @@ enum Role {
   OPERADOR_CNC
   ALMOXARIFE
   GESTOR
+  VENDEDOR
 }
 
 model User {
@@ -44,6 +45,8 @@ model User {
   ticketsRequested   Ticket[]           @relation("TicketRequestedBy")
   ticketsAssigned    Ticket[]           @relation("TicketAssignee")
   ticketFiles        TicketAttachment[]
+  boardComments      BoardComment[]
+  boardFiles         BoardAttachment[]
   ticketComments     TicketComment[]
   secondSidesSent    SecondSide[]       @relation("SecondSideCreatedBy")
   secondSidesDone    SecondSide[]       @relation("SecondSideDoneBy")
@@ -934,4 +937,142 @@ model PackItem {
 
   @@index([volumeId])
   @@index([itemKey])
+}
+
+// ---------- Quadro de projetos (comercial / projetistas; substitui o Trello) ----------
+
+// Pessoa da equipe (nem todos têm login: montadores, marketing...). Uma pessoa pode ter várias funções.
+model TeamMember {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  // CHEFE, VENDEDOR, PROJETISTA, GERENTE_PRODUCAO, CHEFE_PRODUCAO, CNC, LAMINACAO, ALMOXARIFADO, MARKETING, MONTADOR, ELETRICISTA, PINTOR
+  functions String[] @default([])
+  active    Boolean  @default(true)
+  trelloId  String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cardsSold     BoardCard[] @relation("CardSeller")
+  cardsDesigned BoardCard[] @relation("CardDesigner")
+}
+
+model BoardColumn {
+  id        String   @id @default(uuid())
+  name      String
+  position  Float
+  // Pessoas responsáveis pela etapa (ids de TeamMember).
+  ownerIds  String[] @default([])
+  color     String?
+  // Coluna de concluídos: o cartão que entra nela ganha a data de conclusão.
+  done      Boolean  @default(false)
+  archived  Boolean  @default(false)
+  trelloId  String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cards BoardCard[]
+}
+
+enum CardPriority {
+  BAIXA
+  NORMAL
+  ALTA
+  URGENTE
+}
+
+model BoardCard {
+  id            String       @id @default(uuid())
+  number        Int          @unique @default(autoincrement())
+  columnId      String
+  column        BoardColumn  @relation(fields: [columnId], references: [id])
+  position      Float
+  title         String
+  clientName    String?
+  phone         String?
+  city          String?
+  environments  String[]     @default([])
+  sellerId      String?
+  seller        TeamMember?  @relation("CardSeller", fields: [sellerId], references: [id])
+  designerId    String?
+  designer      TeamMember?  @relation("CardDesigner", fields: [designerId], references: [id])
+  // Outras pessoas no cartão (ids de TeamMember).
+  memberIds     String[]     @default([])
+  materials     String?
+  handles       String?
+  hardware      String?
+  description   String?
+  dinaboxCode   String?
+  // Valor e pagamento: só chefes e vendedores veem (permissão board.values).
+  saleValue     Decimal?     @db.Decimal(14, 2)
+  paymentTerms  String?
+  dueDate       DateTime?    @db.Date
+  priority      CardPriority @default(NORMAL)
+  labels        String[]     @default([])
+  completedAt   DateTime?
+  archived      Boolean      @default(false)
+  trelloId      String?      @unique
+  trelloUrl     String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  checklists  BoardChecklist[]
+  comments    BoardComment[]
+  attachments BoardAttachment[]
+
+  @@index([columnId, position])
+  @@index([completedAt])
+}
+
+model BoardChecklist {
+  id       String               @id @default(uuid())
+  cardId   String
+  card     BoardCard            @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  name     String
+  position Float
+  items    BoardChecklistItem[]
+
+  @@index([cardId])
+}
+
+model BoardChecklistItem {
+  id          String         @id @default(uuid())
+  checklistId String
+  checklist   BoardChecklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  text        String
+  done        Boolean        @default(false)
+  position    Float
+
+  @@index([checklistId])
+}
+
+// Comentários e histórico (type = "comentario" | "movido" | "trello").
+model BoardComment {
+  id         String    @id @default(uuid())
+  cardId     String
+  card       BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id])
+  authorName String?
+  type       String    @default("comentario")
+  text       String
+  createdAt  DateTime  @default(now())
+
+  @@index([cardId])
+}
+
+// Anexo: arquivo guardado no banco ou link (anexos trazidos do Trello ficam como link).
+model BoardAttachment {
+  id          String    @id @default(uuid())
+  cardId      String
+  card        BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  fileName    String
+  mimeType    String?
+  sizeBytes   Int?
+  content     Bytes?
+  url         String?
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+
+  @@index([cardId])
 }

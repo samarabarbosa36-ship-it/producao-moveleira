@@ -1,0 +1,190 @@
+import {
+  BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UploadedFile, UploadedFiles, UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
+import { bool, str } from '../common/http';
+import { BoardService } from './board.service';
+
+const MAX_FILE = 25 * 1024 * 1024;
+const INLINE = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']);
+const values = (me: AuthUser) => (me.permissions as string[]).includes('board.values');
+const fileName = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin1').toString('utf8') || 'arquivo').replace(/[\r\n"\\/]/g, '_').slice(0, 200);
+
+@Controller('board')
+export class BoardController {
+  constructor(private readonly svc: BoardService) {}
+
+  @Get()
+  @RequirePermissions('board.view')
+  board(@CurrentUser() me: AuthUser, @Query('arquivados') arq?: string) {
+    return this.svc.board(values(me), { archived: arq === '1' });
+  }
+
+  @Get('concluidos')
+  @RequirePermissions('board.view')
+  months(@CurrentUser() me: AuthUser) {
+    return this.svc.doneMonths(values(me));
+  }
+
+  @Get('concluidos/:month')
+  @RequirePermissions('board.view')
+  monthCards(@Param('month') month: string, @CurrentUser() me: AuthUser) {
+    return this.svc.doneCards(month, values(me));
+  }
+
+  // ---------- Cartões ----------
+
+  @Get('cards/:id')
+  @RequirePermissions('board.view')
+  card(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+    return this.svc.card(id, values(me));
+  }
+
+  @Post('cards')
+  @RequirePermissions('board.manage')
+  create(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.createCard(body, values(me), me.id);
+  }
+
+  @Patch('cards/:id')
+  @RequirePermissions('board.manage')
+  update(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.updateCard(id, body, values(me), me.id);
+  }
+
+  @Post('cards/:id/move')
+  @RequirePermissions('board.manage')
+  move(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.moveCard(id, str(body, 'columnId', { required: true })!, str(body, 'beforeId'), me.id);
+  }
+
+  @Delete('cards/:id')
+  @RequirePermissions('board.setup')
+  remove(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+    return this.svc.deleteCard(id, me.id);
+  }
+
+  @Post('cards/:id/comments')
+  @RequirePermissions('board.view')
+  comment(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.comment(id, str(body, 'text', { required: true, max: 20000 })!, me.id);
+  }
+
+  @Post('cards/:id/checklists')
+  @RequirePermissions('board.manage')
+  addChecklist(@Param('id') id: string, @Body() body: any) {
+    return this.svc.addChecklist(id, str(body, 'name', { required: true, max: 120 })!);
+  }
+
+  @Patch('checklists/:id')
+  @RequirePermissions('board.manage')
+  renameChecklist(@Param('id') id: string, @Body() body: any) {
+    return this.svc.renameChecklist(id, str(body, 'name', { required: true, max: 120 })!);
+  }
+
+  @Delete('checklists/:id')
+  @RequirePermissions('board.manage')
+  deleteChecklist(@Param('id') id: string) {
+    return this.svc.deleteChecklist(id);
+  }
+
+  @Post('checklists/:id/items')
+  @RequirePermissions('board.manage')
+  addItem(@Param('id') id: string, @Body() body: any) {
+    return this.svc.addItem(id, str(body, 'text', { required: true, max: 500 })!);
+  }
+
+  @Patch('items/:id')
+  @RequirePermissions('board.manage')
+  updateItem(@Param('id') id: string, @Body() body: any) {
+    return this.svc.updateItem(id, { text: str(body, 'text', { max: 500 }), done: bool(body, 'done') });
+  }
+
+  @Delete('items/:id')
+  @RequirePermissions('board.manage')
+  deleteItem(@Param('id') id: string) {
+    return this.svc.deleteItem(id);
+  }
+
+  @Post('cards/:id/attachments')
+  @RequirePermissions('board.manage')
+  @UseInterceptors(FilesInterceptor('files', 10, { limits: { fileSize: MAX_FILE } }))
+  upload(@Param('id') id: string, @UploadedFiles() files: Express.Multer.File[], @Body() body: any, @CurrentUser() me: AuthUser) {
+    if (files?.length) return this.svc.addFiles(id, files.map((f) => ({ name: fileName(f), mime: f.mimetype || 'application/octet-stream', buf: f.buffer })), me.id);
+    const url = str(body, 'url', { max: 2000 });
+    if (!url) throw new BadRequestException('Escolha um arquivo ou cole um link.');
+    return this.svc.addLink(id, url, str(body, 'name', { max: 200 }), me.id);
+  }
+
+  @Get('attachments/:id')
+  @RequirePermissions('board.view')
+  async file(@Param('id') id: string, @Res() res: any) {
+    const a = await this.svc.attachment(id);
+    if (!a.content) return res.redirect(a.url);
+    const inline = INLINE.has(a.mimeType ?? '');
+    res.setHeader('Content-Type', inline ? a.mimeType : 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.fileName)}`);
+    res.send(Buffer.from(a.content));
+  }
+
+  @Delete('attachments/:id')
+  @RequirePermissions('board.manage')
+  deleteAttachment(@Param('id') id: string) {
+    return this.svc.deleteAttachment(id);
+  }
+
+  // ---------- Colunas e equipe ----------
+
+  @Post('columns')
+  @RequirePermissions('board.setup')
+  createColumn(@Body() body: any) {
+    return this.svc.createColumn(body);
+  }
+
+  @Put('columns/order')
+  @RequirePermissions('board.setup')
+  order(@Body() body: any) {
+    if (!Array.isArray(body?.ids)) throw new BadRequestException('Envie a ordem das colunas.');
+    return this.svc.orderColumns(body.ids.map(String));
+  }
+
+  @Patch('columns/:id')
+  @RequirePermissions('board.setup')
+  updateColumn(@Param('id') id: string, @Body() body: any) {
+    return this.svc.updateColumn(id, body);
+  }
+
+  @Get('team')
+  @RequirePermissions('board.view')
+  team() {
+    return this.svc.team();
+  }
+
+  @Post('team')
+  @RequirePermissions('board.setup')
+  addMember(@Body() body: any) {
+    return this.svc.createMember(body);
+  }
+
+  @Post('team/varios')
+  @RequirePermissions('board.setup')
+  bulk(@Body() body: any) {
+    return this.svc.bulkMembers(str(body, 'text', { required: true, max: 20000 })!);
+  }
+
+  @Patch('team/:id')
+  @RequirePermissions('board.setup')
+  updateMember(@Param('id') id: string, @Body() body: any) {
+    return this.svc.updateMember(id, body);
+  }
+
+  @Post('importar-trello')
+  @RequirePermissions('board.setup')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 60 * 1024 * 1024 } }))
+  importTrello(@UploadedFile() file: Express.Multer.File, @Body() body: any, @CurrentUser() me: AuthUser) {
+    if (!file) throw new BadRequestException('Escolha o arquivo JSON exportado do Trello.');
+    return this.svc.importTrello(file.buffer, body?.modo === 'tudo' ? 'tudo' : 'abertos', me.id);
+  }
+}

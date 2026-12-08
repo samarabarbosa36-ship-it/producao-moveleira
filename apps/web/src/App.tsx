@@ -39,9 +39,12 @@ import PackingProject from './packing/PackingProject';
 import Romaneio from './packing/Romaneio';
 import ProgressList from './projects/Progress';
 import ApprovalDetail from './approvals/ApprovalDetail';
+import Board from './board/Board';
+import BoardDone from './board/BoardDone';
+import BoardSetup from './board/BoardSetup';
 
 const ROLE_LABEL: Record<string, string> = {
-  ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor',
+  ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor',
 };
 
 export default function App() {
@@ -86,6 +89,11 @@ export default function App() {
 
   // Menu por áreas: cada área abre e fecha; a área da página atual fica sempre aberta.
   const groups: [string, string, [string, string, string, boolean][]][] = [
+    ['Comercial', 'quadro', [
+      ['/quadro', 'Quadro de projetos', 'quadro', can('board.view')],
+      ['/quadro/concluidos', 'Concluídos por mês', 'aprovacoes', can('board.view')],
+      ['/quadro/configurar', 'Colunas e equipe', 'usuarios', can('board.setup')],
+    ]],
     ['Projetos', 'projetos', [
       ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
       ['/aprovacoes', 'Aprovação de projetos', 'aprovacoes', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
@@ -119,7 +127,7 @@ export default function App() {
     ]],
   ];
   const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : 0);
-  const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
+  const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   const toggleGroup = (g: string) => {
     const next = openGroups.includes(g) ? openGroups.filter((x) => x !== g) : [...openGroups, g];
     setOpenGroups(next);
@@ -164,7 +172,7 @@ export default function App() {
       </aside>
       <main className="main">
         <Routes>
-          <Route path="/" element={<Dashboard />} />
+          <Route path="/" element={!can('lots.view') && can('board.view') ? <Navigate to="/quadro" replace /> : <Dashboard />} />
           <Route path="/importar" element={<ImportNew />} />
           <Route path="/importacoes" element={<Imports />} />
           <Route path="/importacoes/:id" element={<ImportPreview />} />
@@ -193,6 +201,9 @@ export default function App() {
           <Route path="/apontamento" element={<Scan />} />
           <Route path="/embalagem" element={<Packing />} />
           <Route path="/acompanhamento" element={<ProgressList />} />
+          <Route path="/quadro" element={<Board />} />
+          <Route path="/quadro/concluidos" element={<BoardDone />} />
+          <Route path="/quadro/configurar" element={<BoardSetup />} />
           <Route path="/embalagem/:id" element={<PackingProject />} />
           <Route path="/embalagem/:id/romaneio" element={<Romaneio />} />
           <Route path="/aprovacoes/:id" element={<ApprovalDetail />} />

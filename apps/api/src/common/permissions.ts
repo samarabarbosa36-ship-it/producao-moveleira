@@ -32,6 +32,10 @@ export const PERMISSIONS = {
   'projects.approve': 'Aprovar projetos (chefes): libera para produzir e dá baixa no estoque',
   'production.scan': 'Bipar peças nas etapas (Corte, Duplagem, Fitagem)',
   'production.pack': 'Embalar (montar e fechar volumes) e conferir o carregamento',
+  'board.view': 'Ver o quadro de projetos (comercial e projetistas)',
+  'board.manage': 'Criar, editar e mover cartões do quadro de projetos',
+  'board.values': 'Ver e alterar valor e forma de pagamento dos cartões (chefes e vendedores)',
+  'board.setup': 'Configurar colunas e equipe do quadro e importar do Trello',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -39,10 +43,11 @@ const ALL = Object.keys(PERMISSIONS) as Permission[];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: ALL,
-  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage', 'offcuts.view', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'tickets.handle', 'catalog.view', 'dinabox.import', 'stock.view'],
-  OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create', 'production.scan', 'production.pack'],
-  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage'],
-  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack'],
+  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage', 'offcuts.view', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'tickets.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'board.view', 'board.manage'],
+  OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create', 'production.scan', 'production.pack', 'board.view'],
+  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage', 'board.view'],
+  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage'],
+  VENDEDOR: ['projects.view', 'tickets.create', 'board.view', 'board.manage', 'board.values'],
 };
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -51,6 +56,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   OPERADOR_CNC: 'Operador CNC',
   ALMOXARIFE: 'Almoxarife',
   GESTOR: 'Gestor de produção',
+  VENDEDOR: 'Vendedor',
 };
 
 export function effectivePermissions(u: { role: Role; extraPermissions: string[]; revokedPermissions: string[] }): Permission[] {

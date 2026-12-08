@@ -1,0 +1,340 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, getToken } from '../api';
+import { useAuth } from '../auth';
+import { useLoad } from '../hooks';
+import { ProjectSteps } from '../projects/Progress';
+import { ErrorBox, Loading } from '../ui';
+import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, Person, Priority, PRIORITY_LABEL } from './common';
+
+type Item = { id: string; text: string; done: boolean };
+type Full = {
+  id: string; number: number; columnId: string; title: string; clientName: string | null; phone: string | null; city: string | null;
+  environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null;
+  handles: string | null; hardware: string | null; description: string | null; dinaboxCode: string | null; saleValue: number | null;
+  paymentTerms: string | null; dueDate: string | null; priority: Priority; labels: string[]; archived: boolean; trelloUrl: string | null;
+  createdAt: string; completedAt: string | null;
+  column: { id: string; name: string; done: boolean };
+  checklists: { id: string; name: string; items: Item[] }[];
+  comments: { id: string; type: string; text: string; createdAt: string; authorName: string | null; user: { name: string } | null }[];
+  attachments: { id: string; fileName: string; mimeType: string | null; sizeBytes: number | null; url: string | null; createdAt: string; createdBy: { name: string } | null }[];
+  production: any;
+};
+
+const FORM_KEYS = ['title', 'clientName', 'phone', 'city', 'sellerId', 'designerId', 'materials', 'handles', 'hardware', 'description', 'dinaboxCode', 'paymentTerms', 'priority'] as const;
+
+function toForm(c: Full) {
+  const f: Record<string, any> = {};
+  for (const k of FORM_KEYS) f[k] = (c as any)[k] ?? '';
+  f.environments = c.environments.join(', ');
+  f.dueDate = c.dueDate ? c.dueDate.slice(0, 10) : '';
+  f.saleValue = c.saleValue != null ? c.saleValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  f.labels = c.labels;
+  f.memberIds = c.memberIds;
+  return f;
+}
+
+/** Cartão do projeto: dados da venda e do projeto, produção, checklists, anexos e conversa. */
+export default function CardModal({ id, board, onClose, onChanged }: { id: string; board: BoardData; onClose: () => void; onChanged: () => void }) {
+  const { can } = useAuth();
+  const manage = can('board.manage');
+  const { data: c, setData, error, reload } = useLoad<Full>(() => api.get(`/board/cards/${id}`), [id]);
+  const [f, setF] = useState<Record<string, any> | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (c && !dirty) setF(toForm(c));
+  }, [c, dirty]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+
+  const set = (k: string, v: any) => {
+    setF((x) => ({ ...x!, [k]: v }));
+    setDirty(true);
+    setSaved(false);
+  };
+  function close() {
+    if (dirty && !window.confirm('Há alterações não salvas no cartão. Sair mesmo assim?')) return;
+    onClose();
+  }
+  async function save() {
+    if (!f) return;
+    try {
+      const body: Record<string, any> = { ...f, environments: String(f.environments).split(/[,;]/).map((s) => s.trim()).filter(Boolean) };
+      for (const k of ['sellerId', 'designerId', 'dueDate']) body[k] = body[k] || null;
+      if (!board.canValues) {
+        delete body.saleValue;
+        delete body.paymentTerms;
+      }
+      const next = await api.patch<Full>(`/board/cards/${id}`, body);
+      setDirty(false);
+      setData(next);
+      setErr(null);
+      setSaved(true);
+      onChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+  async function act(fn: () => Promise<unknown>) {
+    try {
+      await fn();
+      setErr(null);
+      await reload();
+      onChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  const team = board.team.filter((p) => p.active);
+  const byFn = (fn: string, current: string) => team.filter((p) => p.functions.includes(fn) || p.id === current);
+  const people = new Map(board.team.map((p) => [p.id, p]));
+
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="modal card-modal" role="dialog" aria-label="Cartão do projeto">
+        {!c || !f ? (
+          <><ErrorBox error={error} /><Loading show={!error} /></>
+        ) : (
+          <>
+            <div className="cm-head">
+              <div className="cm-title">
+                <span className="muted small">#{c.number} · em <strong>{c.column.name}</strong>{c.completedAt && ` · concluído em ${fmtDate(c.completedAt)}`}</span>
+                <input className="cm-title-input" value={f.title} disabled={!manage} onChange={(e) => set('title', e.target.value)} />
+                <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                  <DueBadge due={c.dueDate} done={c.column.done} />
+                  {c.priority !== 'NORMAL' && <span className={`badge ${c.priority === 'URGENTE' ? 'err' : c.priority === 'ALTA' ? 'warn' : ''}`}>Prioridade {PRIORITY_LABEL[c.priority].toLowerCase()}</span>}
+                  {c.labels.map((l) => <LabelChip key={l} name={l} />)}
+                  {c.archived && <span className="badge warn">Arquivado</span>}
+                </div>
+              </div>
+              <div className="row" style={{ alignItems: 'center' }}>
+                {manage && (
+                  <select value={c.columnId} onChange={(e) => act(() => api.post(`/board/cards/${id}/move`, { columnId: e.target.value }))} title="Mover para a etapa">
+                    {board.columns.map((col) => <option key={col.id} value={col.id}>{col.name}</option>)}
+                  </select>
+                )}
+                {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
+                <button onClick={close} aria-label="Fechar">✕</button>
+              </div>
+            </div>
+            <ErrorBox error={err} />
+            <div className="cm-body">
+              <div className="cm-main">
+                <fieldset disabled={!manage} className="cm-fields">
+                  <h3>Cliente e projeto</h3>
+                  <div className="form-grid">
+                    <label className="f">Cliente<input value={f.clientName} onChange={(e) => set('clientName', e.target.value)} /></label>
+                    <label className="f">Telefone<input value={f.phone} onChange={(e) => set('phone', e.target.value)} placeholder="(34) 9…" /></label>
+                    <label className="f">Cidade<input value={f.city} onChange={(e) => set('city', e.target.value)} /></label>
+                    <label className="f">Ambientes<input value={f.environments} onChange={(e) => set('environments', e.target.value)} placeholder="Cozinha, Suíte, Closet" /></label>
+                    <label className="f">Vendedor
+                      <select value={f.sellerId} onChange={(e) => set('sellerId', e.target.value)}>
+                        <option value="">—</option>{byFn('VENDEDOR', f.sellerId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="f">Projetista
+                      <select value={f.designerId} onChange={(e) => set('designerId', e.target.value)}>
+                        <option value="">—</option>{byFn('PROJETISTA', f.designerId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="f">Entrega<input type="date" value={f.dueDate} onChange={(e) => set('dueDate', e.target.value)} /></label>
+                    <label className="f">Prioridade
+                      <select value={f.priority} onChange={(e) => set('priority', e.target.value)}>
+                        {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+                      </select>
+                    </label>
+                    <label className="f">Nº do Dinabox<input value={f.dinaboxCode} onChange={(e) => set('dinaboxCode', e.target.value)} placeholder="0169514242" /></label>
+                  </div>
+                  <PeoplePicker ids={f.memberIds} team={team} people={people} onChange={(v) => set('memberIds', v)} />
+
+                  <h3>Especificação</h3>
+                  <div className="form-grid two">
+                    <label className="f">Material e cores<textarea rows={3} value={f.materials} onChange={(e) => set('materials', e.target.value)} placeholder="MDF Branco TX 18 mm, Freijó com manteiga de cacau…" /></label>
+                    <label className="f">Puxadores<textarea rows={3} value={f.handles} onChange={(e) => set('handles', e.target.value)} placeholder="Cava 45°, perfil Gola preto, puxador ponto…" /></label>
+                    <label className="f">Ferragens e acessórios<textarea rows={3} value={f.hardware} onChange={(e) => set('hardware', e.target.value)} placeholder="Corrediça telescópica, dobradiça com amortecedor, LED…" /></label>
+                    <label className="f">Etiquetas<LabelsEditor labels={f.labels} all={board.labels} onChange={(v) => set('labels', v)} /></label>
+                  </div>
+
+                  {board.canValues && (
+                    <>
+                      <h3>Venda <span className="muted small">(só chefes e vendedores veem)</span></h3>
+                      <div className="form-grid two">
+                        <label className="f">Valor do contrato (R$)<input value={f.saleValue} onChange={(e) => set('saleValue', e.target.value)} placeholder="0,00" inputMode="decimal" /></label>
+                        <label className="f">Forma de pagamento<textarea rows={2} value={f.paymentTerms} onChange={(e) => set('paymentTerms', e.target.value)} placeholder="Entrada + 5x no boleto…" /></label>
+                      </div>
+                    </>
+                  )}
+
+                  <h3>Detalhes e observações</h3>
+                  <textarea className="cm-desc" rows={5} value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="Particularidades do projeto, medidas, combinados com o cliente…" />
+                </fieldset>
+
+                <Checklists c={c} manage={manage} act={act} />
+              </div>
+
+              <aside className="cm-side">
+                <section>
+                  <h3>Produção</h3>
+                  {c.production ? (
+                    <>
+                      <ProjectSteps p={c.production} />
+                      <Link to={`/projetos/${c.production.project.id}`} className="small">Abrir o projeto na produção →</Link>
+                    </>
+                  ) : (
+                    <p className="muted small">{c.dinaboxCode ? `O projeto ${c.dinaboxCode} ainda não foi buscado do Dinabox no sistema.` : 'Preencha o nº do Dinabox para acompanhar aqui o corte, a montagem e a entrega.'}</p>
+                  )}
+                </section>
+                <Attachments c={c} manage={manage} act={act} />
+                <Comments c={c} act={act} />
+                <section className="small muted">
+                  Criado em {fmtDate(c.createdAt)}{c.trelloUrl && <> · <a href={c.trelloUrl} target="_blank" rel="noreferrer">ver no Trello</a></>}
+                  {manage && (
+                    <div style={{ marginTop: 8 }}>
+                      <button className="link" onClick={() => act(() => api.patch(`/board/cards/${id}`, { archived: !c.archived }))}>{c.archived ? 'Restaurar cartão' : 'Arquivar cartão'}</button>
+                    </div>
+                  )}
+                </section>
+              </aside>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PeoplePicker({ ids, team, people, onChange }: { ids: string[]; team: Person[]; people: Map<string, Person>; onChange: (v: string[]) => void }) {
+  return (
+    <div className="cm-people">
+      <span className="muted small">Outras pessoas no cartão:</span>
+      {ids.map((pid) => {
+        const p = people.get(pid);
+        return p ? <span key={pid} className="person-chip"><Avatar name={p.name} size={18} />{p.name}<button type="button" className="lbl-x" onClick={() => onChange(ids.filter((x) => x !== pid))} aria-label={`Tirar ${p.name}`}>×</button></span> : null;
+      })}
+      <select value="" onChange={(e) => e.target.value && onChange([...ids, e.target.value])} style={{ width: 'auto' }}>
+        <option value="">+ pessoa</option>
+        {team.filter((p) => !ids.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function LabelsEditor({ labels, all, onChange }: { labels: string[]; all: string[]; onChange: (v: string[]) => void }) {
+  const [t, setT] = useState('');
+  const add = () => {
+    const v = t.trim();
+    if (v && !labels.includes(v)) onChange([...labels, v]);
+    setT('');
+  };
+  return (
+    <div className="labels-edit">
+      {labels.map((l) => <LabelChip key={l} name={l} onRemove={() => onChange(labels.filter((x) => x !== l))} />)}
+      <input list="board-labels" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} onBlur={add} placeholder="+ etiqueta" style={{ width: 140 }} />
+      <datalist id="board-labels">{all.filter((l) => !labels.includes(l)).map((l) => <option key={l} value={l} />)}</datalist>
+    </div>
+  );
+}
+
+function Checklists({ c, manage, act }: { c: Full; manage: boolean; act: (fn: () => Promise<unknown>) => void }) {
+  const [newItem, setNewItem] = useState<Record<string, string>>({});
+  return (
+    <div className="cm-checklists">
+      {c.checklists.map((cl) => {
+        const done = cl.items.filter((i) => i.done).length;
+        return (
+          <section key={cl.id} className="checklist">
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0 }}>{cl.name} <span className="muted small">{done}/{cl.items.length}</span></h3>
+              {manage && <button className="link small" onClick={() => window.confirm(`Apagar o checklist "${cl.name}"?`) && act(() => api.del(`/board/checklists/${cl.id}`))}>apagar</button>}
+            </div>
+            <div className="progress-bar"><span style={{ width: `${cl.items.length ? (done / cl.items.length) * 100 : 0}%` }} /></div>
+            {cl.items.map((it) => (
+              <label key={it.id} className={`check-item${it.done ? ' done' : ''}`}>
+                <input type="checkbox" checked={it.done} disabled={!manage} onChange={(e) => act(() => api.patch(`/board/items/${it.id}`, { done: e.target.checked }))} />
+                <span>{it.text}</span>
+                {manage && <button type="button" className="lbl-x" onClick={(e) => { e.preventDefault(); act(() => api.del(`/board/items/${it.id}`)); }} aria-label="Apagar item">×</button>}
+              </label>
+            ))}
+            {manage && (
+              <form className="row" style={{ marginTop: 4 }} onSubmit={(e) => { e.preventDefault(); const t = (newItem[cl.id] ?? '').trim(); if (t) { setNewItem({ ...newItem, [cl.id]: '' }); act(() => api.post(`/board/checklists/${cl.id}/items`, { text: t })); } }}>
+                <input value={newItem[cl.id] ?? ''} onChange={(e) => setNewItem({ ...newItem, [cl.id]: e.target.value })} placeholder="+ item" style={{ flex: 1 }} />
+              </form>
+            )}
+          </section>
+        );
+      })}
+      {manage && <button className="small" onClick={() => { const n = window.prompt('Nome do checklist'); if (n?.trim()) act(() => api.post(`/board/cards/${c.id}/checklists`, { name: n.trim() })); }}>+ Checklist</button>}
+    </div>
+  );
+}
+
+function Attachments({ c, manage, act }: { c: Full; manage: boolean; act: (fn: () => Promise<unknown>) => void }) {
+  const [busy, setBusy] = useState(false);
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    setBusy(true);
+    const form = new FormData();
+    for (const f of Array.from(files)) form.append('files', f);
+    await act(() => api.upload(`/board/cards/${c.id}/attachments`, form));
+    setBusy(false);
+  }
+  // Arquivo guardado no sistema abre com o login (token na URL não é usado): baixa via fetch.
+  async function open(a: Full['attachments'][number]) {
+    if (a.url) return window.open(a.url, '_blank', 'noopener');
+    const res = await fetch(`/api/board/attachments/${a.id}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    const blob = await res.blob();
+    window.open(URL.createObjectURL(blob), '_blank');
+  }
+  return (
+    <section>
+      <h3>Anexos <span className="muted small">{c.attachments.length}</span></h3>
+      {manage && (
+        <div className="row" style={{ marginBottom: 6 }}>
+          <label className="btn small-btn">{busy ? 'Enviando…' : '+ Arquivo'}<input type="file" multiple hidden onChange={(e) => upload(e.target.files)} /></label>
+          <button className="small" onClick={() => { const u = window.prompt('Cole o link (Google Drive, documento de venda…)'); if (u?.trim()) act(() => api.post(`/board/cards/${c.id}/attachments`, { url: u.trim() })); }}>+ Link</button>
+        </div>
+      )}
+      <ul className="att-list">
+        {c.attachments.map((a) => (
+          <li key={a.id}>
+            <button className="link" onClick={() => open(a)} title={a.url && a.url.includes('trello.com') ? 'Anexo do Trello: abre no Trello (precisa estar logado lá)' : undefined}>
+              {a.mimeType?.includes('pdf') || a.fileName.toLowerCase().endsWith('.pdf') ? '📄' : a.mimeType?.startsWith('image/') ? '🖼' : a.url ? '🔗' : '📎'} {a.fileName}
+            </button>
+            {a.url?.includes('trello.com') && <span className="badge" style={{ marginLeft: 4 }}>Trello</span>}
+            {manage && <button className="lbl-x" onClick={() => window.confirm(`Tirar o anexo "${a.fileName}"?`) && act(() => api.del(`/board/attachments/${a.id}`))} aria-label="Tirar anexo">×</button>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Comments({ c, act }: { c: Full; act: (fn: () => Promise<unknown>) => void }) {
+  const [t, setT] = useState('');
+  return (
+    <section>
+      <h3>Conversa e histórico</h3>
+      <form onSubmit={(e) => { e.preventDefault(); if (t.trim()) { const text = t.trim(); setT(''); act(() => api.post(`/board/cards/${c.id}/comments`, { text })); } }}>
+        <textarea rows={2} value={t} onChange={(e) => setT(e.target.value)} placeholder="Escreva um comentário…" style={{ width: '100%' }} />
+        <button className="primary small" disabled={!t.trim()} style={{ marginTop: 4 }}>Comentar</button>
+      </form>
+      <ul className="cm-comments">
+        {c.comments.map((m) => (
+          <li key={m.id} className={m.type === 'movido' ? 'moved' : ''}>
+            <div className="small muted">
+              <strong>{m.user?.name ?? m.authorName ?? 'Sistema'}</strong> · {new Date(m.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+              {m.type === 'trello' && ' · do Trello'}
+            </div>
+            <div className="cm-text">{m.text}</div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

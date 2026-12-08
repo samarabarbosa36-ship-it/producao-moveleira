@@ -4,10 +4,24 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
+import { ProgressService } from './progress.service';
 
 @Controller('projects')
 export class ProjectsController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly progress: ProgressService) {}
+
+  /** Acompanhamento: projetos em andamento, com a etapa de cada um. */
+  @Get('progress')
+  @RequirePermissions('projects.view')
+  progressList() {
+    return this.progress.list();
+  }
+
+  @Get(':id/progress')
+  @RequirePermissions('projects.view')
+  progressOne(@Param('id') id: string) {
+    return this.progress.progress(id);
+  }
 
   @Get()
   @RequirePermissions('projects.view')

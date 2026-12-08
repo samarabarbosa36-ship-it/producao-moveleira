@@ -37,6 +37,7 @@ import Scan from './production/Scan';
 import Packing from './packing/Packing';
 import PackingProject from './packing/PackingProject';
 import Romaneio from './packing/Romaneio';
+import ProgressList from './projects/Progress';
 import ApprovalDetail from './approvals/ApprovalDetail';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -88,6 +89,7 @@ export default function App() {
     ['Projetos', 'projetos', [
       ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
       ['/aprovacoes', 'Aprovação de projetos', 'aprovacoes', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
+      ['/acompanhamento', 'Acompanhamento', 'projetos', can('projects.view')],
       ['/projetos', 'Todos os projetos', 'projetos', can('projects.view')],
       ['/chamados', 'Chamados', 'chamados', seeTickets],
     ]],
@@ -190,6 +192,7 @@ export default function App() {
           <Route path="/aprovacoes" element={<Approvals />} />
           <Route path="/apontamento" element={<Scan />} />
           <Route path="/embalagem" element={<Packing />} />
+          <Route path="/acompanhamento" element={<ProgressList />} />
           <Route path="/embalagem/:id" element={<PackingProject />} />
           <Route path="/embalagem/:id/romaneio" element={<Romaneio />} />
           <Route path="/aprovacoes/:id" element={<ApprovalDetail />} />

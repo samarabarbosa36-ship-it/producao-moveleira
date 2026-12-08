@@ -5,12 +5,14 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, isAvariaLot, Loading, LotKindBadge, StatusBadge } from '../ui';
 import { ProjectForm } from './Projects';
+import { Progress, ProjectSteps } from '../projects/Progress';
 
 export default function ProjectDetail() {
   const { id } = useParams();
   const { can } = useAuth();
   const [editing, setEditing] = useState(false);
   const { data, error, loading, reload } = useLoad(() => api.get(`/projects/${id}`), [id]);
+  const prog = useLoad<Progress>(() => api.get(`/projects/${id}/progress`), [id]);
   const p = data as any;
   if (loading && !p) return <Loading show />;
   if (error) return <ErrorBox error={error} />;
@@ -21,6 +23,7 @@ export default function ProjectDetail() {
         <div><h1 style={{ marginBottom: 4 }}>Projeto {p.code}</h1><div className="muted">{p.name}{p.client ? ` · ${p.client}` : ''}</div></div>
         {can('projects.manage') && <button onClick={() => setEditing(true)}>Editar</button>}
       </div>
+      {prog.data && <ProjectSteps p={prog.data} />}
       {p.notes && <div className="panel">{p.notes}</div>}
       <div className="panel">
         <h2>Lotes</h2>

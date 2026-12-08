@@ -196,6 +196,25 @@ describe('Embalagem e carregamento (banco real)', () => {
     await api().post(`/api/packing/volumes/${v.id}/scan`).set(as('op')).send({ code: '0717815036.M99' }).expect(404);
   });
 
+  it('acompanhamento do projeto: etapa de cada coisa, da aprovação ao carregamento', async () => {
+    const pr = (await api().get(`/api/projects/${projectId}/progress`).set(as('op')).expect(200)).body;
+    const st = Object.fromEntries(pr.steps.map((x: any) => [x.key, x]));
+    expect(Object.keys(st)).toEqual(['dinabox', 'aprovacao', 'lote', 'plano', 'corte', 'duplagem', 'fitagem', 'embalagem', 'carregamento']);
+    expect(st.dinabox.state).toBe('done');
+    expect(st.aprovacao.state).toBe('done');
+    expect(st.lote).toMatchObject({ state: 'done' });
+    expect(st.lote.detail).toContain('900');
+    expect(st.plano).toMatchObject({ state: 'todo', done: 0, total: 1 });
+    expect(st.corte).toMatchObject({ state: 'todo', done: 0, total: 74 });
+    expect(st.duplagem.state).toBe('skip');
+    expect(st.embalagem.state).toBe('doing');
+    expect(st.carregamento).toMatchObject({ done: 0 });
+    expect(pr.current).toBe('Embalagem'); // a mais adiantada em andamento
+    expect(pr.overall).toBeGreaterThan(0);
+    const list = (await api().get('/api/projects/progress').set(as('op')).expect(200)).body;
+    expect(list.map((x: any) => x.project.id)).toContain(projectId);
+  });
+
   it('resumo do conteúdo para a etiqueta', () => {
     expect(contentSummary([
       { kind: 'MODULO', reference: 'M9', description: 'Torre', quantity: 1, unit: 'un' },

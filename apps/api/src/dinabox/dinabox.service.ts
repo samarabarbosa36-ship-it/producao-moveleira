@@ -4,6 +4,8 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { buildLines, explodeProject, summarize } from './explode';
+import { ImportsService } from '../imports/imports.service';
+import { lotCsvRows, toCsv } from './lot-csv';
 
 /** Endereço da API do Dinabox, o mesmo que o plugin do Speedy usa. */
 const BASE = () => (process.env.DINABOX_URL ?? 'https://www.dinabox.app/api/v1').replace(/\/$/, '');
@@ -25,7 +27,7 @@ export function decrypt(blob: string): string {
 
 @Injectable()
 export class DinaboxService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly catalog: CatalogService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly catalog: CatalogService, private readonly imports: ImportsService) {}
 
   async getSettings() {
     const s = await this.prisma.dinaboxSettings.findUnique({ where: { id: 1 } });
@@ -149,6 +151,53 @@ export class DinaboxService {
       all.push(...buildLines(explodeProject(imp.raw), cat.rules, cat.products).map((l) => ({ ...l, projectCode: imp.project.code })));
     }
     return { projects, groups: summarize(all, cat.products, cat.operationOrder) };
+  }
+
+  /** Sugestão de número para o próximo lote: o maior número de lote já usado + 1. */
+  async nextLotCode() {
+    const rows = await this.prisma.lot.findMany({ select: { code: true } });
+    const max = rows.reduce((m, r) => (/^\d+$/.test(r.code) ? Math.max(m, Number(r.code)) : m), 0);
+    return { code: String(max + 1) };
+  }
+
+  /**
+   * Cria o lote a partir de um ou mais projetos do Dinabox: gera o mesmo CSV de corte que o Speedy exportaria
+   * e abre a conferência da importação (a mesma tela do CSV). Nada é gravado como lote até confirmar.
+   */
+  async createLot(projectIds: string[], lotCode: string, userId: string) {
+    if (!projectIds.length) throw new BadRequestException('Escolha pelo menos um projeto.');
+    if (!/^[\w-]{1,30}$/.test(lotCode)) throw new BadRequestException('Número do lote inválido.');
+    if (await this.prisma.lot.findFirst({ where: { code: lotCode, status: { not: 'CANCELADO' } } })) {
+      throw new BadRequestException(`Já existe o lote ${lotCode}.`);
+    }
+    const cat = await this.catalog.forExplode();
+    const imps = [];
+    for (const id of [...new Set(projectIds)]) imps.push(await this.latest(id));
+    // Módulo vai para a Pré Montagem quando o roteiro dele (depois das regras) manda para lá.
+    const pre = new Set<string>();
+    for (const imp of imps) {
+      for (const l of buildLines(explodeProject(imp.raw), cat.rules, cat.products)) {
+        if (l.source === 'MODULO' && !l.blocked && l.operation.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() === 'pre montagem') {
+          pre.add(`${(imp.raw as any).project_id}|${l.moduleMid}`);
+        }
+      }
+    }
+    const total = imps.reduce((acc, imp) => acc + ((imp.raw as any).woodwork ?? []).reduce((a: number, m: any) =>
+      a + (Number(m.qt) || 1) * (m.parts ?? []).reduce((b: number, p: any) => b + (Number(p.count) || 1), 0), 0), 0);
+    if (!total) throw new BadRequestException('Os projetos escolhidos não têm peças.');
+    if (total > 20000) throw new BadRequestException('Lote grande demais (mais de 20.000 peças).');
+    // Código da peça (Nome do Ficheiro): sequência nossa, a partir de 500001, para não misturar com os do Speedy.
+    const codes = await this.prisma.$queryRaw<{ v: bigint }[]>`SELECT nextval('piece_code_seq') AS v FROM generate_series(1, ${total})`;
+    let i = 0;
+    const rows = lotCsvRows(imps.map((x) => x.raw), {
+      lotCode,
+      nextCode: () => String(codes[i++].v),
+      preMontagem: (pid, mid) => pre.has(`${pid}|${mid}`),
+    });
+    const name = `Lote ${lotCode} - Dinabox ${imps.map((x) => x.project.code).join(' ')}.csv`;
+    const r = await this.imports.createPreview({ originalname: name, buffer: toCsv(rows) }, {}, userId);
+    await this.audit.log({ userId, action: 'criar-lote-dinabox', entity: 'import', entityId: r.id, details: { lote: lotCode, projetos: imps.map((x) => x.project.code), pecas: rows.length } });
+    return { importId: r.id, projectId: imps[0].project.id, pieces: rows.length };
   }
 
   /** Projetos que já vieram do Dinabox, com a última busca. */

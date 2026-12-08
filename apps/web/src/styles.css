@@ -616,3 +616,19 @@ tr.row-missing td { background: var(--err-soft); }
 .stage-bar .bar > div.done { background: var(--ok); }
 .stage-bar .bar > div.opt { background: #9ca3af; }
 @media (max-width: 800px) { .stage-bars { grid-template-columns: 1fr; } }
+
+/* Menu por áreas (abre e fecha) */
+.sidebar nav { gap: 4px; }
+.sidebar nav a.nav-home { margin-bottom: 6px; }
+.nav-group { border-radius: 10px; }
+.nav-group.open { background: rgba(255, 255, 255, .04); padding-bottom: 4px; }
+.nav-group-head { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; color: #e5e7eb; font: inherit; font-weight: 600; font-size: 13px; padding: 9px 12px; border-radius: 10px; cursor: pointer; text-align: left; }
+.nav-group-head:hover:not(:disabled) { background: var(--side-active); }
+.nav-group-head:disabled { cursor: default; opacity: 1; }
+.nav-group-head svg { width: 18px; height: 18px; flex-shrink: 0; opacity: .85; }
+.nav-group-head span:first-of-type { flex: 1; }
+.nav-group-head .chev { font-size: 11px; color: #8b95a5; width: 10px; }
+.nav-group.here .nav-group-head { color: #fff; }
+.nav-group.here .nav-group-head svg { color: var(--accent); opacity: 1; }
+.nav-items { display: flex; flex-direction: column; gap: 1px; padding-left: 28px; }
+.sidebar .nav-items a { padding: 6px 10px; font-size: 13.5px; }

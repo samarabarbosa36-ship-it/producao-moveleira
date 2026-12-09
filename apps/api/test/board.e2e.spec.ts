@@ -136,6 +136,18 @@ describe('Quadro de projetos (banco real)', () => {
     await api().patch(`/api/board/cards/${card.id}`).set(as('vend')).send({ dinaboxCode: '0717815036', saleValue: '30.000,00', dueDate: '2027-01-20' }).expect(200);
     await api().post(`/api/board/cards/${card.id}/move`).set(as('vend')).send({ columnId: med.id }).expect(201);
 
+    // Prévia do projeto no cartão: módulos e materiais do último arquivo do Dinabox.
+    await prisma.dinaboxImport.create({ data: { projectId: proj.id, dinaboxId: '0717815036', source: 'arquivo', createdById: adm.id, raw: {
+      project_id: '0717815036', project_author: '123',
+      woodwork: [{ mid: 'M1', ref: '1', name: 'Armário', qt: 1, width: 800, height: 2100, thickness: 550, thumbnail: 'https://x/sem_imagem.png',
+        parts: [{ id: '99', count: 2, material_name: 'Branco TX', thickness: 15, material_thumbnail: 'https://x/branco.jpg' }] }],
+    } } });
+    const prev = (await api().get(`/api/board/cards/${card.id}/dinabox`).set(as('vend')).expect(200)).body;
+    expect(prev).toMatchObject({ found: true, pieces: 2 });
+    expect(prev.modules[0]).toMatchObject({ name: 'Armário', widthMm: 800, pieces: 2, thumbnail: null });
+    expect(prev.modules[0].viewerUrl).toContain('qrcode=0717815036-M1-99-123');
+    expect(prev.materials[0]).toMatchObject({ name: 'Branco TX 15mm', pieces: 2 });
+
     // Vendedor manda para aprovação pelo cartão; os chefes vêm para o botão do WhatsApp e o cartão vai para a coluna.
     const sent = (await api().post(`/api/board/cards/${card.id}/aprovacao`).set(as('vend')).send({}).expect(201)).body;
     expect(sent.notify.map((p: any) => p.name)).toEqual(['Michael']);

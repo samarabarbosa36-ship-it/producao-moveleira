@@ -754,6 +754,56 @@ export class BoardService {
     return rows.map((r) => ({ ...r, cards: cards.filter((c) => c.dinaboxCode === r.code).map((c) => ({ id: c.id, title: c.title })) }));
   }
 
+  /**
+   * Prévia do projeto do Dinabox no cartão: módulos (nome, medidas, peças, materiais) e o link do visualizador 3D do
+   * Dinabox de cada módulo (o mesmo link que vai no CSV do Speedy). O JSON do Dinabox não traz a posição dos módulos
+   * no ambiente, então não dá para montar o ambiente inteiro aqui.
+   */
+  async cardDinabox(cardId: string) {
+    const c = await this.prisma.boardCard.findUnique({ where: { id: cardId }, select: { dinaboxCode: true } });
+    if (!c) throw new NotFoundException('Cartão não encontrado.');
+    if (!c.dinaboxCode) return null;
+    const p = await this.prisma.project.findUnique({ where: { code: c.dinaboxCode }, select: { id: true, code: true, name: true, client: true } });
+    if (!p) return { code: c.dinaboxCode, found: false };
+    const imp = await this.prisma.dinaboxImport.findFirst({ where: { projectId: p.id }, orderBy: { createdAt: 'desc' }, select: { raw: true, version: true, createdAt: true } });
+    if (!imp) return { code: c.dinaboxCode, found: false, projectId: p.id };
+    const raw = imp.raw as any;
+    const s = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
+    const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+    const thumb = (u: string) => (/^https:\/\//.test(u) && !/sem_imagem/.test(u) ? u : null);
+    const modules = (Array.isArray(raw?.woodwork) ? raw.woodwork : []).map((m: any) => {
+      const parts = Array.isArray(m?.parts) ? m.parts : [];
+      const first = parts[0];
+      return {
+        mid: s(m.mid), ref: s(m.ref), name: s(m.name) || 'Módulo', qt: n(m.qt) || 1, note: s(m.note) || null,
+        widthMm: n(m.width), heightMm: n(m.height), depthMm: n(m.thickness), preAssembly: !!m.pre_assembly,
+        pieces: parts.reduce((t: number, x: any) => t + (n(x.count) || 1), 0),
+        materials: [...new Set(parts.map((x: any) => s(x.material_name)).filter(Boolean))],
+        thumbnail: thumb(s(m.thumbnail)),
+        viewerUrl: first && s(raw.project_id) && s(m.mid)
+          ? `https://www.dinabox.app/apps/3d/module-viewer/?qrcode=${s(raw.project_id)}-${s(m.mid)}-${s(first.id)}-${s(raw.project_author)}`
+          : null,
+      };
+    });
+    const materials = new Map<string, { name: string; thumbnail: string | null; pieces: number }>();
+    for (const m of Array.isArray(raw?.woodwork) ? raw.woodwork : []) {
+      for (const x of Array.isArray(m?.parts) ? m.parts : []) {
+        const name = s(x.material_name);
+        if (!name) continue;
+        const k = `${name} ${n(x.thickness)}mm`;
+        const cur = materials.get(k) ?? { name: k, thumbnail: thumb(s(x.material_thumbnail)), pieces: 0 };
+        cur.pieces += (n(x.count) || 1) * (n(m.qt) || 1);
+        materials.set(k, cur);
+      }
+    }
+    return {
+      code: p.code, found: true, projectId: p.id, name: s(raw.project_description) || p.name, client: s(raw.project_customer_name) || p.client,
+      author: s(raw.project_author_name) || null, version: imp.version, importedAt: imp.createdAt, note: s(raw.project_note) || null,
+      modules, materials: [...materials.values()].sort((a, b) => b.pieces - a.pieces),
+      pieces: modules.reduce((t: number, m: any) => t + m.pieces * m.qt, 0),
+    };
+  }
+
   // ---------- Filas separadas (ex.: Caderno de montagem) ----------
 
   /** Manda o cartão do projeto para a fila separada à mão (ex.: projeto aprovado antes de a fila existir). */

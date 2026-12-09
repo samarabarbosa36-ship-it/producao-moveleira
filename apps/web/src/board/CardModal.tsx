@@ -7,6 +7,7 @@ import { ProjectSteps } from '../projects/Progress';
 import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
 import { ServiceBox } from '../service/CardService';
+import { DinaboxPreview } from './DinaboxPreview';
 import { CancelledBanner, CancelProjectButton } from '../projects/CancelProject';
 import { ErrorBox, Loading } from '../ui';
 import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
@@ -245,6 +246,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                   <textarea className="cm-desc" rows={5} value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="Particularidades do projeto, medidas, combinados com o cliente…" />
                 </fieldset>
 
+                {c.dinaboxCode && <DinaboxPreview cardId={c.id} code={c.dinaboxCode} />}
                 <Checklists c={c} manage={manage} act={act} />
               </div>
 

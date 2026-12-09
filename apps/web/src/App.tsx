@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api } from './api';
 import { useAuth } from './auth';
 import Login from './pages/Login';
@@ -42,6 +42,7 @@ import ApprovalDetail from './approvals/ApprovalDetail';
 import Board from './board/Board';
 import BoardDone from './board/BoardDone';
 import SalesPanel from './board/Sales';
+import Profile from './pages/Profile';
 import BoardSetup from './board/BoardSetup';
 import BoardNotifications from './board/Notifications';
 
@@ -182,7 +183,10 @@ export default function App() {
         <div className="user">
           <div>{me.name}</div>
           <div className="muted">{ROLE_LABEL[me.role] ?? me.role}</div>
-          <button onClick={logout}>Sair</button>
+          <div className="row" style={{ gap: 6 }}>
+            <Link to="/perfil" className="btn" style={{ marginTop: 6 }}>Meu perfil</Link>
+            <button onClick={logout}>Sair</button>
+          </div>
         </div>
       </aside>
       <main className="main">
@@ -219,6 +223,7 @@ export default function App() {
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
           <Route path="/quadro/vendas" element={<SalesPanel />} />
+          <Route path="/perfil" element={<Profile />} />
           <Route path="/quadro/avisos" element={<BoardNotifications />} />
           <Route path="/quadro/configurar" element={<BoardSetup />} />
           <Route path="/embalagem/:id" element={<PackingProject />} />

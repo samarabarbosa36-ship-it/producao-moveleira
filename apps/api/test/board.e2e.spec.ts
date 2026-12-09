@@ -296,4 +296,14 @@ describe('Quadro de projetos (banco real)', () => {
       delete process.env.TRELLO_API_URL;
     }
   });
+  it('meu perfil: cada um troca nome, WhatsApp e senha', async () => {
+    await api().patch('/api/auth/perfil').set(as('proj')).send({ currentPassword: 'errada', newPassword: 'nova-senha-123' }).expect(400);
+    await api().patch('/api/auth/perfil').set(as('proj')).send({ currentPassword: 'senha-forte-1', newPassword: 'curta' }).expect(400);
+    const p = (await api().patch('/api/auth/perfil').set(as('proj')).send({ name: 'Samara B.', phone: '(38) 99111-2222' }).expect(200)).body;
+    expect(p).toMatchObject({ name: 'Samara B.', phone: '5538991112222' });
+    expect(p.passwordHash).toBeUndefined();
+    await api().patch('/api/auth/perfil').set(as('proj')).send({ currentPassword: 'senha-forte-1', newPassword: 'nova-senha-123' }).expect(200);
+    await api().post('/api/auth/login').send({ email: 'proj@teste', password: 'senha-forte-1' }).expect(401);
+    await api().post('/api/auth/login').send({ email: 'proj@teste', password: 'nova-senha-123' }).expect(200);
+  });
 });

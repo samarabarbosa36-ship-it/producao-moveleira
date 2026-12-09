@@ -930,3 +930,4 @@ label.btn:hover { background: #f9fafb; }
 .mt-photo.tiny { width: 36px; height: 36px; font-size: 12px; border-radius: 6px; }
 .mt-photo.big { width: 150px; height: 112px; flex: none; }
 .mt-photo-field { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; padding: 10px; border: 1px dashed var(--border); border-radius: 10px; }
+.mt-find { margin-top: 6px; padding: 4px 10px; font-size: 12px; border-style: dashed; color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }

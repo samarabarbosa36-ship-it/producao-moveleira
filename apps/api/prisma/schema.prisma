@@ -972,6 +972,12 @@ model BoardColumn {
   color     String?
   // Coluna de concluídos: o cartão que entra nela ganha a data de conclusão.
   done      Boolean  @default(false)
+  // Eventos da produção que trazem o cartão para esta coluna sozinho (APROVACAO, APROVADO, RECUSADO, LOTE, CORTE, EMBALAGEM, CARREGADO).
+  autoStages String[] @default([])
+  // Campos que o cartão precisa ter para entrar nesta coluna (clientName, sellerId, designerId, saleValue, dueDate, dinaboxCode...).
+  required  String[] @default([])
+  // Dias que o cartão pode ficar nesta coluna antes de aparecer "parado há X dias" (vazio = sem limite).
+  maxDays   Int?
   archived  Boolean  @default(false)
   trelloId  String?  @unique
   createdAt DateTime @default(now())
@@ -1016,6 +1022,8 @@ model BoardCard {
   priority      CardPriority @default(NORMAL)
   labels        String[]     @default([])
   completedAt   DateTime?
+  // Quando entrou na coluna atual (para "parado há X dias").
+  enteredAt     DateTime     @default(now())
   archived      Boolean      @default(false)
   trelloId      String?      @unique
   trelloUrl     String?

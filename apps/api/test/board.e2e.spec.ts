@@ -108,4 +108,45 @@ describe('Quadro de projetos (banco real)', () => {
     // Vendedor não configura a equipe.
     await api().post('/api/board/team').set(as('vend')).send({ name: 'X' }).expect(403);
   });
+  it('campos obrigatórios, aprovação pelo cartão e cartão andando sozinho', async () => {
+    const neg = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Pronto a negociar' }).expect(201)).body;
+    const med = (await api().post('/api/board/columns').set(as('adm'))
+      .send({ name: 'Aguarda medida fina', required: ['dinaboxCode', 'saleValue'], maxDays: 5 }).expect(201)).body;
+    expect(med).toMatchObject({ required: ['dinaboxCode', 'saleValue'], maxDays: 5 });
+    const apr = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Aguardando aprovação', autoStages: ['APROVACAO'] }).expect(201)).body;
+    const fila = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Fila de corte', autoStages: ['APROVADO', 'APROVACAO'] }).expect(201)).body;
+    // Cada evento fica numa coluna só: APROVACAO saiu de "Aguardando aprovação".
+    const b = (await api().get('/api/board').set(as('adm')).expect(200)).body;
+    expect(b.columns.find((c: any) => c.id === apr.id).autoStages).toEqual([]);
+    await api().patch(`/api/board/columns/${apr.id}`).set(as('adm')).send({ autoStages: ['APROVACAO'] }).expect(200);
+    await api().patch(`/api/board/columns/${fila.id}`).set(as('adm')).send({ autoStages: ['APROVADO'] }).expect(200);
+    expect(b.autoStages.APROVADO).toBeTruthy();
+
+    const card = (await api().post('/api/board/cards').set(as('vend')).send({ columnId: neg.id, title: 'Closet Bruna' }).expect(201)).body;
+    const err = await api().post(`/api/board/cards/${card.id}/move`).set(as('vend')).send({ columnId: med.id }).expect(400);
+    expect(err.body.message).toContain('Projeto no Dinabox, Valor do contrato');
+
+    const proj = await prisma.project.create({ data: { code: '0717815036', name: 'Closet Bruna' } });
+    const adm = await prisma.user.findUniqueOrThrow({ where: { email: 'adm@teste' } });
+    await prisma.dinaboxImport.create({ data: { projectId: proj.id, dinaboxId: '0717815036', source: 'arquivo', raw: { woodwork: [] }, createdById: adm.id } });
+    await api().patch(`/api/board/cards/${card.id}`).set(as('vend')).send({ dinaboxCode: '0717815036', saleValue: '30.000,00', dueDate: '2027-01-20' }).expect(200);
+    await api().post(`/api/board/cards/${card.id}/move`).set(as('vend')).send({ columnId: med.id }).expect(201);
+
+    // Vendedor manda para aprovação pelo cartão; os chefes vêm para o botão do WhatsApp e o cartão vai para a coluna.
+    const sent = (await api().post(`/api/board/cards/${card.id}/aprovacao`).set(as('vend')).send({}).expect(201)).body;
+    expect(sent.notify.map((p: any) => p.name)).toEqual(['Michael']);
+    let full = (await api().get(`/api/board/cards/${card.id}`).set(as('vend')).expect(200)).body;
+    expect(full.column.id).toBe(apr.id);
+    expect(full.approval).toMatchObject({ status: 'PENDENTE', price: 30000 });
+    await api().post(`/api/board/cards/${card.id}/aprovacao`).set(as('vend')).send({}).expect(400);
+
+    // Chefe aprova na tela de aprovação: o cartão anda para a fila de corte.
+    await api().post(`/api/approvals/${full.approval.id}/approve`).set(as('adm')).send({}).expect(201);
+    full = (await api().get(`/api/board/cards/${card.id}`).set(as('vend')).expect(200)).body;
+    expect(full.column.id).toBe(fila.id);
+    expect(full.approval.status).toBe('APROVADO');
+    expect(full.comments.some((c: any) => c.type === 'movido' && c.authorName === 'Sistema')).toBe(true);
+    // Projetista não vê o valor da aprovação.
+    expect((await api().get(`/api/board/cards/${card.id}`).set(as('proj')).expect(200)).body.approval.price).toBeNull();
+  });
 });

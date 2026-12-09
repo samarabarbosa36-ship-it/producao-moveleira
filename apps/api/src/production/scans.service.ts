@@ -1,3 +1,4 @@
+import { BoardEventsService } from '../board/board-events.service';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { LotStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
@@ -39,7 +40,7 @@ const pieceSelect = {
 
 @Injectable()
 export class ScansService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly board: BoardEventsService) {}
 
   private checkStage(stage: string): Stage {
     if (!STAGES.includes(stage as Stage)) throw new BadRequestException('Etapa inválida.');
@@ -77,6 +78,14 @@ export class ScansService {
       return { result: 'ok' as const, scan };
     });
     const progress = await this.lotProgress(piece.lot.id);
+    // Última peça do lote bipada no Corte: avisa o quadro (lote de avaria não conta).
+    if (out.result === 'ok' && stage === 'Corte' && !piece.lot.sourceLotId) {
+      const cut = progress.stages.find((s) => s.stage === 'Corte');
+      if (cut && cut.expected > 0 && cut.scanned >= cut.expected) {
+        const lot = await this.prisma.lot.findUnique({ where: { id: piece.lot.id }, select: { projectId: true, code: true } });
+        if (lot) await this.board.projectEvent(lot.projectId, `Corte do lote ${lot.code} terminado: todas as peças bipadas.`, await this.board.actor(userId), 'CORTE');
+      }
+    }
     return {
       ...out,
       piece: { ...piece, expected: expectsStage(stage, piece) },

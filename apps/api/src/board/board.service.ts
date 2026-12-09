@@ -3,7 +3,8 @@ import { CardPriority, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { ProgressService } from '../projects/progress.service';
-import { BoardEventsService } from './board-events.service';
+import { ApprovalsService } from '../approvals/approvals.service';
+import { AUTO_STAGES, BoardEventsService } from './board-events.service';
 import {
   dinaboxFromText, doneListMonth, isDoneList, isTemplateDesc, niceTitle, norm, parseTrello, splitListName, TrelloBoard,
 } from './trello';
@@ -59,12 +60,36 @@ export const DEFAULT_CHECKLISTS: [string, string[]][] = [
   ]],
 ];
 
+/** Campos que uma coluna pode exigir para o cartão entrar nela. */
+export const REQUIRED_FIELDS: Record<string, string> = {
+  clientName: 'Cliente',
+  phone: 'Telefone',
+  city: 'Cidade',
+  environments: 'Ambientes',
+  sellerId: 'Vendedor',
+  designerId: 'Projetista',
+  materials: 'Material e cores',
+  handles: 'Puxadores',
+  dueDate: 'Data de entrega',
+  saleValue: 'Valor do contrato',
+  paymentTerms: 'Forma de pagamento',
+  dinaboxCode: 'Projeto no Dinabox',
+};
+
+/** O que falta no cartão para entrar na coluna. */
+export function missingFields(card: Record<string, any>, required: string[]) {
+  return required.filter((k) => {
+    const v = card[k];
+    return v == null || v === '' || (Array.isArray(v) && v.length === 0);
+  });
+}
+
 const PRIORITIES = Object.keys(CardPriority) as CardPriority[];
 const person = { select: { id: true, name: true } } as const;
 const cardSummary = {
   id: true, number: true, columnId: true, position: true, title: true, clientName: true, city: true, environments: true,
   sellerId: true, designerId: true, memberIds: true, materials: true, handles: true, dinaboxCode: true, saleValue: true,
-  dueDate: true, priority: true, labels: true, completedAt: true, archived: true, updatedAt: true,
+  dueDate: true, priority: true, labels: true, completedAt: true, enteredAt: true, archived: true, updatedAt: true,
   seller: person, designer: person,
   checklists: { select: { items: { select: { done: true } } } },
   _count: { select: { comments: true, attachments: true } },
@@ -88,6 +113,7 @@ export class BoardService {
     private readonly audit: AuditService,
     private readonly progress: ProgressService,
     private readonly events: BoardEventsService,
+    private readonly approvals: ApprovalsService,
   ) {}
 
   private actor(userId: string) {
@@ -129,7 +155,7 @@ export class BoardService {
     const me = opts.userId ? team.find((t) => t.userId === opts.userId) : null;
     return {
       columns, cards: cards.map((c) => shapeSummary(c, values)), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
-      production, meMemberId: me?.id ?? null,
+      production, meMemberId: me?.id ?? null, autoStages: AUTO_STAGES, requiredFields: REQUIRED_FIELDS,
     };
   }
 
@@ -147,12 +173,24 @@ export class BoardService {
     if (!c) throw new NotFoundException('Cartão não encontrado.');
     // Produção: o nº do Dinabox liga o cartão ao projeto e ao acompanhamento das etapas da fábrica.
     let production: unknown = null;
+    let approval: unknown = null;
+    let projectId: string | null = null;
     if (c.dinaboxCode) {
-      const p = await this.prisma.project.findUnique({ where: { code: c.dinaboxCode }, select: { id: true } });
-      if (p) production = await this.progress.progress(p.id).catch(() => null);
+      const p = await this.prisma.project.findUnique({ where: { code: c.dinaboxCode }, select: { id: true, dinaboxImports: { select: { id: true }, take: 1 } } });
+      if (p) {
+        projectId = p.id;
+        production = await this.progress.progress(p.id).catch(() => null);
+        const a = await this.prisma.projectApproval.findFirst({
+          where: { projectId: p.id }, orderBy: { requestedAt: 'desc' },
+          select: { id: true, status: true, requestedAt: true, decidedAt: true, decisionNote: true, price: true, deliveryDate: true, decidedBy: { select: { name: true } }, requestedBy: { select: { name: true } } },
+        });
+        approval = a ? { ...a, price: values && a.price != null ? Number(a.price) : null, canSend: !!p.dinaboxImports.length } : { status: null, canSend: !!p.dinaboxImports.length };
+      }
     }
     return {
       ...c,
+      projectId,
+      approval,
       saleValue: values && c.saleValue != null ? Number(c.saleValue) : null,
       paymentTerms: values ? c.paymentTerms : null,
       production,
@@ -309,11 +347,17 @@ export class BoardService {
       position = (last?.position ?? 0) + 1024;
     }
     const changed = card.columnId !== columnId;
+    if (changed && column.required.length) {
+      const miss = missingFields(card, column.required);
+      if (miss.length) {
+        throw new BadRequestException(`Para entrar em "${column.name}" o cartão precisa de: ${miss.map((k) => REQUIRED_FIELDS[k] ?? k).join(', ')}. Abra o cartão e preencha.`);
+      }
+    }
     await this.prisma.boardCard.update({
       where: { id },
       data: {
         columnId, position,
-        ...(changed ? { completedAt: column.done ? new Date() : null } : {}),
+        ...(changed ? { completedAt: column.done ? new Date() : null, enteredAt: new Date() } : {}),
       },
     });
     let notify: { id: string; name: string; phone: string | null; role: string }[] = [];
@@ -426,9 +470,47 @@ export class BoardService {
     const name = String(body?.name ?? '').trim();
     if (!name) throw new BadRequestException('Dê um nome à coluna.');
     const last = await this.prisma.boardColumn.findFirst({ where: { archived: false }, orderBy: { position: 'desc' } });
+    const auto = this.autoStages(body?.autoStages) ?? [];
+    const required = this.required(body?.required) ?? [];
+    const maxDays = this.maxDays(body?.maxDays) ?? null;
+    const ownerIds = await this.owners(body?.ownerIds);
+    await this.releaseStages(auto, null);
     return this.prisma.boardColumn.create({
-      data: { name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds: await this.owners(body?.ownerIds), color: body?.color || null },
+      data: { name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds, color: body?.color || null, autoStages: auto, required, maxDays },
     });
+  }
+
+  /** Cada evento leva para uma coluna só: tira das outras. */
+  private async releaseStages(stages: string[], keepId: string | null) {
+    for (const st of stages) {
+      for (const other of await this.prisma.boardColumn.findMany({ where: { ...(keepId ? { id: { not: keepId } } : {}), autoStages: { has: st } } })) {
+        await this.prisma.boardColumn.update({ where: { id: other.id }, data: { autoStages: other.autoStages.filter((x) => x !== st) } });
+      }
+    }
+  }
+
+  private autoStages(v: unknown) {
+    if (v === undefined) return undefined;
+    const list = Array.isArray(v) ? [...new Set(v.map(String))] : [];
+    const bad = list.filter((x) => !AUTO_STAGES[x]);
+    if (bad.length) throw new BadRequestException(`Automação inválida: ${bad.join(', ')}`);
+    return list;
+  }
+
+  private required(v: unknown) {
+    if (v === undefined) return undefined;
+    const list = Array.isArray(v) ? [...new Set(v.map(String))] : [];
+    const bad = list.filter((x) => !REQUIRED_FIELDS[x]);
+    if (bad.length) throw new BadRequestException(`Campo inválido: ${bad.join(', ')}`);
+    return list;
+  }
+
+  private maxDays(v: unknown) {
+    if (v === undefined) return undefined;
+    if (v === null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1 || n > 365) throw new BadRequestException('Dias na etapa: de 1 a 365.');
+    return n;
   }
 
   private async owners(v: unknown) {
@@ -443,6 +525,15 @@ export class BoardService {
     if ('ownerIds' in (body ?? {})) data.ownerIds = await this.owners(body.ownerIds);
     if (typeof body?.done === 'boolean') data.done = body.done;
     if ('color' in (body ?? {})) data.color = body.color || null;
+    const auto = this.autoStages(body?.autoStages);
+    if (auto !== undefined) {
+      await this.releaseStages(auto, id);
+      data.autoStages = auto;
+    }
+    const req = this.required(body?.required);
+    if (req !== undefined) data.required = req;
+    const md = this.maxDays(body?.maxDays);
+    if (md !== undefined) data.maxDays = md;
     if (typeof body?.archived === 'boolean') {
       if (body.archived && (await this.prisma.boardCard.count({ where: { columnId: id, archived: false } }))) {
         throw new BadRequestException('Mova ou arquive os cartões desta coluna antes de tirá-la do quadro.');
@@ -572,6 +663,27 @@ export class BoardService {
       data: { readAt: new Date() },
     });
     return { ok: true };
+  }
+
+  // ---------- Aprovação pelo cartão ----------
+
+  /** Manda o projeto do cartão para a aprovação dos chefes, com o valor e a entrega do cartão. */
+  async sendToApproval(cardId: string, note: string | null, userId: string) {
+    const c = await this.mustCard(cardId);
+    if (!c.dinaboxCode) throw new BadRequestException('Escolha o projeto do Dinabox no cartão antes de mandar para aprovação.');
+    const p = await this.prisma.project.findUnique({ where: { code: c.dinaboxCode }, select: { id: true } });
+    if (!p) throw new BadRequestException(`O projeto ${c.dinaboxCode} ainda não foi buscado do Dinabox no sistema (Projetos Dinabox › Buscar).`);
+    await this.approvals.request(p.id, {
+      price: c.saleValue != null ? Number(c.saleValue) : null,
+      deliveryDate: c.dueDate ? c.dueDate.toISOString().slice(0, 10) : null,
+      note: note ?? `Enviado pelo quadro de projetos (cartão #${c.number}).`,
+    }, userId);
+    const chiefs = await this.approvals.notifyTargets();
+    return {
+      ok: true,
+      notify: chiefs.filter((u) => u.id !== userId).map((u) => ({ id: u.id, name: u.name, phone: u.phone, role: 'aprova projetos' })),
+      notifyText: `Projeto "${c.title}" (Dinabox ${c.dinaboxCode}) aguardando a sua aprovação.`,
+    };
   }
 
   // ---------- Ligação com o Dinabox ----------

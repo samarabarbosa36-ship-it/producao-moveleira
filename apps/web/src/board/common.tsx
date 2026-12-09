@@ -2,12 +2,12 @@ import { useState } from 'react';
 /** Tipos e pedacinhos visuais do quadro de projetos. */
 
 export type Person = { id: string; name: string; functions: string[]; active: boolean; phone: string | null; userId: string | null; user: { id: string; name: string; email: string } | null };
-export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean };
+export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean; autoStages: string[]; required: string[]; maxDays: number | null };
 export type CardSummary = {
   id: string; number: number; columnId: string; position: number; title: string; clientName: string | null; city: string | null;
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null; handles: string | null;
   dinaboxCode: string | null; saleValue: number | null; dueDate: string | null; priority: Priority; labels: string[];
-  completedAt: string | null; archived: boolean; updatedAt: string;
+  completedAt: string | null; archived: boolean; updatedAt: string; enteredAt: string;
   seller: { id: string; name: string } | null; designer: { id: string; name: string } | null;
   checkDone: number; checkTotal: number; _count: { comments: number; attachments: number };
 };
@@ -15,6 +15,7 @@ export type Priority = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
 export type BoardData = {
   columns: Column[]; cards: CardSummary[]; team: Person[]; labels: string[]; functions: Record<string, string>; canValues: boolean; doneDays: number;
   production: Record<string, { current: string; overall: number; late: boolean; projectId: string }>; meMemberId: string | null;
+  autoStages: Record<string, string>; requiredFields: Record<string, string>;
 };
 
 export type NotifyTarget = { id: string; name: string; phone: string | null; role: string };
@@ -114,4 +115,9 @@ export function WhatsAppNotify({ people, text, cardId, onClose }: { people: Noti
       <button className="link small" onClick={onClose}>fechar</button>
     </div>
   );
+}
+
+/** Dias inteiros desde que o cartão entrou na etapa. */
+export function daysIn(enteredAt: string) {
+  return Math.floor((Date.now() - new Date(enteredAt).getTime()) / 86400000);
 }

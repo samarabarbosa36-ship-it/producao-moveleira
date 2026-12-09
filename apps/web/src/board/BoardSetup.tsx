@@ -174,22 +174,36 @@ function Columns({ data, act }: { data: BoardData; act: Act }) {
               <td className="clickable" onClick={() => setEdit(c)}>
                 <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}
                 <div className="muted small">{c.ownerIds.map((id) => team.get(id)?.name).filter(Boolean).join(', ') || 'sem responsável'}</div>
+                {(c.autoStages.length > 0 || c.required.length > 0 || c.maxDays != null) && (
+                  <div className="small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
+                    {c.autoStages.map((s) => <span key={s} className="badge" title="O cartão vem sozinho para cá quando isso acontece">⚡ {data.autoStages[s] ?? s}</span>)}
+                    {c.required.length > 0 && <span className="badge warn" title={c.required.map((f) => data.requiredFields[f] ?? f).join(', ')}>obrigatórios: {c.required.length}</span>}
+                    {c.maxDays != null && <span className="badge">⏱ até {c.maxDays} dias</span>}
+                  </div>
+                )}
               </td>
               <td className="num muted small">{count(c.id)} cartões</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {edit && <ColumnModal col={edit === 'new' ? null : edit} team={data.team} onClose={() => setEdit(null)} act={act} />}
+      {edit && <ColumnModal col={edit === 'new' ? null : edit} data={data} onClose={() => setEdit(null)} act={act} />}
     </div>
   );
 }
 
-function ColumnModal({ col, team, onClose, act }: { col: Column | null; team: Person[]; onClose: () => void; act: Act }) {
+function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: BoardData; onClose: () => void; act: Act }) {
+  const team = data.team;
   const [name, setName] = useState(col?.name ?? '');
   const [owners, setOwners] = useState<string[]>(col?.ownerIds ?? []);
   const [done, setDone] = useState(col?.done ?? false);
-  const save = () => act(() => (col ? api.patch(`/board/columns/${col.id}`, { name, ownerIds: owners, done }) : api.post('/board/columns', { name, ownerIds: owners, done }))).then(onClose);
+  const [auto, setAuto] = useState<string[]>(col?.autoStages ?? []);
+  const [required, setRequired] = useState<string[]>(col?.required ?? []);
+  const [maxDays, setMaxDays] = useState(col?.maxDays != null ? String(col.maxDays) : '');
+  const toggle = (list: string[], set: (v: string[]) => void, k: string, on: boolean) => set(on ? [...list, k] : list.filter((x) => x !== k));
+  const usedBy = (stage: string) => data.columns.find((c) => c.id !== col?.id && c.autoStages.includes(stage))?.name;
+  const body = { name, ownerIds: owners, done, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
+  const save = () => act(() => (col ? api.patch(`/board/columns/${col.id}`, body) : api.post('/board/columns', body))).then(onClose);
   return (
     <Modal title={col ? `Coluna "${col.name}"` : 'Nova coluna'} onClose={onClose}
       actions={<>
@@ -207,6 +221,29 @@ function ColumnModal({ col, team, onClose, act }: { col: Column | null; team: Pe
       </div>
       <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 10 }}>
         <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} /> Coluna de concluídos (o cartão que entra ganha a data de conclusão e conta no mês)
+      </label>
+      <h3 style={{ margin: '16px 0 4px' }}>⚡ Mover sozinho para esta coluna quando…</h3>
+      <p className="small muted" style={{ margin: '0 0 6px' }}>Vale para cartões ligados a um projeto do Dinabox. O cartão só anda para frente (menos quando o projeto é recusado).</p>
+      <div className="fn-grid">
+        {Object.entries(data.autoStages).map(([k, label]) => {
+          const other = usedBy(k);
+          return (
+            <label key={k} className="row small" style={{ alignItems: 'flex-start', gap: 6, flexWrap: 'nowrap' }} title={other ? `Hoje está na coluna "${other}"; marcar aqui tira de lá.` : undefined}>
+              <input type="checkbox" checked={auto.includes(k)} onChange={(e) => toggle(auto, setAuto, k, e.target.checked)} style={{ marginTop: 2 }} /> <span>{label}{other && !auto.includes(k) && <span className="muted"> (em {other})</span>}</span>
+            </label>
+          );
+        })}
+      </div>
+      <h3 style={{ margin: '16px 0 4px' }}>Campos obrigatórios para entrar</h3>
+      <div className="fn-grid">
+        {Object.entries(data.requiredFields).map(([k, label]) => (
+          <label key={k} className="row small" style={{ alignItems: 'center', gap: 6 }}>
+            <input type="checkbox" checked={required.includes(k)} onChange={(e) => toggle(required, setRequired, k, e.target.checked)} /> {label}
+          </label>
+        ))}
+      </div>
+      <label className="f" style={{ marginTop: 14, maxWidth: 260 }}>Avisar “parado” depois de quantos dias?
+        <input type="number" min={1} placeholder="sem limite" value={maxDays} onChange={(e) => setMaxDays(e.target.value)} />
       </label>
     </Modal>
   );

@@ -6,7 +6,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
 import HScroll from './HScroll';
-import { Avatar, BoardData, CardSummary, Column, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, WhatsAppNotify } from './common';
+import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
 type Prod = BoardData['production'][string];
 type Toast = { people: NotifyTarget[]; text: string; cardId: string };
@@ -204,7 +204,7 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
                 >
                   {over?.col === col.id && over.before === c.id && drag?.id !== c.id && <div className="drop-mark" />}
                   <CardTile
-                    c={c} done={col.done} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined}
+                    c={c} done={col.done} maxDays={col.maxDays} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined}
                     onClick={() => onOpen(c.id)}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null); }}
                   />
@@ -220,13 +220,15 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
   );
 }
 
-export function CardTile({ c, done, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod }: {
-  c: CardSummary; done: boolean; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
+export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod }: {
+  c: CardSummary; done: boolean; maxDays?: number | null; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
   onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod;
 }) {
+  const stuck = !done && maxDays != null && c.enteredAt ? daysIn(c.enteredAt) : null;
+  const isStuck = stuck != null && maxDays != null && stuck > maxDays;
   return (
     <article
-      className={`tile prio-${c.priority.toLowerCase()}${dragging ? ' dragging' : ''}`}
+      className={`tile${isStuck ? ' stuck' : ''} prio-${c.priority.toLowerCase()}${dragging ? ' dragging' : ''}`}
       draggable={draggable}
       onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); onDragStart?.(); }}
       onDragEnd={onDragEnd}
@@ -260,6 +262,7 @@ export function CardTile({ c, done, canValues, draggable, dragging, onClick, onD
       )}
       <div className="tile-foot">
         <DueBadge due={c.dueDate} done={done} />
+        {isStuck && <span className="badge err" title={`Limite desta etapa: ${maxDays} dias`}>⏱ parado há {stuck} dias</span>}
         {c.dinaboxCode && <span className="badge" title="Nº do Dinabox">DBX {c.dinaboxCode}</span>}
         {c.checkTotal > 0 && <span className={`badge${c.checkDone === c.checkTotal ? ' ok' : ''}`} title="Checklist">✓ {c.checkDone}/{c.checkTotal}</span>}
         {c._count.attachments > 0 && <span className="muted small" title="Anexos">📎 {c._count.attachments}</span>}

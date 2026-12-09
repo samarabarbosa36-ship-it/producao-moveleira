@@ -123,6 +123,12 @@ export class BoardController {
     return this.svc.moveCard(id, str(body, 'columnId', { required: true })!, str(body, 'beforeId'), me.id);
   }
 
+  @Get('cards/:id/dinabox')
+  @RequirePermissions('board.view')
+  cardDinabox(@Param('id') id: string) {
+    return this.svc.cardDinabox(id);
+  }
+
   @Post('cards/:id/fila')
   @RequirePermissions('board.manage')
   toQueue(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {

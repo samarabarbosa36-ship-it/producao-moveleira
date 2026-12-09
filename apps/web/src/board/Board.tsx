@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
+import HScroll from './HScroll';
 import { Avatar, BoardData, CardSummary, Column, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
 type Prod = BoardData['production'][string];
@@ -29,6 +30,7 @@ export default function Board() {
   const [onlyLate, setOnlyLate] = useState(false);
   const [mine, setMine] = useState(() => localStorage.getItem('quadro.meus') === '1');
   const [toast, setToast] = useState<Toast | null>(null);
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [adding, setAdding] = useState<Column | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const manage = can('board.manage');
@@ -120,10 +122,16 @@ export default function Board() {
             <label className="row small" style={{ alignItems: 'center', gap: 6 }}>
               <input type="checkbox" checked={onlyLate} onChange={(e) => setOnlyLate(e.target.checked)} /> só atrasados {lateCount > 0 && <span className="badge err">{lateCount}</span>}
             </label>
-            <span className="muted small">{cards.length} cartões</span>
+            {view === 'colunas' && (
+              <select value="" onChange={(e) => { const v = e.target.value; setJumpTo(null); setTimeout(() => setJumpTo(v), 0); }} title="Ir direto para uma etapa" style={{ maxWidth: 240 }}>
+                <option value="">Ir para a etapa…</option>
+                {data.columns.map((c) => <option key={c.id} value={c.id}>{c.name} ({cards.filter((x) => x.columnId === c.id).length})</option>)}
+              </select>
+            )}
+            <span className="muted small">{cards.length} cartões · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || mine)} />
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || mine)} jumpTo={jumpTo} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
           )}
@@ -140,8 +148,8 @@ export default function Board() {
   );
 }
 
-function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty }: {
-  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; hideEmpty: boolean;
+function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo }: {
+  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onAdd: (c: Column) => void;
 }) {
   // Ref além do estado: o navegador dispara dragover antes de o React redesenhar.
@@ -161,7 +169,7 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty }: {
     setOver(null);
   };
   return (
-    <div className="board">
+    <HScroll className="board" storeKey="quadro.scroll" jumpTo={jumpTo}>
       {data.columns.map((col) => {
         const list = cards.filter((c) => c.columnId === col.id);
         // Com filtro ligado, só as colunas que têm cartão (fica fácil achar o que se procura).
@@ -170,6 +178,7 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty }: {
         return (
           <section
             key={col.id}
+            data-col={col.id}
             className={`board-col${col.done ? ' done' : ''}${over?.col === col.id ? ' over' : ''}`}
             onDragOver={(e) => { if (!dragRef.current) return; e.preventDefault(); if (overRef.current?.col !== col.id) setOver({ col: col.id, before: null }); }}
             onDrop={(e) => drop(e, col.id)}
@@ -207,7 +216,7 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty }: {
           </section>
         );
       })}
-    </div>
+    </HScroll>
   );
 }
 
@@ -279,7 +288,7 @@ function People({ data, cards, onOpen }: { data: BoardData; cards: CardSummary[]
     .sort((a, b) => b.mine.length - a.mine.length);
   const nobody = active.filter((c) => !c.designerId && !c.sellerId && c.memberIds.length === 0 && !colName.get(c.columnId)?.ownerIds.length);
   return (
-    <div className="people-grid">
+    <HScroll className="people-grid" storeKey="quadro.scroll.pessoas">
       {people.map(({ p, mine }) => (
         <section key={p.id} className="person-col">
           <header>
@@ -307,7 +316,7 @@ function People({ data, cards, onOpen }: { data: BoardData; cards: CardSummary[]
           </div>
         </section>
       )}
-    </div>
+    </HScroll>
   );
 }
 

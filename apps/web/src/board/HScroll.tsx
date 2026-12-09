@@ -1,0 +1,95 @@
+import { ReactNode, useEffect, useRef, useState } from 'react';
+
+const INTERACTIVE = '.tile, button, a, input, select, textarea, label';
+
+/**
+ * Área que rola para os lados como o Trello: arrastar o fundo com o mouse, roda do mouse vira rolagem lateral,
+ * setas ◀ ▶ nas bordas, setas do teclado, e rolagem sozinha ao arrastar um cartão perto da borda.
+ * A posição fica guardada ao voltar para a tela.
+ */
+export default function HScroll({ className, children, storeKey, jumpTo }: { className: string; children: ReactNode; storeKey: string; jumpTo?: string | null }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const pan = useRef<{ x: number; left: number } | null>(null);
+  const [grab, setGrab] = useState(false);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  const update = () => {
+    const el = ref.current;
+    if (!el) return;
+    setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+    sessionStorage.setItem(storeKey, String(el.scrollLeft));
+  };
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollLeft = Number(sessionStorage.getItem(storeKey) ?? 0);
+    update();
+    // Roda do mouse: vertical vira lateral, a não ser que esteja sobre uma coluna que ainda pode rolar para baixo/cima.
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.ctrlKey) return;
+      const list = (e.target as HTMLElement).closest('.board-list') as HTMLElement | null;
+      if (list && list.scrollHeight > list.clientHeight) {
+        const atTop = list.scrollTop <= 0 && e.deltaY < 0;
+        const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 1 && e.deltaY > 0;
+        if (!atTop && !atBottom) return;
+      }
+      if (el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, [contenteditable], .modal')) return;
+      if (e.key === 'ArrowRight') el.scrollBy({ left: 300, behavior: 'smooth' });
+      if (e.key === 'ArrowLeft') el.scrollBy({ left: -300, behavior: 'smooth' });
+    };
+    window.addEventListener('keydown', key);
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => { el.removeEventListener('wheel', wheel); window.removeEventListener('keydown', key); ro.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Pular para uma coluna (escolhida na lista de etapas).
+  useEffect(() => {
+    if (!jumpTo || !ref.current) return;
+    const col = ref.current.querySelector(`[data-col="${jumpTo}"]`) as HTMLElement | null;
+    if (col) ref.current.scrollLeft = col.offsetLeft - ref.current.offsetLeft - 12;
+  }, [jumpTo]);
+
+  const by = (d: number) => ref.current?.scrollBy({ left: d * Math.max(300, (ref.current?.clientWidth ?? 600) * 0.8), behavior: 'smooth' });
+
+  return (
+    <div className="hscroll-wrap">
+      {edges.left && <button className="hscroll-arrow left" onClick={() => by(-1)} aria-label="Rolar para a esquerda">‹</button>}
+      <div
+        ref={ref}
+        className={`${className}${grab ? ' grabbing' : ''}`}
+        onScroll={update}
+        onMouseDown={(e) => {
+          if (e.button !== 0 || (e.target as HTMLElement).closest(INTERACTIVE)) return;
+          pan.current = { x: e.clientX, left: ref.current!.scrollLeft };
+          setGrab(true);
+          const move = (ev: MouseEvent) => { if (pan.current && ref.current) ref.current.scrollLeft = pan.current.left - (ev.clientX - pan.current.x); };
+          const up = () => { pan.current = null; setGrab(false); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+          window.addEventListener('mousemove', move);
+          window.addEventListener('mouseup', up);
+          e.preventDefault();
+        }}
+        onDragOver={(e) => {
+          // Arrastando um cartão perto da borda: o quadro anda sozinho.
+          const el = ref.current;
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          if (e.clientX < r.left + 90) el.scrollLeft -= 24;
+          else if (e.clientX > r.right - 90) el.scrollLeft += 24;
+        }}
+      >
+        {children}
+      </div>
+      {edges.right && <button className="hscroll-arrow right" onClick={() => by(1)} aria-label="Rolar para a direita">›</button>}
+    </div>
+  );
+}

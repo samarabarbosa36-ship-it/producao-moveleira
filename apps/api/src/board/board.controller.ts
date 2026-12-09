@@ -123,6 +123,24 @@ export class BoardController {
     return this.svc.moveCard(id, str(body, 'columnId', { required: true })!, str(body, 'beforeId'), me.id);
   }
 
+  @Post('cards/:id/fila')
+  @RequirePermissions('board.manage')
+  toQueue(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.sendToQueue(id, str(body, 'columnId', { required: true })!, values(me), me.id);
+  }
+
+  @Post('cards/:id/pronto')
+  @RequirePermissions('board.manage')
+  queueDone(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.setQueueDone(id, body?.done !== false, values(me), me.id);
+  }
+
+  @Get('columns/:id/prontos')
+  @RequirePermissions('board.view')
+  queueDoneList(@Param('id') id: string, @Query('q') q?: string) {
+    return this.svc.queueDoneList(id, q ?? '');
+  }
+
   @Post('cards/:id/aprovacao')
   @RequirePermissions('board.manage')
   approval(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {

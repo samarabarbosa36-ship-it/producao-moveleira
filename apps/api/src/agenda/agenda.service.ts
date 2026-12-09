@@ -347,7 +347,7 @@ export class AgendaService {
     const start = cols.find((c) => c.autoStages.some((s) => s === 'EMBALAGEM' || s === 'CARREGADO'))
       ?? cols.find((c) => /embalag|entrega/i.test(c.name));
     if (!start) return { column: null, rows: [] };
-    const okCols = cols.filter((c) => c.position >= start.position && !c.done && !c.lost).map((c) => c.id);
+    const okCols = cols.filter((c) => c.position >= start.position && !c.done && !c.lost && !c.queue).map((c) => c.id);
     const cards = await this.prisma.boardCard.findMany({
       where: { archived: false, columnId: { in: okCols }, NOT: { schedules: { some: { kind: 'MONTAGEM', status: { not: 'CANCELADO' } } } } },
       select: {

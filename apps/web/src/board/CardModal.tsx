@@ -54,7 +54,10 @@ type Full = {
   createdAt: string; completedAt: string | null; projectId: string | null;
   client: { id: string; number: number; name: string } | null; deal: { id: string; number: number; stage: string } | null;
   approval: Approval | null;
-  column: { id: string; name: string; done: boolean };
+  column: { id: string; name: string; done: boolean; queue: boolean };
+  sourceCardId: string | null; queueDoneAt: string | null;
+  sourceCard: { id: string; number: number; title: string; column: { name: string } } | null;
+  queueCopies: { id: string; number: number; queueDoneAt: string | null; archived: boolean; column: { id: string; name: string } }[];
   checklists: { id: string; name: string; items: Item[] }[];
   comments: { id: string; type: string; text: string; createdAt: string; authorName: string | null; user: { name: string } | null }[];
   attachments: { id: string; fileName: string; mimeType: string | null; sizeBytes: number | null; url: string | null; createdAt: string; createdBy: { name: string } | null }[];
@@ -78,7 +81,7 @@ function toForm(c: Full) {
 }
 
 /** Cartão do projeto: dados da venda e do projeto, produção, checklists, anexos e conversa. */
-export default function CardModal({ id, board, onClose, onChanged }: { id: string; board: BoardData; onClose: () => void; onChanged: () => void }) {
+export default function CardModal({ id, board, onClose, onChanged, onOpen }: { id: string; board: BoardData; onClose: () => void; onChanged: () => void; onOpen?: (id: string) => void }) {
   const { can } = useAuth();
   const manage = can('board.manage');
   const { data: c, setData, error, reload } = useLoad<Full>(() => api.get(`/board/cards/${id}`), [id]);
@@ -164,16 +167,30 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                   {c.labels.map((l) => <LabelChip key={l} name={l} />)}
                   {c.archived && <span className="badge warn">Arquivado</span>}
                 </div>
+                {c.sourceCard && (
+                  <div className="queue-banner">
+                    <span>
+                      Cartão da fila <b>{c.column.name}</b>{c.queueDoneAt ? <> · <b>pronto em {fmtDate(c.queueDoneAt)}</b></> : ' · fica aqui até ficar pronto'}.
+                      {' '}O projeto (#{c.sourceCard.number}) está em <b>{c.sourceCard.column.name}</b>.
+                    </span>
+                    {onOpen ? <button className="link" onClick={() => onOpen(c.sourceCard!.id)}>Abrir o cartão do projeto →</button> : <Link to={`/quadro?cartao=${c.sourceCard.id}`}>Abrir o cartão do projeto →</Link>}
+                  </div>
+                )}
                 {c.cancelledAt && <CancelledBanner reason={c.cancelReason} cardId={c.id} onChanged={() => { reload(); onChanged?.(); }} />}
               </div>
               <div className="row" style={{ alignItems: 'center' }}>
-                {manage && (
+                {manage && c.sourceCardId && (
+                  c.queueDoneAt
+                    ? <button onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: false }))} title="Volta para a fila (não estava pronto)">Voltar para a fila</button>
+                    : <button className="ok-solid" onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: true }))}>✓ Marcar como pronto</button>
+                )}
+                {manage && !c.sourceCardId && (
                   <select value={c.columnId} onChange={(e) => act(() => api.post(`/board/cards/${id}/move`, { columnId: e.target.value }))} title="Mover para a etapa">
-                    {board.columns.map((col) => { const own = col.ownerIds.map((o) => people.get(o)?.name.split(' ')[0]).filter(Boolean); return <option key={col.id} value={col.id}>{col.name}{own.length ? ` (${own.join(', ')})` : ''}</option>; })}
+                    {board.columns.filter((col) => !col.queue || col.id === c.columnId).map((col) => { const own = col.ownerIds.map((o) => people.get(o)?.name.split(' ')[0]).filter(Boolean); return <option key={col.id} value={col.id}>{col.name}{own.length ? ` (${own.join(', ')})` : ''}</option>; })}
                   </select>
                 )}
                 {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
-                {manage && !c.cancelledAt && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
+                {manage && !c.cancelledAt && !c.sourceCardId && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
                 <button onClick={close} aria-label="Fechar">✕</button>
               </div>
             </div>
@@ -212,7 +229,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                     <label className="f">Etiquetas<LabelsEditor labels={f.labels} all={board.labels} onChange={(v) => set('labels', v)} /></label>
                   </div>
 
-                  {board.canValues && (
+                  {board.canValues && !c.sourceCardId && (
                     <>
                       <h3>Venda <span className="muted small">(só chefes e vendedores veem)</span></h3>
                       <div className="form-grid two">
@@ -232,7 +249,8 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
               </div>
 
               <aside className="cm-side">
-                <ApprovalBox c={c} manage={manage} dirty={dirty} act={act} />
+                {!c.sourceCardId && <ApprovalBox c={c} manage={manage} dirty={dirty} act={act} />}
+                {!c.sourceCardId && <QueuesBox c={c} board={board} manage={manage} act={act} onOpen={onOpen} />}
                 <section>
                   <h3>Produção</h3>
                   {c.production ? (
@@ -244,8 +262,8 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                     <p className="muted small">{c.dinaboxCode ? `O projeto ${c.dinaboxCode} ainda não foi buscado do Dinabox no sistema.` : 'Preencha o nº do Dinabox para acompanhar aqui o corte, a montagem e a entrega.'}</p>
                   )}
                 </section>
-                {can('agenda.view') && <CardAgenda key={c.cancelledAt ?? 'ativo'} card={c} reloadCard={reload} />}
-                {can('service.view') && <ServiceBox cardId={c.id} label={`#${c.number} ${c.title}`} />}
+                {can('agenda.view') && !c.sourceCardId && <CardAgenda key={c.cancelledAt ?? 'ativo'} card={c} reloadCard={reload} />}
+                {can('service.view') && !c.sourceCardId && <ServiceBox cardId={c.id} label={`#${c.number} ${c.title}`} />}
                 <Attachments c={c} manage={manage} act={act} />
                 <Comments c={c} act={act} />
                 <section className="small muted">
@@ -416,5 +434,32 @@ function CrmLink({ c, manage, reload }: { c: Full; manage: boolean; reload: () =
         </>
       ) : <button className="link small" onClick={() => setPick(true)}>Ligar a um cliente do CRM</button>}
     </div>
+  );
+}
+
+/** Filas separadas (ex.: Caderno de montagem): onde a cópia deste projeto está e se já ficou pronta. */
+function QueuesBox({ c, board, manage, act, onOpen }: { c: Full; board: BoardData; manage: boolean; act: (fn: () => Promise<unknown>) => void; onOpen?: (id: string) => void }) {
+  const queues = board.columns.filter((col) => col.queue);
+  if (!queues.length) return null;
+  return (
+    <section>
+      <h3>Filas separadas</h3>
+      {queues.map((q) => {
+        const copy = c.queueCopies.find((x) => x.column.id === q.id && !x.archived);
+        return (
+          <div key={q.id} className="row small" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span>{q.name}</span>
+            {copy ? (
+              <span className="row" style={{ gap: 6, alignItems: 'center' }}>
+                {copy.queueDoneAt ? <span className="badge ok">pronto {fmtDate(copy.queueDoneAt)}</span> : <span className="badge warn">na fila</span>}
+                {onOpen ? <button className="link" onClick={() => onOpen(copy.id)}>#{copy.number}</button> : <Link to={`/quadro?cartao=${copy.id}`}>#{copy.number}</Link>}
+              </span>
+            ) : manage && !c.cancelledAt ? (
+              <button className="small" onClick={() => act(() => api.post(`/board/cards/${c.id}/fila`, { columnId: q.id }))}>Mandar para a fila</button>
+            ) : <span className="muted">ainda não entrou</span>}
+          </div>
+        );
+      })}
+    </section>
   );
 }

@@ -28,13 +28,15 @@ export class ProjectCancelService {
   private async resolve(t: Target) {
     let card = t.cardId ? await this.prisma.boardCard.findUnique({ where: { id: t.cardId }, include: { column: true } }) : null;
     if (t.cardId && !card) throw new NotFoundException('Cartão não encontrado.');
+    // Cópia de fila separada (ex.: Caderno de montagem): vale o cartão do projeto.
+    if (card?.sourceCardId) card = await this.prisma.boardCard.findUnique({ where: { id: card.sourceCardId }, include: { column: true } });
     let project = t.projectId ? await this.prisma.project.findUnique({ where: { id: t.projectId } }) : null;
     if (t.projectId && !project) throw new NotFoundException('Projeto não encontrado.');
     if (!card && !project) throw new BadRequestException('Escolha o cartão ou o projeto.');
     if (card && !project && card.dinaboxCode) project = await this.prisma.project.findUnique({ where: { code: card.dinaboxCode } });
     const cards = card
       ? [card]
-      : await this.prisma.boardCard.findMany({ where: { dinaboxCode: project!.code, archived: false }, include: { column: true } });
+      : await this.prisma.boardCard.findMany({ where: { dinaboxCode: project!.code, archived: false, sourceCardId: null }, include: { column: true } });
     card = cards[0] ?? null;
     return { cards, project };
   }
@@ -126,6 +128,11 @@ export class ProjectCancelService {
       }
       if (c.clientId) await this.prisma.clientInteraction.create({ data: { clientId: c.clientId, type: 'SISTEMA', text: `Projeto cancelado (cartão #${c.number}): ${reason}`, userId } });
       await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'producao', text: `PROJETO CANCELADO: ${reason}${done.length ? ` (${done.join('; ')})` : ''}.` } });
+      // Cópias nas filas separadas ficam onde estão, marcadas como canceladas.
+      for (const q of await this.prisma.boardCard.findMany({ where: { sourceCardId: c.id } })) {
+        await this.prisma.boardCard.update({ where: { id: q.id }, data: { cancelledAt: now, cancelReason: reason, labels: [...new Set([...q.labels, 'CANCELADO'])] } });
+        await this.prisma.boardComment.create({ data: { cardId: q.id, userId, type: 'producao', text: `PROJETO CANCELADO: ${reason}.` } });
+      }
     }
     // Avisa quem acompanha (o primeiro cartão basta para a tela oferecer o WhatsApp).
     const notify = cards.length ? await this.events.notify(cards[0].id, 'cancelado', `Projeto cancelado: "${cards[0].title}". Motivo: ${reason}`, actor) : [];
@@ -140,6 +147,9 @@ export class ProjectCancelService {
     if (project) await this.prisma.project.update({ where: { id: project.id }, data: { cancelledAt: null, cancelReason: null, cancelledById: null } });
     for (const c of cards) {
       await this.prisma.boardCard.update({ where: { id: c.id }, data: { cancelledAt: null, cancelReason: null, labels: c.labels.filter((l) => l !== 'CANCELADO') } });
+      for (const q of await this.prisma.boardCard.findMany({ where: { sourceCardId: c.id } })) {
+        await this.prisma.boardCard.update({ where: { id: q.id }, data: { cancelledAt: null, cancelReason: null, labels: q.labels.filter((l) => l !== 'CANCELADO') } });
+      }
       await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'producao', text: 'Projeto reativado (o cancelamento foi desfeito). Mova o cartão para a etapa certa e, se precisar, mande de novo para aprovação.' } });
     }
     await this.audit.log({ userId, action: 'reativar-projeto', entity: project ? 'project' : 'boardCard', entityId: project?.id ?? cards[0].id, details: {} });

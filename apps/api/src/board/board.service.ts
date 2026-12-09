@@ -91,6 +91,7 @@ const cardSummary = {
   id: true, number: true, columnId: true, position: true, title: true, clientName: true, city: true, environments: true,
   sellerId: true, designerId: true, memberIds: true, materials: true, handles: true, dinaboxCode: true, saleValue: true,
   dueDate: true, priority: true, labels: true, completedAt: true, enteredAt: true, cancelledAt: true, archived: true, updatedAt: true,
+  sourceCardId: true, queueDoneAt: true,
   seller: person, designer: person,
   checklists: { select: { items: { select: { done: true } } } },
   _count: { select: { comments: true, attachments: true } },
@@ -143,6 +144,7 @@ export class BoardService {
       this.prisma.boardCard.findMany({
         where: {
           archived: opts.archived ? true : false,
+          queueDoneAt: null,
           OR: [{ column: { done: false } }, { completedAt: null }, { completedAt: { gte: since } }],
         },
         select: cardSummary,
@@ -151,12 +153,15 @@ export class BoardService {
       this.team(),
     ]);
     const labels = [...new Set(cards.flatMap((c) => c.labels))].sort();
+    // Filas separadas: quantos já estão prontos (ficam na pastinha "Prontos", fora da coluna).
+    const ready = await this.prisma.boardCard.groupBy({ by: ['columnId'], where: { archived: false, queueDoneAt: { not: null } }, _count: true });
+    const queueDone = Object.fromEntries(ready.map((r) => [r.columnId, r._count]));
     const doneCols = new Set(columns.filter((c) => c.done).map((c) => c.id));
     const production = await this.productionByCode(cards.filter((c) => !doneCols.has(c.columnId)).map((c) => c.dinaboxCode ?? ''));
     const me = opts.userId ? team.find((t) => t.userId === opts.userId) : null;
     return {
       columns, cards: cards.map((c) => shapeSummary(c, values)), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
-      production, meMemberId: me?.id ?? null, autoStages: AUTO_STAGES, requiredFields: REQUIRED_FIELDS,
+      production, meMemberId: me?.id ?? null, autoStages: AUTO_STAGES, requiredFields: REQUIRED_FIELDS, queueDone,
     };
   }
 
@@ -164,12 +169,14 @@ export class BoardService {
     const c = await this.prisma.boardCard.findUnique({
       where: { id },
       include: {
-        column: { select: { id: true, name: true, done: true } },
+        column: { select: { id: true, name: true, done: true, queue: true } },
         seller: person, designer: person,
         checklists: { orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' } } } },
         comments: { orderBy: { createdAt: 'desc' }, include: { user: person } },
         client: { select: { id: true, number: true, name: true } },
         deal: { select: { id: true, number: true, stage: true } },
+        sourceCard: { select: { id: true, number: true, title: true, column: { select: { name: true } } } },
+        queueCopies: { select: { id: true, number: true, queueDoneAt: true, archived: true, column: { select: { id: true, name: true } } } },
         attachments: { orderBy: { createdAt: 'desc' }, select: { id: true, fileName: true, mimeType: true, sizeBytes: true, url: true, sourceUrl: true, createdAt: true, createdBy: person } },
       },
     });
@@ -368,6 +375,8 @@ export class BoardService {
       position = (last?.position ?? 0) + 1024;
     }
     const changed = card.columnId !== columnId;
+    if (changed && card.sourceCardId) throw new BadRequestException(`Este cartão é da fila "${card.column.name}": ele não anda para outras colunas. Quando terminar, marque como pronto.`);
+    if (changed && column.queue) throw new BadRequestException(`"${column.name}" é uma fila separada: o cartão entra nela sozinho (cópia) quando acontece o evento marcado. Abra o cartão e use "Mandar para a fila".`);
     if (changed && column.required.length) {
       const miss = missingFields(card, column.required);
       if (miss.length) {
@@ -497,20 +506,23 @@ export class BoardService {
     const required = this.required(body?.required) ?? [];
     const maxDays = this.maxDays(body?.maxDays) ?? null;
     const ownerIds = await this.owners(body?.ownerIds);
-    await this.releaseStages(auto, null);
+    const queue = body?.queue === true;
+    await this.releaseStages(auto, null, queue);
     if (body?.sale === true) await this.prisma.boardColumn.updateMany({ where: { sale: true }, data: { sale: false } });
     return this.prisma.boardColumn.create({
       data: {
         name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds, color: body?.color || null, autoStages: auto, required, maxDays,
-        sale: body?.sale === true, lost: body?.lost === true,
+        sale: !queue && body?.sale === true, lost: !queue && body?.lost === true, queue, ...(queue ? { done: false } : {}),
       },
     });
   }
 
   /** Cada evento leva para uma coluna só: tira das outras. */
-  private async releaseStages(stages: string[], keepId: string | null) {
+  private async releaseStages(stages: string[], keepId: string | null, queue = false) {
+    // Uma fila separada pode receber cópias no mesmo evento que leva o cartão para uma coluna normal.
+    if (queue) return;
     for (const st of stages) {
-      for (const other of await this.prisma.boardColumn.findMany({ where: { ...(keepId ? { id: { not: keepId } } : {}), autoStages: { has: st } } })) {
+      for (const other of await this.prisma.boardColumn.findMany({ where: { ...(keepId ? { id: { not: keepId } } : {}), queue: false, autoStages: { has: st } } })) {
         await this.prisma.boardColumn.update({ where: { id: other.id }, data: { autoStages: other.autoStages.filter((x) => x !== st) } });
       }
     }
@@ -558,9 +570,14 @@ export class BoardService {
       data.sale = body.sale;
     }
     if ('color' in (body ?? {})) data.color = body.color || null;
+    if (typeof body?.queue === 'boolean') {
+      data.queue = body.queue;
+      if (body.queue) Object.assign(data, { done: false, sale: false, lost: false });
+    }
     const auto = this.autoStages(body?.autoStages);
     if (auto !== undefined) {
-      await this.releaseStages(auto, id);
+      const col = await this.prisma.boardColumn.findUnique({ where: { id }, select: { queue: true } });
+      await this.releaseStages(auto, id, typeof body?.queue === 'boolean' ? body.queue : !!col?.queue);
       data.autoStages = auto;
     }
     const req = this.required(body?.required);
@@ -733,21 +750,70 @@ export class BoardService {
       where: { dinaboxImports: { some: {} } }, orderBy: { updatedAt: 'desc' }, take: 500,
       select: { id: true, code: true, name: true, client: true },
     });
-    const cards = await this.prisma.boardCard.findMany({ where: { dinaboxCode: { in: rows.map((r) => r.code) } }, select: { id: true, dinaboxCode: true, title: true } });
+    const cards = await this.prisma.boardCard.findMany({ where: { dinaboxCode: { in: rows.map((r) => r.code) }, sourceCardId: null }, select: { id: true, dinaboxCode: true, title: true } });
     return rows.map((r) => ({ ...r, cards: cards.filter((c) => c.dinaboxCode === r.code).map((c) => ({ id: c.id, title: c.title })) }));
+  }
+
+  // ---------- Filas separadas (ex.: Caderno de montagem) ----------
+
+  /** Manda o cartão do projeto para a fila separada à mão (ex.: projeto aprovado antes de a fila existir). */
+  async sendToQueue(cardId: string, columnId: string, values: boolean, userId: string) {
+    const c = await this.mustCard(cardId);
+    if (c.sourceCardId) throw new BadRequestException('Este cartão já é uma cópia de fila.');
+    const q = await this.prisma.boardColumn.findUnique({ where: { id: columnId } });
+    if (!q || q.archived || !q.queue) throw new BadRequestException('Escolha uma fila separada.');
+    const copy = await this.events.copyToQueue(c.id, q.id, await this.actor(userId), 'mandado à mão');
+    if (!copy) throw new BadRequestException('Não deu para criar a cópia na fila.');
+    return this.card(c.id, values);
+  }
+
+  /** Pronto (vai para a pastinha "Prontos" da fila) ou de volta para a fila. Escreve no cartão do projeto também. */
+  async setQueueDone(cardId: string, done: boolean, values: boolean, userId: string) {
+    const c = await this.prisma.boardCard.findUnique({ where: { id: cardId }, include: { column: true } });
+    if (!c) throw new NotFoundException('Cartão não encontrado.');
+    if (!c.sourceCardId || !c.column.queue) throw new BadRequestException('Só cartões de fila separada ficam prontos assim.');
+    if (!!c.queueDoneAt === done) return this.card(c.id, values);
+    const actor = await this.actor(userId);
+    const text = done ? `"${c.column.name}" pronto.` : `"${c.column.name}" voltou para a fila (não estava pronto).`;
+    if (done) {
+      await this.prisma.boardCard.update({ where: { id: c.id }, data: { queueDoneAt: new Date() } });
+    } else {
+      await this.prisma.boardCard.update({ where: { id: c.id }, data: { queueDoneAt: null, position: await this.nextPosition(c.columnId, true) } });
+    }
+    await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'movido', text } });
+    await this.prisma.boardComment.create({ data: { cardId: c.sourceCardId, userId, type: 'producao', text: `${text} (cartão #${c.number})` } });
+    const notify = await this.events.notify(c.sourceCardId, 'producao', `${text.replace(/\.$/, '')}: "${c.title}".`, actor);
+    return { ...(await this.card(c.id, values)), notify, notifyText: `${text} "${c.title}".` };
+  }
+
+  /** Pastinha "Prontos" da fila: o que já foi feito, mais recente primeiro (busca por título, cliente ou nº). */
+  async queueDoneList(columnId: string, q: string) {
+    const col = await this.prisma.boardColumn.findUnique({ where: { id: columnId } });
+    if (!col?.queue) throw new BadRequestException('Esta coluna não é uma fila separada.');
+    const s = q.trim();
+    const n = Number(s.replace('#', ''));
+    const cards = await this.prisma.boardCard.findMany({
+      where: {
+        columnId, archived: false, queueDoneAt: { not: null },
+        ...(s ? { OR: [{ title: { contains: s, mode: 'insensitive' } }, { clientName: { contains: s, mode: 'insensitive' } }, { dinaboxCode: { contains: s } }, ...(Number.isInteger(n) && n > 0 ? [{ number: n }] : [])] } : {}),
+      },
+      select: { ...cardSummary, sourceCard: { select: { number: true, column: { select: { name: true } } } } },
+      orderBy: { queueDoneAt: 'desc' }, take: 300,
+    });
+    return cards.map((c) => ({ ...shapeSummary(c, false), sourceCard: c.sourceCard }));
   }
 
   async cardsForProject(projectId: string) {
     const p = await this.prisma.project.findUnique({ where: { id: projectId }, select: { code: true } });
     if (!p) throw new NotFoundException('Projeto não encontrado.');
-    return this.prisma.boardCard.findMany({ where: { dinaboxCode: p.code }, select: { id: true, number: true, title: true, column: { select: { name: true } } } });
+    return this.prisma.boardCard.findMany({ where: { dinaboxCode: p.code, sourceCardId: null }, select: { id: true, number: true, title: true, column: { select: { name: true } } } });
   }
 
   /** Cria o cartão do projeto do Dinabox (na 1ª coluna que não é de concluídos), já ligado pelo nº do Dinabox. */
   async cardFromProject(projectId: string, values: boolean, userId: string) {
     const p = await this.prisma.project.findUnique({ where: { id: projectId }, select: { code: true, name: true, client: true } });
     if (!p) throw new NotFoundException('Projeto não encontrado.');
-    const existing = await this.prisma.boardCard.findFirst({ where: { dinaboxCode: p.code } });
+    const existing = await this.prisma.boardCard.findFirst({ where: { dinaboxCode: p.code, sourceCardId: null } });
     if (existing) return this.card(existing.id, values);
     const col = await this.prisma.boardColumn.findFirst({ where: { archived: false, done: false }, orderBy: { position: 'asc' } });
     if (!col) throw new BadRequestException('O quadro ainda não tem colunas.');
@@ -1028,7 +1094,7 @@ export class BoardService {
       if (guess) sale = await this.prisma.boardColumn.update({ where: { id: guess.id }, data: { sale: true } });
     }
     const cards = await this.prisma.boardCard.findMany({
-      where: { soldAt: null, column: { lost: false, OR: [{ done: true }, ...(sale ? [{ position: { gte: sale.position } }] : [])] } },
+      where: { soldAt: null, sourceCardId: null, column: { lost: false, OR: [{ done: true }, ...(sale ? [{ position: { gte: sale.position } }] : [])] } },
       select: { id: true, title: true, trelloId: true, createdAt: true },
     });
     for (const c of cards) {
@@ -1107,7 +1173,7 @@ export class BoardService {
       seller: { select: { id: true, name: true } },
     } as const;
     const cards = await this.prisma.boardCard.findMany({
-      where: { archived: false, OR: [{ soldAt: { gte: yearAgo, lt: to } }, { completedAt: null }] },
+      where: { archived: false, sourceCardId: null, OR: [{ soldAt: { gte: yearAgo, lt: to } }, { completedAt: null }] },
       select: sel,
     });
     const col = new Map(columns.map((c) => [c.id, c]));

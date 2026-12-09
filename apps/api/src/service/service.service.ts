@@ -127,7 +127,7 @@ export class ServiceCaseService {
     if (s.length < 2) return { cards: [], clients: [] };
     const n = Number(s.replace('#', ''));
     const cards = await this.prisma.boardCard.findMany({
-      where: { OR: [{ title: { contains: s, mode: 'insensitive' } }, { clientName: { contains: s, mode: 'insensitive' } }, ...(Number.isInteger(n) && n > 0 ? [{ number: n }] : [])] },
+      where: { sourceCardId: null, OR: [{ title: { contains: s, mode: 'insensitive' } }, { clientName: { contains: s, mode: 'insensitive' } }, ...(Number.isInteger(n) && n > 0 ? [{ number: n }] : [])] },
       select: { id: true, number: true, title: true, clientName: true, city: true, completedAt: true, archived: true, column: { select: { name: true } } },
       orderBy: { updatedAt: 'desc' }, take: 10,
     });

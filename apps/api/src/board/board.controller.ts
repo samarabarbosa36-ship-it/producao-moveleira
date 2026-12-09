@@ -18,7 +18,7 @@ export class BoardController {
   @Get()
   @RequirePermissions('board.view')
   board(@CurrentUser() me: AuthUser, @Query('arquivados') arq?: string) {
-    return this.svc.board(values(me), { archived: arq === '1' });
+    return this.svc.board(values(me), { archived: arq === '1', userId: me.id });
   }
 
   @Get('concluidos')
@@ -178,6 +178,65 @@ export class BoardController {
   @RequirePermissions('board.setup')
   updateMember(@Param('id') id: string, @Body() body: any) {
     return this.svc.updateMember(id, body);
+  }
+
+  @Post('team/ligar-logins')
+  @RequirePermissions('board.setup')
+  linkUsers() {
+    return this.svc.linkUsers();
+  }
+
+  @Post('team/:id/juntar')
+  @RequirePermissions('board.setup')
+  merge(@Param('id') id: string, @Body() body: any) {
+    return this.svc.mergeMembers(id, str(body, 'intoId', { required: true })!);
+  }
+
+  @Get('logins')
+  @RequirePermissions('board.setup')
+  logins() {
+    return this.svc.logins();
+  }
+
+  // ---------- Avisos ----------
+
+  @Get('avisos')
+  @RequirePermissions('board.view')
+  notifications(@CurrentUser() me: AuthUser) {
+    return this.svc.myNotifications(me.id);
+  }
+
+  @Get('avisos/contagem')
+  @RequirePermissions('board.view')
+  unread(@CurrentUser() me: AuthUser) {
+    return this.svc.unreadCount(me.id);
+  }
+
+  @Post('avisos/lidos')
+  @RequirePermissions('board.view')
+  read(@Body() body: any, @CurrentUser() me: AuthUser) {
+    const ids = Array.isArray(body?.ids) ? body.ids.map(String) : null;
+    return this.svc.markRead(me.id, ids, str(body, 'cardId'));
+  }
+
+  // ---------- Dinabox ----------
+
+  @Get('projetos-dinabox')
+  @RequirePermissions('board.view')
+  dinaboxProjects() {
+    return this.svc.dinaboxProjects();
+  }
+
+  @Get('projeto/:id/cartoes')
+  @RequirePermissions('board.view')
+  projectCards(@Param('id') id: string) {
+    return this.svc.cardsForProject(id);
+  }
+
+  @Post('projeto/:id/cartao')
+  @RequirePermissions('board.manage')
+  cardFromProject(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+    return this.svc.cardFromProject(id, values(me), me.id);
   }
 
   @Post('importar-trello')

@@ -1,3 +1,4 @@
+import { BoardEventsService } from '../board/board-events.service';
 import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../common/prisma.service';
@@ -27,7 +28,7 @@ export function decrypt(blob: string): string {
 
 @Injectable()
 export class DinaboxService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly catalog: CatalogService, private readonly imports: ImportsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly catalog: CatalogService, private readonly imports: ImportsService, private readonly board: BoardEventsService) {}
 
   async getSettings() {
     const s = await this.prisma.dinaboxSettings.findUnique({ where: { id: 1 } });
@@ -215,6 +216,8 @@ export class DinaboxService {
     });
     const name = `Lote ${lotCode} - Dinabox ${imps.map((x) => x.project.code).join(' ')}.csv`;
     const r = await this.imports.createPreview({ originalname: name, buffer: toCsv(rows) }, {}, userId);
+    const actor = await this.board.actor(userId);
+    for (const imp of imps) await this.board.projectEvent(imp.project.id, `Lote ${lotCode} criado (${rows.length} peças): vai para a conferência e o plano de corte.`, actor);
     await this.audit.log({ userId, action: 'criar-lote-dinabox', entity: 'import', entityId: r.id, details: { lote: lotCode, projetos: imps.map((x) => x.project.code), pecas: rows.length } });
     return { importId: r.id, projectId: imps[0].project.id, pieces: rows.length };
   }

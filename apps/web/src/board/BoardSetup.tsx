@@ -55,6 +55,7 @@ function Team({ data, act }: { data: BoardData; act: Act }) {
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <h2 style={{ margin: 0 }}>Equipe <span className="muted small">{data.team.filter((p) => p.active).length} pessoas</span></h2>
         <div className="row">
+          <button onClick={() => act(async () => { const r = await api.post('/board/team/ligar-logins'); return r; }, 'Logins ligados pelo nome. Confira na lista quem ficou sem login.')} title="Liga cada pessoa ao login do sistema com o mesmo nome">Ligar aos logins</button>
           <button onClick={() => setBulk(true)}>Colar lista</button>
           <button className="primary" onClick={() => setEdit('new')}>+ Pessoa</button>
         </div>
@@ -65,23 +66,38 @@ function Team({ data, act }: { data: BoardData; act: Act }) {
           {data.team.map((p) => (
             <tr key={p.id} className={`clickable${p.active ? '' : ' muted'}`} onClick={() => setEdit(p)}>
               <td style={{ width: 34 }}><Avatar name={p.name} /></td>
-              <td><strong>{p.name}</strong>{!p.active && ' (inativo)'}</td>
+              <td>
+                <strong>{p.name}</strong>{!p.active && ' (inativo)'}
+                <div className="muted small">
+                  {p.phone ? `WhatsApp ${p.phone.replace(/^55(\d{2})(\d+)(\d{4})$/, '($1) $2-$3')}` : 'sem WhatsApp'} · {p.user ? `login ${p.user.name}` : 'sem login'}
+                </div>
+              </td>
               <td>{p.functions.map((f) => <span key={f} className="badge" style={{ marginRight: 4 }}>{data.functions[f] ?? f}</span>)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {edit && <PersonModal p={edit === 'new' ? null : edit} fns={data.functions} onClose={() => setEdit(null)} act={act} />}
+      {edit && <PersonModal p={edit === 'new' ? null : edit} fns={data.functions} team={data.team} onClose={() => setEdit(null)} act={act} />}
       {bulk && <BulkModal onClose={() => setBulk(false)} act={act} />}
     </div>
   );
 }
 
-function PersonModal({ p, fns, onClose, act }: { p: Person | null; fns: Record<string, string>; onClose: () => void; act: Act }) {
+function PersonModal({ p, fns, team, onClose, act }: { p: Person | null; fns: Record<string, string>; team: Person[]; onClose: () => void; act: Act }) {
   const [name, setName] = useState(p?.name ?? '');
   const [sel, setSel] = useState<string[]>(p?.functions ?? []);
   const [active, setActive] = useState(p?.active ?? true);
-  const save = () => act(() => (p ? api.patch(`/board/team/${p.id}`, { name, functions: sel, active }) : api.post('/board/team', { name, functions: sel }))).then(onClose);
+  const [phone, setPhone] = useState(p?.phone ? p.phone.replace(/^55/, '') : '');
+  const [userId, setUserId] = useState(p?.userId ?? '');
+  const [into, setInto] = useState('');
+  const logins = useLoad<{ id: string; name: string; email: string; teamMember: { id: string } | null }[]>(() => api.get('/board/logins'), []);
+  const body = { name, functions: sel, phone, userId: userId || null };
+  const save = () => act(() => (p ? api.patch(`/board/team/${p.id}`, { ...body, active }) : api.post('/board/team', body))).then(onClose);
+  const merge = () => {
+    const target = team.find((t) => t.id === into);
+    if (!p || !target || !window.confirm(`Juntar "${p.name}" com "${target.name}"? Os cartões de ${p.name} passam para ${target.name} e "${p.name}" sai da equipe.`)) return;
+    act(() => api.post(`/board/team/${p.id}/juntar`, { intoId: into }), `${p.name} foi juntado com ${target.name}.`).then(onClose);
+  };
   return (
     <Modal title={p ? p.name : 'Nova pessoa'} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!name.trim()} onClick={save}>Salvar</button></>}>
       <label className="f">Nome<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
@@ -93,6 +109,25 @@ function PersonModal({ p, fns, onClose, act }: { p: Person | null; fns: Record<s
           </label>
         ))}
       </div>
+      <div className="form-grid two" style={{ marginTop: 12 }}>
+        <label className="f">WhatsApp (DDD + número)<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="38 99999-9999" inputMode="tel" /></label>
+        <label className="f">Login no sistema (recebe os avisos no sino)
+          <select value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <option value="">— sem login —</option>
+            {(logins.data ?? []).filter((u) => !u.teamMember || u.teamMember.id === p?.id || u.id === userId).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
+          </select>
+        </label>
+      </div>
+      {p && (
+        <div className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 12 }}>
+          <span className="muted">Pessoa repetida (ex.: veio do Trello com outro nome)? Juntar com</span>
+          <select value={into} onChange={(e) => setInto(e.target.value)} style={{ width: 'auto' }}>
+            <option value="">—</option>
+            {team.filter((t) => t.id !== p.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <button disabled={!into} onClick={merge}>Juntar</button>
+        </div>
+      )}
       {p && <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 10 }}><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Ativo (desmarque quem saiu da empresa; os cartões antigos continuam com o nome)</label>}
     </Modal>
   );

@@ -5,7 +5,7 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ProjectSteps } from '../projects/Progress';
 import { ErrorBox, Loading } from '../ui';
-import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, Person, Priority, PRIORITY_LABEL } from './common';
+import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
 type Item = { id: string; text: string; done: boolean };
 type Full = {
@@ -43,6 +43,13 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
   const [dirty, setDirty] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [wa, setWa] = useState<{ people: NotifyTarget[]; text: string } | null>(null);
+  const showWa = (r: any) => { if (r?.notify?.length) setWa({ people: r.notify, text: r.notifyText }); };
+  const dbx = useLoad<{ id: string; code: string; name: string; client: string | null }[]>(() => api.get('/board/projetos-dinabox'), []);
+  // Abriu o cartão: os avisos dele contam como lidos.
+  useEffect(() => {
+    api.post('/board/avisos/lidos', { cardId: id }).then(() => window.dispatchEvent(new Event('pm-board-read'))).catch(() => undefined);
+  }, [id]);
   useEffect(() => {
     if (c && !dirty) setF(toForm(c));
   }, [c, dirty]);
@@ -70,9 +77,10 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
         delete body.saleValue;
         delete body.paymentTerms;
       }
-      const next = await api.patch<Full>(`/board/cards/${id}`, body);
+      const next = await api.patch<Full & { notify?: NotifyTarget[]; notifyText?: string }>(`/board/cards/${id}`, body);
       setDirty(false);
       setData(next);
+      showWa(next);
       setErr(null);
       setSaved(true);
       onChanged();
@@ -82,7 +90,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
   }
   async function act(fn: () => Promise<unknown>) {
     try {
-      await fn();
+      showWa(await fn());
       setErr(null);
       await reload();
       onChanged();
@@ -92,7 +100,6 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
   }
 
   const team = board.team.filter((p) => p.active);
-  const byFn = (fn: string, current: string) => team.filter((p) => p.functions.includes(fn) || p.id === current);
   const people = new Map(board.team.map((p) => [p.id, p]));
 
   return (
@@ -116,7 +123,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
               <div className="row" style={{ alignItems: 'center' }}>
                 {manage && (
                   <select value={c.columnId} onChange={(e) => act(() => api.post(`/board/cards/${id}/move`, { columnId: e.target.value }))} title="Mover para a etapa">
-                    {board.columns.map((col) => <option key={col.id} value={col.id}>{col.name}</option>)}
+                    {board.columns.map((col) => { const own = col.ownerIds.map((o) => people.get(o)?.name.split(' ')[0]).filter(Boolean); return <option key={col.id} value={col.id}>{col.name}{own.length ? ` (${own.join(', ')})` : ''}</option>; })}
                   </select>
                 )}
                 {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
@@ -124,6 +131,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
               </div>
             </div>
             <ErrorBox error={err} />
+            {wa && <div style={{ padding: '10px 20px 0' }}><WhatsAppNotify people={wa.people} text={wa.text} cardId={id} onClose={() => setWa(null)} /></div>}
             <div className="cm-body">
               <div className="cm-main">
                 <fieldset disabled={!manage} className="cm-fields">
@@ -133,23 +141,18 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                     <label className="f">Telefone<input value={f.phone} onChange={(e) => set('phone', e.target.value)} placeholder="(34) 9…" /></label>
                     <label className="f">Cidade<input value={f.city} onChange={(e) => set('city', e.target.value)} /></label>
                     <label className="f">Ambientes<input value={f.environments} onChange={(e) => set('environments', e.target.value)} placeholder="Cozinha, Suíte, Closet" /></label>
-                    <label className="f">Vendedor
-                      <select value={f.sellerId} onChange={(e) => set('sellerId', e.target.value)}>
-                        <option value="">—</option>{byFn('VENDEDOR', f.sellerId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="f">Projetista
-                      <select value={f.designerId} onChange={(e) => set('designerId', e.target.value)}>
-                        <option value="">—</option>{byFn('PROJETISTA', f.designerId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
-                    </label>
+                    <label className="f">Vendedor<PersonSelect value={f.sellerId} onChange={(v) => set('sellerId', v)} team={board.team} fn="VENDEDOR" fnLabel="Vendedores" /></label>
+                    <label className="f">Projetista<PersonSelect value={f.designerId} onChange={(v) => set('designerId', v)} team={board.team} fn="PROJETISTA" fnLabel="Projetistas" /></label>
                     <label className="f">Entrega<input type="date" value={f.dueDate} onChange={(e) => set('dueDate', e.target.value)} /></label>
                     <label className="f">Prioridade
                       <select value={f.priority} onChange={(e) => set('priority', e.target.value)}>
                         {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
                       </select>
                     </label>
-                    <label className="f">Nº do Dinabox<input value={f.dinaboxCode} onChange={(e) => set('dinaboxCode', e.target.value)} placeholder="0169514242" /></label>
+                    <label className="f">Projeto no Dinabox
+                      <input list="dbx-projects" value={f.dinaboxCode} onChange={(e) => set('dinaboxCode', e.target.value.split(' ')[0])} placeholder="nº do Dinabox ou escolha" />
+                      <datalist id="dbx-projects">{(dbx.data ?? []).map((p) => <option key={p.id} value={p.code}>{[p.client, p.name].filter(Boolean).join(' - ')}</option>)}</datalist>
+                    </label>
                   </div>
                   <PeoplePicker ids={f.memberIds} team={team} people={people} onChange={(v) => set('memberIds', v)} />
 

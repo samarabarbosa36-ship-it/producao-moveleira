@@ -37,6 +37,7 @@ import { PackingService } from './packing/packing.service';
 import { ProgressService } from './projects/progress.service';
 import { BoardController } from './board/board.controller';
 import { BoardService } from './board/board.service';
+import { BoardEventsService } from './board/board-events.service';
 
 const secret = process.env.JWT_SECRET;
 if (!secret) throw new Error('Defina a variável JWT_SECRET.');
@@ -49,6 +50,6 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
     OffcutsController, LabelsController, MachinesController, DamagesController, TicketsController, OtherSideController,
     CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController,
   ],
-  providers: [PrismaService, AuditService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [PrismaService, AuditService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardEventsService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

@@ -1,6 +1,7 @@
+import { useState } from 'react';
 /** Tipos e pedacinhos visuais do quadro de projetos. */
 
-export type Person = { id: string; name: string; functions: string[]; active: boolean };
+export type Person = { id: string; name: string; functions: string[]; active: boolean; phone: string | null; userId: string | null; user: { id: string; name: string; email: string } | null };
 export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean };
 export type CardSummary = {
   id: string; number: number; columnId: string; position: number; title: string; clientName: string | null; city: string | null;
@@ -13,7 +14,11 @@ export type CardSummary = {
 export type Priority = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
 export type BoardData = {
   columns: Column[]; cards: CardSummary[]; team: Person[]; labels: string[]; functions: Record<string, string>; canValues: boolean; doneDays: number;
+  production: Record<string, { current: string; overall: number; late: boolean; projectId: string }>; meMemberId: string | null;
 };
+
+export type NotifyTarget = { id: string; name: string; phone: string | null; role: string };
+
 
 export const PRIORITY_LABEL: Record<Priority, string> = { BAIXA: 'Baixa', NORMAL: 'Normal', ALTA: 'Alta', URGENTE: 'Urgente' };
 
@@ -69,3 +74,44 @@ export function DueBadge({ due, done }: { due: string | null; done: boolean }) {
 }
 
 export const fnLabel = (fns: Record<string, string>, p: Person) => p.functions.map((f) => fns[f] ?? f).join(', ');
+
+/**
+ * Escolha de pessoa: quem tem a função (vendedor, projetista) aparece primeiro; o resto da equipe vem embaixo,
+ * para nunca ficar sem opção (ex.: equipe ainda sem funções marcadas).
+ */
+export function PersonSelect({ value, onChange, team, fn, fnLabel, disabled }: {
+  value: string; onChange: (v: string) => void; team: Person[]; fn: string; fnLabel: string; disabled?: boolean;
+}) {
+  const active = team.filter((p) => p.active || p.id === value);
+  const main = active.filter((p) => p.functions.includes(fn));
+  const rest = active.filter((p) => !p.functions.includes(fn));
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+      <option value="">— escolher —</option>
+      {main.length > 0 && <optgroup label={fnLabel}>{main.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>}
+      {rest.length > 0 && <optgroup label={main.length ? 'Outras pessoas da equipe' : 'Equipe'}>{rest.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>}
+    </select>
+  );
+}
+
+const waLink = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+
+/** Depois de mover, comentar ou atribuir: botões para avisar cada pessoa no WhatsApp com a mensagem pronta. */
+export function WhatsAppNotify({ people, text, cardId, onClose }: { people: NotifyTarget[]; text: string; cardId: string; onClose: () => void }) {
+  const [sent, setSent] = useState<string[]>([]);
+  if (!people.length) return null;
+  const msg = `*Paracatu Madeiras - Quadro de projetos*\n${text}\n${window.location.origin}/quadro?cartao=${cardId}`;
+  return (
+    <div className="wa-bar" role="status">
+      <span className="wa-bar-title">Avisar no WhatsApp:</span>
+      {people.map((p) => p.phone ? (
+        <a key={p.id} className={`wa-btn${sent.includes(p.id) ? ' done' : ''}`} href={waLink(p.phone, msg)} target="_blank" rel="noreferrer" onClick={() => setSent([...sent, p.id])}>
+          {sent.includes(p.id) ? '✓ ' : ''}{p.name} <span className="small">({p.role})</span>
+        </a>
+      ) : (
+        <span key={p.id} className="muted small" title="Cadastre o WhatsApp em Colunas e equipe">{p.name}: sem WhatsApp</span>
+      ))}
+      <button className="link small" onClick={onClose}>fechar</button>
+    </div>
+  );
+}

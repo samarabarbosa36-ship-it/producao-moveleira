@@ -5,6 +5,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { NeedsView } from './NeedsView';
 import { useAuth } from '../auth';
+import ProjectCardLink from '../board/ProjectCardLink';
 import { ApprovalBadge, RequestApproval } from '../approvals/common';
 
 const SOURCE: Record<string, string> = { MODULO: 'Módulo', PECA: 'Peça', CHAPA: 'Chapa', FITA: 'Fita', COMPRADO: 'Comprado' };
@@ -53,6 +54,7 @@ export default function DinaboxProject() {
         <div className="row">
           <Link to="/dinabox"><button>Voltar</button></Link>
           <Link to={`/projetos/${p.id}`}><button>Lotes do projeto</button></Link>
+          <ProjectCardLink projectId={p.id} />
           <button className="primary" disabled={busy} onClick={refetch}>{busy ? 'Buscando…' : 'Buscar de novo no Dinabox'}</button>
           {(!approval.data || ['RECUSADO', 'ESTORNADO'].includes(approval.data.status)) && can('dinabox.import') && (
             <button className="primary" onClick={() => setAsking(true)}>Enviar para aprovação</button>

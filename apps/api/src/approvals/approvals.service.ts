@@ -1,3 +1,4 @@
+import { BoardEventsService } from '../board/board-events.service';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ApprovalStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
@@ -39,7 +40,12 @@ export class ApprovalsService {
     private readonly audit: AuditService,
     private readonly dinabox: DinaboxService,
     private readonly stock: StockService,
+    private readonly board: BoardEventsService,
   ) {}
+
+  private async boardEvent(projectId: string, text: string, userId: string) {
+    await this.board.projectEvent(projectId, text, await this.board.actor(userId));
+  }
 
   async list(status?: string) {
     const where: Prisma.ProjectApprovalWhereInput = {};
@@ -120,6 +126,7 @@ export class ApprovalsService {
         materialCost: Math.round(materialCost * 100) / 100, requestedById: userId,
       },
     });
+    await this.boardEvent(projectId, 'Projeto enviado para a aprovação dos chefes.', userId);
     await this.audit.log({ userId, action: 'pedir-aprovacao', entity: 'project', entityId: projectId, details: { aprovacao: r.id, itens: items.length, preco: b.price } });
     return this.get(r.id);
   }
@@ -169,6 +176,8 @@ export class ApprovalsService {
         data: { items: items as unknown as Prisma.InputJsonValue, decidedById: userId, decidedAt: new Date(), decisionNote: note },
       });
     }, { timeout: 60000 });
+    const short = items.filter((i) => i.missing > 0).length;
+    await this.boardEvent(a.project.id, `Projeto APROVADO pelos chefes${short ? ` (${short} item(ns) em falta no estoque)` : ''}. Já pode virar lote.`, userId);
     await this.audit.log({ userId, action: 'aprovar-projeto', entity: 'project', entityId: a.project.id, details: { aprovacao: id, faltas: items.filter((i) => i.missing > 0).length, obs: note } });
     return this.get(id);
   }
@@ -178,6 +187,7 @@ export class ApprovalsService {
     const n = await this.prisma.projectApproval.updateMany({ where: { id, status: 'PENDENTE' }, data: { status: 'RECUSADO', decidedById: userId, decidedAt: new Date(), decisionNote: note.trim() } });
     if (n.count !== 1) throw new BadRequestException('Só dá para recusar um pedido que está aguardando.');
     const a = await this.get(id);
+    await this.boardEvent(a.project.id, `Projeto RECUSADO pelos chefes: ${note.trim()}`, userId);
     await this.audit.log({ userId, action: 'recusar-projeto', entity: 'project', entityId: a.project.id, details: { aprovacao: id, motivo: note } });
     return a;
   }

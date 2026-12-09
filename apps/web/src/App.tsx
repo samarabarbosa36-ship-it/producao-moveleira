@@ -42,6 +42,7 @@ import ApprovalDetail from './approvals/ApprovalDetail';
 import Board from './board/Board';
 import BoardDone from './board/BoardDone';
 import BoardSetup from './board/BoardSetup';
+import BoardNotifications from './board/Notifications';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor',
@@ -53,6 +54,7 @@ export default function App() {
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
+  const [boardUnread, setBoardUnread] = useState(0);
   const [openGroups, setOpenGroups] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('menu.open') ?? '[]'); } catch { return []; } });
   const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
@@ -73,6 +75,16 @@ export default function App() {
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, loc.pathname]);
+  // Avisos do quadro de projetos (cartão movido, comentado, atribuído): contador no menu.
+  useEffect(() => {
+    if (!me || !can('board.view')) return;
+    const load = () => api.get<{ unread: number }>('/board/avisos/contagem').then((r) => setBoardUnread(r.unread)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 30_000);
+    window.addEventListener('pm-board-read', load);
+    return () => { window.clearInterval(t); window.removeEventListener('pm-board-read', load); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, loc.pathname, loc.search]);
   // Projetos aguardando aprovação: contador para os chefes.
   useEffect(() => {
     if (!me || !can('projects.approve')) return;
@@ -91,6 +103,7 @@ export default function App() {
   const groups: [string, string, [string, string, string, boolean][]][] = [
     ['Comercial', 'quadro', [
       ['/quadro', 'Quadro de projetos', 'quadro', can('board.view')],
+      ['/quadro/avisos', 'Meus avisos', 'chamados', can('board.view')],
       ['/quadro/concluidos', 'Concluídos por mês', 'aprovacoes', can('board.view')],
       ['/quadro/configurar', 'Colunas e equipe', 'usuarios', can('board.setup')],
     ]],
@@ -126,7 +139,7 @@ export default function App() {
       ['/auditoria', 'Auditoria', 'auditoria', can('audit.view')],
     ]],
   ];
-  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : 0);
+  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : 0);
   const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   const toggleGroup = (g: string) => {
     const next = openGroups.includes(g) ? openGroups.filter((x) => x !== g) : [...openGroups, g];
@@ -203,6 +216,7 @@ export default function App() {
           <Route path="/acompanhamento" element={<ProgressList />} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
+          <Route path="/quadro/avisos" element={<BoardNotifications />} />
           <Route path="/quadro/configurar" element={<BoardSetup />} />
           <Route path="/embalagem/:id" element={<PackingProject />} />
           <Route path="/embalagem/:id/romaneio" element={<Romaneio />} />

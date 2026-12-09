@@ -149,4 +149,37 @@ describe('Quadro de projetos (banco real)', () => {
     // Projetista não vê o valor da aprovação.
     expect((await api().get(`/api/board/cards/${card.id}`).set(as('proj')).expect(200)).body.approval.price).toBeNull();
   });
+  it('painel de vendas: venda fechada, negociação e a receber', async () => {
+    const ini = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Proposta' }).expect(201)).body;
+    const perd = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Declinados', lost: true }).expect(201)).body;
+    const venda = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Negociado', sale: true }).expect(201)).body;
+    const prod = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Produção' }).expect(201)).body;
+    const team = (await api().get('/api/board/team').set(as('adm')).expect(200)).body as any[];
+    const rafael = team.find((t) => t.name === 'Rafael').id;
+    const mk = async (title: string, columnId: string, saleValue: string) =>
+      (await api().post('/api/board/cards').set(as('vend')).send({ columnId, title, sellerId: rafael, saleValue }).expect(201)).body;
+    const a = await mk('Cozinha Ana', ini.id, '20.000,00');
+    await mk('Sala perdida', perd.id, '5.000,00');
+    const c = await mk('Quarto Caio', ini.id, '10.000,00');
+    // Andar para a coluna de venda (ou depois dela) fecha a venda.
+    await api().post(`/api/board/cards/${c.id}/move`).set(as('vend')).send({ columnId: prod.id }).expect(201);
+    await api().patch(`/api/board/cards/${c.id}`).set(as('vend')).send({ paidValue: '4.000,00' }).expect(200);
+    const mes = new Date().toISOString().slice(0, 7);
+    const s = (await api().get(`/api/board/vendas?mes=${mes}`).set(as('vend')).expect(200)).body;
+    expect(s.saleColumn.id).toBe(venda.id);
+    expect(s.sold.map((r: any) => r.title)).toEqual(['Quarto Caio']);
+    expect(s.totals.soldTotal).toBe(10000);
+    expect(s.negotiating.map((r: any) => r.id)).toContain(a.id);
+    expect(s.negotiating.some((r: any) => r.title === 'Sala perdida')).toBe(false);
+    expect(s.receivable).toEqual([expect.objectContaining({ title: 'Quarto Caio', saleValue: 10000, paidValue: 4000 })]);
+    expect(s.totals.receivable).toBe(6000);
+    expect(s.sellers.find((x: any) => x.name === 'Rafael')).toMatchObject({ soldCount: 1, soldTotal: 10000, receivable: 6000 });
+    expect(s.months).toHaveLength(12);
+    // Só uma coluna de venda.
+    await api().patch(`/api/board/columns/${prod.id}`).set(as('adm')).send({ sale: true }).expect(200);
+    const b = (await api().get('/api/board').set(as('adm')).expect(200)).body;
+    expect(b.columns.filter((k: any) => k.sale).map((k: any) => k.id)).toEqual([prod.id]);
+    // Projetista não vê o painel.
+    await api().get('/api/board/vendas').set(as('proj')).expect(403);
+  });
 });

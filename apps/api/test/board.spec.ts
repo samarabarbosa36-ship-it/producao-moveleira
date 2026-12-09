@@ -36,3 +36,22 @@ describe('Quadro de projetos: leitura do Trello e da equipe', () => {
     expect(isTemplateDesc('Altura - 3,00 mts')).toBe(false);
   });
 });
+
+import { saleDateFromText, trelloCreated, valueFromText } from '../src/board/trello';
+describe('valor e data da venda no título do Trello', () => {
+  it('lê o valor', () => {
+    expect(valueFromText('LUAN NUNES  -  R$ 5.689,00')).toBe(5689);
+    expect(valueFromText('Kinross R$7.139,27 e R$ 1,00')).toBe(7139.27);
+    expect(valueFromText('painel R$ 2,987,00 pedido')).toBeNull();
+    expect(valueFromText('sem valor')).toBeNull();
+  });
+  it('lê a data da compra e ignora entrega', () => {
+    expect(saleDateFromText('ITAU (RAFAEL) - data da compra 22/07/2026 - armário')?.toISOString().slice(0, 10)).toBe('2026-07-22');
+    expect(saleDateFromText('pedido de compra nº 2128746-02 de 23/04/2026 R$ 3.850,00')?.toISOString().slice(0, 10)).toBe('2026-04-23');
+    expect(saleDateFromText('pedido de compra nº 2071935-02 - com entrega programada para 23/01/2026')).toBeNull();
+  });
+  it('data de criação pelo id do Trello', () => {
+    expect(trelloCreated('5f1b2c3d0000000000000000')?.getUTCFullYear()).toBe(2020);
+    expect(trelloCreated('x')).toBeNull();
+  });
+});

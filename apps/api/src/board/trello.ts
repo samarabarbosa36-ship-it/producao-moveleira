@@ -96,3 +96,29 @@ export function parseTrello(buf: Buffer): TrelloBoard {
     actions: d.actions ?? [],
   };
 }
+
+/** Valor escrito no título do cartão ("... R$ 58.000,00 ..."); o primeiro que aparecer. */
+export function valueFromText(s: string | null | undefined): number | null {
+  if (!s) return null;
+  const m = /R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d+(?:,\d{2})?)(?![\d,.])/.exec(s);
+  if (!m) return null;
+  const n = Number(m[1].replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Data da compra/pedido escrita no título ("data da compra 22/07/2026", "pedido de compra de 18/09/2026"). Ignora datas de entrega/prazo. */
+export function saleDateFromText(s: string | null | undefined): Date | null {
+  if (!s) return null;
+  const m = /(?:compra|pedido|venda)(.{0,80}?)(\d{1,2})\/(\d{1,2})\/(20\d{2})/i.exec(s);
+  if (!m || /entrega|prazo|previs/i.test(m[1])) return null;
+  const [d, mo, y] = [Number(m[2]), Number(m[3]), Number(m[4])];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCMonth() === mo - 1 ? dt : null;
+}
+
+/** Quando o cartão foi criado no Trello (os 8 primeiros dígitos do id são o horário). */
+export function trelloCreated(id: string | null | undefined): Date | null {
+  if (!id || !/^[0-9a-f]{24}$/.test(id)) return null;
+  return new Date(parseInt(id.slice(0, 8), 16) * 1000);
+}

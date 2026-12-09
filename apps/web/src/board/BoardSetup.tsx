@@ -172,7 +172,7 @@ function Columns({ data, act }: { data: BoardData; act: Act }) {
                 <button className="link" disabled={i === data.columns.length - 1} onClick={() => moveCol(i, 1)} aria-label="Descer">▼</button>
               </td>
               <td className="clickable" onClick={() => setEdit(c)}>
-                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}
+                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}{c.sale && <span className="badge ok">💰 venda fechada</span>}{c.lost && <span className="badge">perdidos</span>}
                 <div className="muted small">{c.ownerIds.map((id) => team.get(id)?.name).filter(Boolean).join(', ') || 'sem responsável'}</div>
                 {(c.autoStages.length > 0 || c.required.length > 0 || c.maxDays != null) && (
                   <div className="small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
@@ -197,12 +197,14 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
   const [name, setName] = useState(col?.name ?? '');
   const [owners, setOwners] = useState<string[]>(col?.ownerIds ?? []);
   const [done, setDone] = useState(col?.done ?? false);
+  const [sale, setSale] = useState(col?.sale ?? false);
+  const [lost, setLost] = useState(col?.lost ?? false);
   const [auto, setAuto] = useState<string[]>(col?.autoStages ?? []);
   const [required, setRequired] = useState<string[]>(col?.required ?? []);
   const [maxDays, setMaxDays] = useState(col?.maxDays != null ? String(col.maxDays) : '');
   const toggle = (list: string[], set: (v: string[]) => void, k: string, on: boolean) => set(on ? [...list, k] : list.filter((x) => x !== k));
   const usedBy = (stage: string) => data.columns.find((c) => c.id !== col?.id && c.autoStages.includes(stage))?.name;
-  const body = { name, ownerIds: owners, done, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
+  const body = { name, ownerIds: owners, done, sale, lost, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
   const save = () => act(() => (col ? api.patch(`/board/columns/${col.id}`, body) : api.post('/board/columns', body))).then(onClose);
   return (
     <Modal title={col ? `Coluna "${col.name}"` : 'Nova coluna'} onClose={onClose}
@@ -221,6 +223,13 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
       </div>
       <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 10 }}>
         <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} /> Coluna de concluídos (o cartão que entra ganha a data de conclusão e conta no mês)
+      </label>
+      <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 6 }}>
+        <input type="checkbox" checked={sale} onChange={(e) => setSale(e.target.checked)} /> Venda fechada: o cartão que entra aqui (ou em qualquer coluna depois desta) conta como vendido no Painel de vendas
+      </label>
+      {sale && data.columns.some((c) => c.sale && c.id !== col?.id) && <p className="small muted" style={{ margin: '2px 0 0 22px' }}>Hoje é “{data.columns.find((c) => c.sale && c.id !== col?.id)!.name}”; marcar aqui tira de lá.</p>}
+      <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 6 }}>
+        <input type="checkbox" checked={lost} onChange={(e) => setLost(e.target.checked)} /> Perdidos/declinados: não conta como negociação nem venda
       </label>
       <h3 style={{ margin: '16px 0 4px' }}>⚡ Mover sozinho para esta coluna quando…</h3>
       <p className="small muted" style={{ margin: '0 0 6px' }}>Vale para cartões ligados a um projeto do Dinabox. O cartão só anda para frente (menos quando o projeto é recusado).</p>

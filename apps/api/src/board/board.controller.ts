@@ -33,6 +33,18 @@ export class BoardController {
     return this.svc.doneCards(month, values(me));
   }
 
+  @Get('vendas')
+  @RequirePermissions('board.values')
+  sales(@Query('mes') mes?: string) {
+    return this.svc.sales(mes || new Date().toISOString().slice(0, 7));
+  }
+
+  @Post('vendas/completar')
+  @RequirePermissions('board.setup')
+  complete(@CurrentUser() me: AuthUser) {
+    return this.svc.completeFromTitles(me.id);
+  }
+
   // ---------- Cartões ----------
 
   @Get('cards/:id')

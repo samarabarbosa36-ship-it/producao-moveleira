@@ -7,6 +7,7 @@ import { ApprovalsService } from '../approvals/approvals.service';
 import { AUTO_STAGES, BoardEventsService } from './board-events.service';
 import {
   dinaboxFromText, doneListMonth, isDoneList, isTemplateDesc, niceTitle, norm, parseTrello, splitListName, TrelloBoard,
+  valueFromText, saleDateFromText, trelloCreated,
 } from './trello';
 
 /** Funções da equipe (uma pessoa pode ter várias). */
@@ -192,6 +193,8 @@ export class BoardService {
       projectId,
       approval,
       saleValue: values && c.saleValue != null ? Number(c.saleValue) : null,
+      paidValue: values && c.paidValue != null ? Number(c.paidValue) : null,
+      soldAt: values ? c.soldAt : null,
       paymentTerms: values ? c.paymentTerms : null,
       production,
     };
@@ -266,6 +269,21 @@ export class BoardService {
           data.saleValue = new Prisma.Decimal(n.toFixed(2));
         }
       }
+      if ('paidValue' in (body ?? {})) {
+        const v = body.paidValue;
+        if (v === null || v === '') data.paidValue = null;
+        else {
+          const n = typeof v === 'number' ? v : Number(String(v).replace(/\./g, '').replace(',', '.'));
+          if (!Number.isFinite(n) || n < 0) throw new BadRequestException('Valor recebido inválido.');
+          data.paidValue = new Prisma.Decimal(n.toFixed(2));
+        }
+      }
+      if ('soldAt' in (body ?? {})) {
+        const v = body.soldAt;
+        if (v === null || v === '') data.soldAt = null;
+        else if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) data.soldAt = new Date(`${v}T12:00:00Z`);
+        else throw new BadRequestException('Data da venda inválida (AAAA-MM-DD).');
+      }
       text('paymentTerms', 2000);
     }
     return data;
@@ -283,6 +301,7 @@ export class BoardService {
         columnId,
         position,
         completedAt: column.done ? new Date() : null,
+        ...(data.soldAt === undefined && (await this.events.soldNow(null, column)) ? { soldAt: new Date() } : {}),
         checklists: {
           create: DEFAULT_CHECKLISTS.map(([name, items], i) => ({
             name, position: (i + 1) * 1024, items: { create: items.map((text, j) => ({ text, position: (j + 1) * 1024 })) },
@@ -358,6 +377,7 @@ export class BoardService {
       data: {
         columnId, position,
         ...(changed ? { completedAt: column.done ? new Date() : null, enteredAt: new Date() } : {}),
+        ...(changed && (await this.events.soldNow(card.soldAt, column)) ? { soldAt: new Date() } : {}),
       },
     });
     let notify: { id: string; name: string; phone: string | null; role: string }[] = [];
@@ -475,8 +495,12 @@ export class BoardService {
     const maxDays = this.maxDays(body?.maxDays) ?? null;
     const ownerIds = await this.owners(body?.ownerIds);
     await this.releaseStages(auto, null);
+    if (body?.sale === true) await this.prisma.boardColumn.updateMany({ where: { sale: true }, data: { sale: false } });
     return this.prisma.boardColumn.create({
-      data: { name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds, color: body?.color || null, autoStages: auto, required, maxDays },
+      data: {
+        name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds, color: body?.color || null, autoStages: auto, required, maxDays,
+        sale: body?.sale === true, lost: body?.lost === true,
+      },
     });
   }
 
@@ -524,6 +548,12 @@ export class BoardService {
     if (typeof body?.name === 'string' && body.name.trim()) data.name = body.name.trim().slice(0, 80);
     if ('ownerIds' in (body ?? {})) data.ownerIds = await this.owners(body.ownerIds);
     if (typeof body?.done === 'boolean') data.done = body.done;
+    if (typeof body?.lost === 'boolean') data.lost = body.lost;
+    if (typeof body?.sale === 'boolean') {
+      // Só uma coluna marca a venda.
+      if (body.sale) await this.prisma.boardColumn.updateMany({ where: { sale: true, id: { not: id } }, data: { sale: false } });
+      data.sale = body.sale;
+    }
     if ('color' in (body ?? {})) data.color = body.color || null;
     const auto = this.autoStages(body?.autoStages);
     if (auto !== undefined) {
@@ -938,6 +968,8 @@ export class BoardService {
           description,
           dinaboxCode: dinaboxFromText(desc) ?? dinaboxFromText(c.name),
           dueDate: c.due ? new Date(`${c.due.slice(0, 10)}T00:00:00Z`) : null,
+          saleValue: valueFromText(c.name),
+          soldAt: completedAt ? saleDateFromText(c.name) ?? trelloCreated(c.id) ?? completedAt : null,
           priority,
           labels: [...new Set(labels)],
           designerId,
@@ -976,7 +1008,151 @@ export class BoardService {
         res.attachments++;
       }
     }
+    await this.fillSoldAt();
     await this.audit.log({ userId, action: 'importar-trello', entity: 'board', details: { quadro: b.name, modo: mode, ...res } });
     return res;
+  }
+
+  /** Cartões já depois da coluna de venda sem data da venda: usa a data escrita no título ou a criação no Trello. */
+  async fillSoldAt() {
+    let sale = await this.prisma.boardColumn.findFirst({ where: { archived: false, sale: true }, orderBy: { position: 'asc' } });
+    if (!sale) {
+      const guess = await this.prisma.boardColumn.findFirst({ where: { archived: false, name: { startsWith: 'negociado', mode: 'insensitive' } }, orderBy: { position: 'asc' } });
+      if (guess) sale = await this.prisma.boardColumn.update({ where: { id: guess.id }, data: { sale: true } });
+    }
+    const cards = await this.prisma.boardCard.findMany({
+      where: { soldAt: null, column: { lost: false, OR: [{ done: true }, ...(sale ? [{ position: { gte: sale.position } }] : [])] } },
+      select: { id: true, title: true, trelloId: true, createdAt: true },
+    });
+    for (const c of cards) {
+      await this.prisma.boardCard.update({ where: { id: c.id }, data: { soldAt: saleDateFromText(c.title) ?? trelloCreated(c.trelloId) ?? c.createdAt } });
+    }
+    return cards.length;
+  }
+
+  /**
+   * Completa os cartões com o que está escrito no título (cartões que vieram do Trello): valor, data da venda e vendedor.
+   * Só preenche o que está vazio. Projeto dividido em "PARTE 01, PARTE 02..." com o mesmo valor e o mesmo nº de pedido
+   * em todas as partes: o valor fica só na primeira, para não somar o mesmo contrato várias vezes.
+   */
+  async completeFromTitles(userId: string) {
+    const res = { values: 0, sellers: 0, soldAt: 0, repeated: 0 };
+    const cards = await this.prisma.boardCard.findMany({ where: { archived: false }, select: { id: true, number: true, title: true, saleValue: true, sellerId: true } });
+    for (const c of cards) {
+      if (c.saleValue != null) continue;
+      const v = valueFromText(c.title);
+      if (v == null) continue;
+      await this.prisma.boardCard.update({ where: { id: c.id }, data: { saleValue: new Prisma.Decimal(v.toFixed(2)) } });
+      c.saleValue = new Prisma.Decimal(v.toFixed(2));
+      res.values++;
+    }
+    // Partes do mesmo contrato.
+    const groups = new Map<string, typeof cards>();
+    for (const c of cards) {
+      if (c.saleValue == null || !/parte\s*\d/i.test(c.title) || valueFromText(c.title) !== Number(c.saleValue)) continue;
+      const order = /n\s*[º°o]?\s*(\d{5,}(?:-\d+)?)/i.exec(c.title)?.[1];
+      if (!order) continue;
+      const k = `${order}|${Number(c.saleValue)}`;
+      groups.set(k, [...(groups.get(k) ?? []), c]);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      const first = /parte\s*0*(\d+)/i;
+      g.sort((a, b) => Number(first.exec(a.title)?.[1] ?? 99) - Number(first.exec(b.title)?.[1] ?? 99) || a.number - b.number);
+      for (const c of g.slice(1)) {
+        await this.prisma.boardCard.update({ where: { id: c.id }, data: { saleValue: null } });
+        await this.prisma.boardComment.create({ data: { cardId: c.id, type: 'producao', authorName: 'Sistema', text: `Valor tirado deste cartão: é o mesmo contrato do cartão #${g[0].number} (mesmo nº de pedido e mesmo valor), que ficou com o valor.` } });
+        res.repeated++;
+      }
+    }
+    // Vendedor: o nome de exatamente um vendedor da equipe escrito no título.
+    const sellers = (await this.prisma.teamMember.findMany({ where: { active: true, functions: { has: 'VENDEDOR' } } }))
+      .map((m) => ({ id: m.id, rx: new RegExp(`(^|[^\\p{L}])${norm(m.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'u') }));
+    for (const c of cards) {
+      if (c.sellerId) continue;
+      const t = norm(c.title);
+      const hit = sellers.filter((m) => m.rx.test(t));
+      if (hit.length !== 1) continue;
+      await this.prisma.boardCard.update({ where: { id: c.id }, data: { sellerId: hit[0].id } });
+      res.sellers++;
+    }
+    res.soldAt = await this.fillSoldAt();
+    await this.audit.log({ userId, action: 'completar-cartoes', entity: 'board', details: res });
+    return res;
+  }
+
+  // ---------- Painel de vendas ----------
+
+  /**
+   * Vendido no mês (pela data da venda), por vendedor, em negociação (cartões antes da coluna de venda, fora dos perdidos)
+   * e a receber (vendidos e ainda não concluídos, com valor maior que o recebido).
+   */
+  async sales(month: string) {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Mês inválido (AAAA-MM).');
+    const [y, m] = month.split('-').map(Number);
+    const from = new Date(Date.UTC(y, m - 1, 1));
+    const to = new Date(Date.UTC(y, m, 1));
+    const yearAgo = new Date(Date.UTC(y, m - 12, 1));
+    const columns = await this.prisma.boardColumn.findMany({ where: { archived: false }, orderBy: { position: 'asc' } });
+    const sale = columns.find((c) => c.sale) ?? null;
+    const sel = {
+      id: true, number: true, title: true, clientName: true, saleValue: true, paidValue: true, soldAt: true, completedAt: true, columnId: true, enteredAt: true, dueDate: true,
+      seller: { select: { id: true, name: true } },
+    } as const;
+    const cards = await this.prisma.boardCard.findMany({
+      where: { archived: false, OR: [{ soldAt: { gte: yearAgo, lt: to } }, { completedAt: null }] },
+      select: sel,
+    });
+    const col = new Map(columns.map((c) => [c.id, c]));
+    const num = (d: Prisma.Decimal | null) => (d == null ? 0 : Number(d));
+    const row = (c: (typeof cards)[number]) => ({
+      id: c.id, number: c.number, title: c.title, clientName: c.clientName, seller: c.seller, column: col.get(c.columnId)?.name ?? '',
+      saleValue: c.saleValue == null ? null : num(c.saleValue), paidValue: c.paidValue == null ? null : num(c.paidValue),
+      soldAt: c.soldAt, enteredAt: c.enteredAt, dueDate: c.dueDate,
+    });
+
+    const sold = cards.filter((c) => c.soldAt && c.soldAt >= from && c.soldAt < to);
+    const negotiating = cards.filter((c) => {
+      const k = col.get(c.columnId);
+      return !c.soldAt && !c.completedAt && k && !k.done && !k.lost && (!sale || k.position < sale.position);
+    });
+    const receivable = cards.filter((c) => c.soldAt && !c.completedAt && num(c.saleValue) > num(c.paidValue));
+
+    type S = { id: string | null; name: string; soldCount: number; soldTotal: number; negCount: number; negTotal: number; receivable: number };
+    const bySeller = new Map<string, S>();
+    const get = (s: { id: string; name: string } | null) => {
+      const k = s?.id ?? '';
+      if (!bySeller.has(k)) bySeller.set(k, { id: s?.id ?? null, name: s?.name ?? 'Sem vendedor', soldCount: 0, soldTotal: 0, negCount: 0, negTotal: 0, receivable: 0 });
+      return bySeller.get(k)!;
+    };
+    for (const c of sold) { const e = get(c.seller); e.soldCount++; e.soldTotal += num(c.saleValue); }
+    for (const c of negotiating) { const e = get(c.seller); e.negCount++; e.negTotal += num(c.saleValue); }
+    for (const c of receivable) get(c.seller).receivable += num(c.saleValue) - num(c.paidValue);
+
+    const months: { month: string; count: number; total: number }[] = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(Date.UTC(y, m - 1 - i, 1));
+      months.push({ month: d.toISOString().slice(0, 7), count: 0, total: 0 });
+    }
+    for (const c of cards) {
+      if (!c.soldAt || c.soldAt < yearAgo || c.soldAt >= to) continue;
+      const e = months.find((x) => x.month === c.soldAt!.toISOString().slice(0, 7));
+      if (e) { e.count++; e.total += num(c.saleValue); }
+    }
+    const sum = (l: typeof cards, f: (c: (typeof cards)[number]) => number) => Math.round(l.reduce((s, c) => s + f(c), 0) * 100) / 100;
+    return {
+      month,
+      saleColumn: sale ? { id: sale.id, name: sale.name } : null,
+      totals: {
+        soldCount: sold.length, soldTotal: sum(sold, (c) => num(c.saleValue)), soldNoValue: sold.filter((c) => c.saleValue == null).length,
+        negCount: negotiating.length, negTotal: sum(negotiating, (c) => num(c.saleValue)), negNoValue: negotiating.filter((c) => c.saleValue == null).length,
+        receivableCount: receivable.length, receivable: sum(receivable, (c) => num(c.saleValue) - num(c.paidValue)),
+      },
+      sellers: [...bySeller.values()].map((e) => ({ ...e, soldTotal: Math.round(e.soldTotal * 100) / 100, negTotal: Math.round(e.negTotal * 100) / 100, receivable: Math.round(e.receivable * 100) / 100 })).sort((a, b) => b.soldTotal - a.soldTotal || b.negTotal - a.negTotal),
+      months,
+      sold: sold.sort((a, b) => +a.soldAt! - +b.soldAt!).map(row),
+      negotiating: negotiating.sort((a, b) => num(b.saleValue) - num(a.saleValue)).map(row),
+      receivable: receivable.sort((a, b) => num(b.saleValue) - num(b.paidValue) - (num(a.saleValue) - num(a.paidValue))).map(row),
+    };
   }
 }

@@ -1132,3 +1132,23 @@ button.ok-solid:hover { background: #17834a; }
 .ov-mini a b { font-size: 18px; margin-right: 4px; }
 .ov-mini a.warn { border-color: #fcd34d; background: var(--warn-soft); }
 .ov-mini a:hover { text-decoration: none; border-color: var(--accent); }
+
+/* ---------- Simulação do G-code ---------- */
+.sim-compare { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 10px; }
+@media (max-width: 1000px) { .sim-compare { grid-template-columns: 1fr; } }
+.sim-compare table { border: 1px solid var(--border); border-radius: var(--radius); }
+.sim-notes p { margin: 6px 0; }
+.sim-controls { align-items: center; margin-bottom: 6px; }
+.sim-now { margin-bottom: 6px; color: var(--muted); }
+.sim-rapid { stroke: #94a3b8; stroke-width: 2; stroke-dasharray: 12 10; }
+.sim-cut { stroke-width: 5; stroke-linecap: round; }
+.sim-entry { stroke: #16a34a; stroke-width: 9; stroke-linecap: round; }
+.sim-plunge { fill: #16a34a; }
+.sim-exit { fill: #fff; stroke: #b91c1c; stroke-width: 4; }
+.sim-tool { fill: rgba(224, 102, 44, .25); stroke: #e0662c; stroke-width: 4; }
+.sim-tool.low { fill: rgba(224, 102, 44, .7); }
+.gc-key.sim-k-cut { background: linear-gradient(90deg, #2563eb 50%, #c2410c 50%); }
+.gc-key.sim-k-entry { background: #16a34a; height: 6px; }
+.gc-key.sim-k-plunge { background: #16a34a; width: 10px; height: 10px; border-radius: 50%; }
+.gc-key.sim-k-exit { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #b91c1c; background: #fff; }
+.sim-blocks { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }

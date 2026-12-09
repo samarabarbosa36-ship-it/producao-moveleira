@@ -37,6 +37,7 @@
 import { pieceShape, polyDistance, turnPoint } from './shape';
 import { placedParts } from './optimizer';
 import { commonGroups, coverPaths } from './common-cut';
+import { sameCuts, simulateGcode } from './gcode-sim';
 
 export type Pt = [number, number];
 
@@ -67,6 +68,9 @@ export interface GcodeSettings {
   secondSideX0: number;
   secondSideY0: number;
   commonCut: number; // 1 = corte único na linha entre peças vizinhas (Lacut); 0 = cada peça com o próprio contorno
+  // 1 = depois do "mais próximo primeiro", melhora a ordem dentro de cada bloco (2-opt) para andar menos no ar.
+  // Só muda a ORDEM dos trabalhos do mesmo bloco: troca de ferramenta, rotação, Z, rampas e caminhos ficam iguais.
+  optimizeOrder: number;
 }
 
 export const LACUT_DEFAULTS: GcodeSettings = {
@@ -91,6 +95,7 @@ export const LACUT_DEFAULTS: GcodeSettings = {
   secondSideX0: 20,
   secondSideY0: 20,
   commonCut: 1,
+  optimizeOrder: 0,
 };
 
 /** Junta o que estiver salvo em machine.machining.gcode com os padrões do Lacut. */
@@ -370,39 +375,37 @@ interface Groove { x0: number; y0: number; x1: number; y1: number; z: number; to
 interface Contour { path: Pt[]; z: number; closed: boolean; tool?: GcodeTool }
 interface Rect { x0: number; y0: number; x1: number; y1: number; small: boolean; label: string; path?: Pt[] }
 
-function nearestOrder<T>(items: T[], startOf: (t: T) => Pt, endOf: (t: T) => Pt, from: Pt): T[] {
-  const left = [...items];
-  const out: T[] = [];
-  let cur = from;
-  while (left.length) {
-    let best = 0;
-    let bd = Infinity;
-    left.forEach((it, i) => {
-      const d = dist(cur, startOf(it));
-      if (d < bd - EPS) {
-        bd = d;
-        best = i;
-      }
-    });
-    const [it] = left.splice(best, 1);
-    out.push(it);
-    cur = endOf(it);
-  }
-  return out;
-}
-
 /** Um trabalho com uma ou mais formas de fazer (ex.: caminho aberto nos dois sentidos). */
 type Job = { start: Pt; end: Pt; run: () => void }[];
+type Pick = { job: number; opt: number };
 
-function runNearest(jobs: Job[], w: Writer) {
-  const left = [...jobs];
-  let cur = w.pos();
+/** Deslocamento no ar (X/Y) de uma ordem: do ponto atual ao início do 1º, do fim de cada um ao início do seguinte. */
+export function airTravel(jobs: Job[], seq: Pick[], from: Pt) {
+  let cur = from;
+  let t = 0;
+  for (const e of seq) {
+    const o = jobs[e.job][e.opt];
+    t += dist(cur, o.start);
+    cur = o.end;
+  }
+  return t;
+}
+
+/**
+ * Ordem dos trabalhos de um bloco. Sempre começa pelo "mais próximo primeiro" (o que já saía antes).
+ * Com improve, melhora essa ordem com 2-opt: inverte trechos da sequência quando isso encurta o deslocamento no ar.
+ * Ao inverter, um caminho aberto troca de sentido (ele já podia ser feito nos dois sentidos); volta fechada continua igual.
+ */
+function orderJobs(jobs: Job[], from: Pt, improve: boolean): Pick[] {
+  const left = jobs.map((_, i) => i);
+  const seq: Pick[] = [];
+  let cur = from;
   while (left.length) {
     let best = 0;
     let opt = 0;
     let bd = Infinity;
     left.forEach((j, i) =>
-      j.forEach((o, k) => {
+      jobs[j].forEach((o, k) => {
         const d = dist(cur, o.start);
         if (d < bd - EPS) {
           bd = d;
@@ -411,10 +414,54 @@ function runNearest(jobs: Job[], w: Writer) {
         }
       }),
     );
-    const o = left.splice(best, 1)[0][opt];
-    o.run();
-    cur = o.end;
+    const j = left.splice(best, 1)[0];
+    seq.push({ job: j, opt });
+    cur = jobs[j][opt].end;
   }
+  const n = seq.length;
+  if (!improve || n < 3 || n > 1500) return seq;
+  const flip = (e: Pick): Pick => (jobs[e.job].length === 2 ? { job: e.job, opt: 1 - e.opt } : e);
+  const S = (e: Pick) => jobs[e.job][e.opt].start;
+  const E = (e: Pick) => jobs[e.job][e.opt].end;
+  for (let pass = 0; pass < 40; pass++) {
+    // F[k] = soma do ar entre k e k+1 na ordem atual; R[k] = o mesmo com o trecho invertido.
+    const F = [0];
+    const R = [0];
+    for (let k = 0; k < n - 1; k++) {
+      F.push(F[k] + dist(E(seq[k]), S(seq[k + 1])));
+      R.push(R[k] + dist(E(flip(seq[k + 1])), S(flip(seq[k]))));
+    }
+    let bestGain = 1e-6;
+    let bi = -1;
+    let bj = -1;
+    for (let i = 0; i < n - 1; i++) {
+      const prev = i === 0 ? from : E(seq[i - 1]);
+      for (let j = i + 1; j < n; j++) {
+        const next = j + 1 < n ? S(seq[j + 1]) : null;
+        const before = dist(prev, S(seq[i])) + (F[j] - F[i]) + (next ? dist(E(seq[j]), next) : 0);
+        const after = dist(prev, S(flip(seq[j]))) + (R[j] - R[i]) + (next ? dist(E(flip(seq[i])), next) : 0);
+        if (before - after > bestGain) {
+          bestGain = before - after;
+          bi = i;
+          bj = j;
+        }
+      }
+    }
+    if (bi < 0) break;
+    const mid = seq.slice(bi, bj + 1).reverse().map(flip);
+    seq.splice(bi, bj - bi + 1, ...mid);
+  }
+  return seq;
+}
+
+function runJobs(jobs: Job[], w: Writer, improve: boolean) {
+  for (const e of orderJobs(jobs, w.pos(), improve)) jobs[e.job][e.opt].run();
+}
+
+/** Mesma ordem para listas simples (furos, voltas): começo e fim de cada item. */
+function orderItems<T>(items: T[], startOf: (t: T) => Pt, endOf: (t: T) => Pt, from: Pt, improve: boolean): T[] {
+  const jobs: Job[] = items.map((it) => [{ start: startOf(it), end: endOf(it), run: () => undefined }]);
+  return orderJobs(jobs, from, improve).map((e) => items[e.job]);
 }
 
 /**
@@ -442,7 +489,20 @@ function grooveJob(w: Writer, g: Groove, r: number, zApproach: number, s: GcodeS
   return [{ start, end: rings[rings.length - 1][0], run }];
 }
 
+/**
+ * G-code de uma chapa. Com a ordem otimizada ligada, gera as duas ordens e fica com a que anda menos no ar no arquivo
+ * inteiro (a melhora de um bloco pode piorar a ida para o bloco seguinte); se empatar, fica a de sempre.
+ */
 export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings = LACUT_DEFAULTS): GcodeResult {
+  const base = generateOnce(sheet, machine, { ...s, optimizeOrder: 0 });
+  if (!s.optimizeOrder || base.errors.length) return base;
+  const opt = generateOnce(sheet, machine, s);
+  // Trava: só usa a ordem nova se ela fizer exatamente os mesmos cortes (senão fica a de sempre).
+  if (opt.errors.length || !sameCuts(base.lines, opt.lines).ok) return base;
+  return simulateGcode(opt.lines).summary.airMm < simulateGcode(base.lines).summary.airMm - 0.05 ? opt : base;
+}
+
+function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
   const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, commonLines: 0, commonPieces: 0 };
@@ -710,7 +770,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
     const tl = holeTool(first);
     w.raw(`(#### Furação B${diamLabel(d)}mm ####)`);
     useTool(tl, false);
-    for (const h of nearestOrder(holes.filter((x) => holeKey(x) === holeKey(first)), (x) => [x.x, x.y], (x) => [x.x, x.y], w.pos())) {
+    for (const h of orderItems(holes.filter((x) => holeKey(x) === holeKey(first)), (x) => [x.x, x.y], (x) => [x.x, x.y], w.pos(), !!s.optimizeOrder)) {
       w.move(0, { x: h.x, y: h.y, z: s.safeZ });
       w.move(0, { z: zApproachAll });
       w.move(1, { z: h.z }, s.drillFeed);
@@ -738,14 +798,14 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
           return [{ start: [h.x, h.y], end: [h.x, h.y], run }];
         }),
       ];
-      runNearest(jobs, w);
+      runJobs(jobs, w, !!s.optimizeOrder);
     }
   }
   // 2b) Rasgos com ferramenta escolhida no editor: um bloco por ferramenta.
   for (const tl of [...new Set(grooves.filter((g) => g.tool).map((g) => g.tool!))]) {
     w.raw(`(#### Desbaste ${tl.name} ####)`);
     useTool(tl, true);
-    runNearest(grooves.filter((g) => g.tool === tl).map((g) => grooveJob(w, g, tl.diameterMm / 2, zApproachAll, s, () => stats.grooves++)), w);
+    runJobs(grooves.filter((g) => g.tool === tl).map((g) => grooveJob(w, g, tl.diameterMm / 2, zApproachAll, s, () => stats.grooves++)), w, !!s.optimizeOrder);
   }
   // 3) Contornos ("Usinagem linha"), antes de soltar as peças: começo mais próximo primeiro. Caminho aberto pode
   // ser feito nos dois sentidos (o Lacut também inverte).
@@ -768,7 +828,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
         run: () => (cutOpen(w, path, zApproachAll, c.z, s.cutFeed, s), done()),
       }));
     });
-    runNearest(jobs, w);
+    runJobs(jobs, w, !!s.optimizeOrder);
   }
   if (router) {
     // 4) Peças pequenas: 1ª passada deixando pele, depois acabamento.
@@ -777,10 +837,10 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
       w.raw('(#### Corte Small P1 ####)');
       useTool(router, true);
       const loops = smalls.map((x) => makeLoop(x.path ?? sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
-      for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.skinZ, s.smallSkinFeed, s);
+      for (const loop of orderItems(loops, (l) => l.start, (l) => l.path[0], w.pos(), !!s.optimizeOrder)) cutLoop(w, loop, zApproachAll, s.skinZ, s.smallSkinFeed, s);
       w.raw('(#### Corte Small ####)');
       const fin = smalls.map((x) => makeLoop(x.path ?? roundContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
-      for (const loop of nearestOrder(fin, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.smallCutFeed, s);
+      for (const loop of orderItems(fin, (l) => l.start, (l) => l.path[0], w.pos(), !!s.optimizeOrder)) cutLoop(w, loop, zApproachAll, s.cutZ, s.smallCutFeed, s);
     }
     // 5) Peças grandes.
     const bigs = rects.filter((x) => !x.small);
@@ -812,7 +872,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
           }
         }
       }
-      runNearest(jobs, w);
+      runJobs(jobs, w, !!s.optimizeOrder);
     }
     // 6) Retalhos: cortados no tamanho do plano (fresa por fora, como as peças), para sair da mesa prontos para guardar.
     const offPaths: Pt[][] = [];
@@ -829,7 +889,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
       w.raw('(#### Corte Retalhos ####)');
       useTool(router, true);
       const loops = offPaths.map((p) => makeLoop(p, s.rampLengthMm));
-      for (const loop of nearestOrder(loops, (l) => l.start, (l) => l.path[0], w.pos())) cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s);
+      for (const loop of orderItems(loops, (l) => l.start, (l) => l.path[0], w.pos(), !!s.optimizeOrder)) cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s);
       stats.offcuts = offPaths.length;
     }
   }

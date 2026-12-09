@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './api';
 import { ErrorBox, Loading, Modal } from './ui';
+import GcodeSim from './GcodeSim';
 
 /**
  * G-code de uma chapa no padrão do Lacut, com desenho do caminho da ferramenta no sistema da máquina
@@ -52,6 +53,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
   const [showText, setShowText] = useState(false);
+  const [tab, setTab] = useState<'caminho' | 'simulacao'>('caminho');
   const [busyAll, setBusyAll] = useState<string | null>(null);
   const indexes: number[] = plan.sheets.map((s: any) => s.index);
 
@@ -84,6 +86,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
     <Modal
       title={`G-code · Chapa ${idx} de ${indexes.length}`}
       onClose={onClose}
+      wide
       actions={
         <>
           <button disabled={!!busyAll} onClick={downloadAll}>{busyAll ?? '🗜 Baixar todas (ZIP)'}</button>
@@ -102,9 +105,14 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
         <b>Antes de cortar:</b> abra o arquivo no NcStudio e confira no <b>Simulate</b>. Na primeira vez, compare com o arquivo do Lacut da mesma chapa.
         O sistema copia o padrão do Lacut: peças grandes vizinhas têm a linha entre elas cortada uma vez só (corte único); peças pequenas saem cada uma no seu contorno, em 2 passadas, para não se moverem.
       </div>
+      <div className="seg" style={{ marginBottom: 10 }}>
+        <button className={tab === 'caminho' ? 'on' : ''} onClick={() => setTab('caminho')}>Arquivo e caminho</button>
+        <button className={tab === 'simulacao' ? 'on' : ''} onClick={() => setTab('simulacao')}>Simulação e ordem de corte</button>
+      </div>
+      {tab === 'simulacao' && <GcodeSim planId={plan.id} sheetIndex={idx} />}
       <ErrorBox error={err} />
-      <Loading show={!data && !err} />
-      {data && (
+      <Loading show={tab === 'caminho' && !data && !err} />
+      {tab === 'caminho' && data && (
         <>
           {data.errors.length > 0 && (
             <div className="alert err small">

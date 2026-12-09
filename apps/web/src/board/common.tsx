@@ -2,7 +2,7 @@ import { useState } from 'react';
 /** Tipos e pedacinhos visuais do quadro de projetos. */
 
 export type Person = { id: string; name: string; functions: string[]; active: boolean; phone: string | null; userId: string | null; user: { id: string; name: string; email: string } | null };
-export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean; autoStages: string[]; required: string[]; maxDays: number | null };
+export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean; autoStages: string[]; required: string[]; maxDays: number | null; sale: boolean; lost: boolean };
 export type CardSummary = {
   id: string; number: number; columnId: string; position: number; title: string; clientName: string | null; city: string | null;
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null; handles: string | null;

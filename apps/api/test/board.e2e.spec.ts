@@ -149,4 +149,151 @@ describe('Quadro de projetos (banco real)', () => {
     // Projetista não vê o valor da aprovação.
     expect((await api().get(`/api/board/cards/${card.id}`).set(as('proj')).expect(200)).body.approval.price).toBeNull();
   });
+  it('painel de vendas: venda fechada, negociação e a receber', async () => {
+    const ini = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Proposta' }).expect(201)).body;
+    const perd = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Declinados', lost: true }).expect(201)).body;
+    const venda = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Negociado', sale: true }).expect(201)).body;
+    const prod = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Produção' }).expect(201)).body;
+    const team = (await api().get('/api/board/team').set(as('adm')).expect(200)).body as any[];
+    const rafael = team.find((t) => t.name === 'Rafael').id;
+    const mk = async (title: string, columnId: string, saleValue: string) =>
+      (await api().post('/api/board/cards').set(as('vend')).send({ columnId, title, sellerId: rafael, saleValue }).expect(201)).body;
+    const a = await mk('Cozinha Ana', ini.id, '20.000,00');
+    await mk('Sala perdida', perd.id, '5.000,00');
+    const c = await mk('Quarto Caio', ini.id, '10.000,00');
+    // Andar para a coluna de venda (ou depois dela) fecha a venda.
+    await api().post(`/api/board/cards/${c.id}/move`).set(as('vend')).send({ columnId: prod.id }).expect(201);
+    await api().patch(`/api/board/cards/${c.id}`).set(as('vend')).send({ paidValue: '4.000,00' }).expect(200);
+    const mes = new Date().toISOString().slice(0, 7);
+    const s = (await api().get(`/api/board/vendas?mes=${mes}`).set(as('vend')).expect(200)).body;
+    expect(s.saleColumn.id).toBe(venda.id);
+    expect(s.sold.map((r: any) => r.title)).toEqual(['Quarto Caio']);
+    expect(s.totals.soldTotal).toBe(10000);
+    expect(s.negotiating.map((r: any) => r.id)).toContain(a.id);
+    expect(s.negotiating.some((r: any) => r.title === 'Sala perdida')).toBe(false);
+    expect(s.receivable).toEqual([expect.objectContaining({ title: 'Quarto Caio', saleValue: 10000, paidValue: 4000 })]);
+    expect(s.totals.receivable).toBe(6000);
+    expect(s.sellers.find((x: any) => x.name === 'Rafael')).toMatchObject({ soldCount: 1, soldTotal: 10000, receivable: 6000 });
+    expect(s.months).toHaveLength(12);
+    // Só uma coluna de venda.
+    await api().patch(`/api/board/columns/${prod.id}`).set(as('adm')).send({ sale: true }).expect(200);
+    const b = (await api().get('/api/board').set(as('adm')).expect(200)).body;
+    expect(b.columns.filter((k: any) => k.sale).map((k: any) => k.id)).toEqual([prod.id]);
+    // Projetista não vê o painel.
+    await api().get('/api/board/vendas').set(as('proj')).expect(403);
+  });
+  it('anexos do Trello: chave/token colados no sistema, baixa os arquivos', async () => {
+    const http = await import('http');
+    const KEY = 'a'.repeat(32);
+    const TOKEN = 'T'.repeat(64);
+    const seen: string[] = [];
+    const srv = http.createServer((req, res) => {
+      seen.push(String(req.headers.authorization));
+      if (req.headers.authorization !== `OAuth oauth_consumer_key="${KEY}", oauth_token="${TOKEN}"`) { res.statusCode = 401; return res.end('no'); }
+      if (req.url!.startsWith('/1/members/me')) { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ fullName: 'Michael Trello' })); }
+      if (req.url!.endsWith('/download/projeto.pdf')) { res.setHeader('Content-Type', 'application/pdf'); return res.end(Buffer.from('%PDF-1.4 teste')); }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    process.env.TRELLO_API_URL = `http://127.0.0.1:${(srv.address() as any).port}`;
+    try {
+      const col = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Anexos' }).expect(201)).body;
+      const card = (await api().post('/api/board/cards').set(as('adm')).send({ columnId: col.id, title: 'Cartão do Trello' }).expect(201)).body;
+      const base = 'https://trello.com/1/cards/678e404a831d3ffa8044b3ac/attachments/';
+      await prisma.boardAttachment.createMany({ data: [
+        { cardId: card.id, fileName: 'projeto.pdf', url: `${base}68dacead05305c138751be40/download/projeto.pdf` },
+        { cardId: card.id, fileName: 'sumiu.pdf', url: `${base}68dacead05305c138751be41/download/sumiu.pdf` },
+        { cardId: card.id, fileName: 'Drive', url: 'https://drive.google.com/x' },
+      ] });
+      await api().post('/api/board/trello/anexos/baixar').set(as('adm')).send({}).expect(400);
+      await api().put('/api/board/trello/acesso').set(as('adm')).send({ apiKey: KEY, token: 'X'.repeat(64) }).expect(400);
+      const st = (await api().put('/api/board/trello/acesso').set(as('adm')).send({ apiKey: KEY, token: TOKEN }).expect(200)).body;
+      expect(st).toMatchObject({ configured: true, memberName: 'Michael Trello', pending: 2 });
+      expect(JSON.stringify(st)).not.toContain(TOKEN);
+      const r = (await api().post('/api/board/trello/anexos/baixar').set(as('adm')).send({ limit: 10 }).expect(201)).body;
+      expect(r).toMatchObject({ downloaded: 1, pending: 0, failed: 1, done: 1 });
+      expect(r.errors[0]).toMatchObject({ fileName: 'sumiu.pdf', error: 'o arquivo não existe mais no Trello' });
+      const full = (await api().get(`/api/board/cards/${card.id}`).set(as('adm')).expect(200)).body;
+      const pdf = full.attachments.find((a: any) => a.fileName === 'projeto.pdf');
+      expect(pdf).toMatchObject({ url: null, mimeType: 'application/pdf' });
+      const file = await api().get(`/api/board/attachments/${pdf.id}`).set(as('adm')).expect(200);
+      expect(Buffer.from(file.body).toString()).toContain('%PDF-1.4');
+      expect(full.attachments.find((a: any) => a.fileName === 'Drive').url).toBe('https://drive.google.com/x');
+      // Vendedor não mexe no acesso do Trello.
+      await api().get('/api/board/trello/anexos').set(as('vend')).expect(403);
+    } finally {
+      srv.close();
+      delete process.env.TRELLO_API_URL;
+    }
+  });
+  it('sincroniza com o Trello: novidades de lá entram, o que foi feito aqui não é desfeito', async () => {
+    const http = await import('http');
+    const id = (n: number) => n.toString(16).padStart(24, '0');
+    const KEY = 'b'.repeat(32);
+    const TOKEN = 'S'.repeat(64);
+    const board: any = {
+      id: id(1), name: 'Móveis planejados',
+      lists: [{ id: id(10), name: 'Projeto de venda', closed: false, pos: 1 }, { id: id(11), name: 'Executivo (Samara)', closed: false, pos: 2 }, { id: id(12), name: 'Montagem', closed: false, pos: 3 }],
+      cards: [
+        { id: id(100), name: 'Cozinha Trello', desc: '', closed: false, idList: id(10), pos: 1, due: null, idMembers: [], idLabels: [], idChecklists: [], attachments: [], shortUrl: 'https://trello.com/c/x' },
+        { id: id(101), name: 'Sala Trello', desc: '', closed: false, idList: id(10), pos: 2, due: null, idMembers: [], idLabels: [], idChecklists: [], attachments: [] },
+      ],
+      labels: [{ id: id(20), name: 'URGENTE', color: 'red' }],
+      members: [],
+      checklists: [{ id: id(30), idCard: id(100), name: 'Checklist VENDA', pos: 1, checkItems: [{ id: id(31), name: 'Contrato assinado', state: 'incomplete', pos: 1 }] }],
+      actions: [],
+    };
+    const srv = http.createServer((req, res) => {
+      if (req.headers.authorization !== `OAuth oauth_consumer_key="${KEY}", oauth_token="${TOKEN}"`) { res.statusCode = 401; return res.end(); }
+      res.setHeader('Content-Type', 'application/json');
+      const u = req.url!;
+      if (u.startsWith('/1/members/me/boards')) return res.end(JSON.stringify([{ id: board.id, name: board.name, url: 'https://trello.com/b/x', closed: false }]));
+      if (u.startsWith('/1/members/me')) return res.end(JSON.stringify({ fullName: 'Michael' }));
+      if (u.startsWith(`/1/boards/${board.id}?fields=name&lists`)) return res.end(JSON.stringify(board));
+      if (u.startsWith(`/1/boards/${board.id}`)) return res.end(JSON.stringify({ id: board.id, name: board.name }));
+      res.statusCode = 404; res.end('{}');
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    process.env.TRELLO_API_URL = `http://127.0.0.1:${(srv.address() as any).port}`;
+    try {
+      await api().put('/api/board/trello/acesso').set(as('adm')).send({ apiKey: KEY, token: TOKEN }).expect(200);
+      expect((await api().get('/api/board/trello/quadros').set(as('adm')).expect(200)).body[0].name).toBe('Móveis planejados');
+      const st = (await api().patch('/api/board/trello/sincronizar').set(as('adm')).send({ boardId: board.id, enabled: true, minutes: 5 }).expect(200)).body;
+      expect(st.sync).toMatchObject({ boardName: 'Móveis planejados', enabled: true, minutes: 5 });
+
+      let r = (await api().post('/api/board/trello/sincronizar').set(as('adm')).expect(201)).body;
+      expect(r).toMatchObject({ cards: 2, columns: 4, moved: 0 });
+      const card = async (t: string) => prisma.boardCard.findUniqueOrThrow({ where: { trelloId: t }, include: { column: true, comments: true, checklists: { include: { items: true } } } });
+      const sala = await card(id(101));
+      // Alguém move a "Sala" pelo sistema; no Trello ela continua parada: a sincronização não desfaz.
+      const exec = await prisma.boardColumn.findUniqueOrThrow({ where: { trelloId: id(11) } });
+      await api().post(`/api/board/cards/${sala.id}/move`).set(as('adm')).send({ columnId: exec.id }).expect(201);
+
+      // No Trello: a Cozinha vai para Montagem, ganha prazo, etiqueta URGENTE, comentário e o item do checklist é marcado.
+      const coz = board.cards[0];
+      coz.idList = id(12); coz.due = '2027-02-10T15:00:00.000Z'; coz.idLabels = [id(20)]; coz.name = 'Cozinha Trello (final)';
+      board.checklists[0].checkItems[0].state = 'complete';
+      board.actions.push({ id: id(40), type: 'commentCard', date: '2026-12-09T10:00:00.000Z', data: { card: { id: coz.id }, text: 'Cliente aprovou' }, memberCreator: { fullName: 'Pablo' } });
+      coz.attachments.push({ name: 'contrato.pdf', url: `https://trello.com/1/cards/${coz.id}/attachments/${id(50)}/download/contrato.pdf` });
+      board.cards.push({ id: id(102), name: 'Closet novo', desc: '', closed: false, idList: id(10), pos: 3, due: null, idMembers: [], idLabels: [], idChecklists: [], attachments: [] });
+
+      r = (await api().post('/api/board/trello/sincronizar').set(as('adm')).expect(201)).body;
+      expect(r).toMatchObject({ cards: 1, moved: 1, updated: 1, comments: 1, attachments: 1, checks: 1 });
+      const c2 = await card(id(100));
+      expect(c2.column.trelloId).toBe(id(12));
+      expect(c2).toMatchObject({ title: 'Cozinha Trello (final)', priority: 'URGENTE' });
+      expect(c2.dueDate!.toISOString().slice(0, 10)).toBe('2027-02-10');
+      expect(c2.comments.some((x) => x.text === 'Cliente aprovou' && x.authorName === 'Pablo')).toBe(true);
+      expect(c2.checklists.find((x) => x.name === 'Checklist VENDA')!.items.find((x) => x.text === 'Contrato assinado')!.done).toBe(true);
+      expect((await card(id(101))).columnId).toBe(exec.id);
+
+      // De novo, sem mudança no Trello: nada duplica.
+      r = (await api().post('/api/board/trello/sincronizar').set(as('adm')).expect(201)).body;
+      expect(r).toMatchObject({ cards: 0, moved: 0, updated: 0, comments: 0, attachments: 0, checks: 0 });
+    } finally {
+      srv.close();
+      delete process.env.TRELLO_API_URL;
+    }
+  });
 });

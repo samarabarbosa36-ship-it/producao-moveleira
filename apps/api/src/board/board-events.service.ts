@@ -92,10 +92,20 @@ export class BoardEventsService {
   /** Coloca o cartão no fim da coluna, marcando quando entrou (e a conclusão, se for coluna de concluídos). */
   async placeCard(cardId: string, columnId: string, done: boolean) {
     const last = await this.prisma.boardCard.findFirst({ where: { columnId, id: { not: cardId } }, orderBy: { position: 'desc' } });
+    const card = await this.prisma.boardCard.findUnique({ where: { id: cardId }, select: { soldAt: true } });
+    const column = await this.prisma.boardColumn.findUnique({ where: { id: columnId } });
+    const sold = column && (await this.soldNow(card?.soldAt ?? null, column));
     await this.prisma.boardCard.update({
       where: { id: cardId },
-      data: { columnId, position: (last?.position ?? 0) + 1024, enteredAt: new Date(), completedAt: done ? new Date() : null },
+      data: { columnId, position: (last?.position ?? 0) + 1024, enteredAt: new Date(), completedAt: done ? new Date() : null, ...(sold ? { soldAt: new Date() } : {}) },
     });
+  }
+
+  /** O cartão entrando nesta coluna fecha a venda agora? (Coluna de venda ou depois dela, ainda sem data da venda.) */
+  async soldNow(soldAt: Date | null, column: { position: number; lost: boolean; done: boolean }) {
+    if (soldAt || column.lost) return false;
+    const sale = await this.prisma.boardColumn.findFirst({ where: { archived: false, sale: true }, orderBy: { position: 'asc' } });
+    return sale ? column.position >= sale.position : false;
   }
 
   async actor(userId: string) {

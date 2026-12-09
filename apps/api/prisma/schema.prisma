@@ -788,6 +788,23 @@ model DinaboxSettings {
   updatedAt   DateTime @updatedAt
 }
 
+// Chave e token da API do Trello, colados pelo administrador no sistema, para baixar os anexos dos cartões. Token criptografado.
+model TrelloSettings {
+  id          Int      @id @default(1)
+  apiKey      String
+  tokenEnc    String
+  memberName  String?
+  // Sincronização: o sistema busca as novidades deste quadro do Trello de tempos em tempos (enquanto a equipe ainda usa o Trello).
+  boardId     String?
+  boardName   String?
+  syncEnabled Boolean   @default(false)
+  syncMinutes Int       @default(5)
+  lastSyncAt  DateTime?
+  lastSync    Json?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
 // Cada vez que um projeto é buscado no Dinabox (ou enviado como pedido.json) guardamos o JSON inteiro, sem mexer.
 model DinaboxImport {
   id          String            @id @default(uuid())
@@ -978,6 +995,10 @@ model BoardColumn {
   required  String[] @default([])
   // Dias que o cartão pode ficar nesta coluna antes de aparecer "parado há X dias" (vazio = sem limite).
   maxDays   Int?
+  // Entrar nesta coluna (ou em qualquer uma depois dela) = venda fechada: o cartão ganha a data da venda.
+  sale      Boolean  @default(false)
+  // Coluna de perdidos/declinados: não conta como negociação nem venda.
+  lost      Boolean  @default(false)
   archived  Boolean  @default(false)
   trelloId  String?  @unique
   createdAt DateTime @default(now())
@@ -1017,6 +1038,10 @@ model BoardCard {
   dinaboxCode   String?
   // Valor e pagamento: só chefes e vendedores veem (permissão board.values).
   saleValue     Decimal?     @db.Decimal(14, 2)
+  // Quanto do valor do contrato já foi recebido (o resto aparece em "a receber" no painel de vendas).
+  paidValue     Decimal?     @db.Decimal(14, 2)
+  // Data em que a venda fechou (entrou na coluna de venda ou foi informada no cartão).
+  soldAt        DateTime?
   paymentTerms  String?
   dueDate       DateTime?    @db.Date
   priority      CardPriority @default(NORMAL)
@@ -1027,6 +1052,9 @@ model BoardCard {
   archived      Boolean      @default(false)
   trelloId      String?      @unique
   trelloUrl     String?
+  // Lista do Trello e campos do cartão na última sincronização: só o que mudar no Trello depois disso é trazido.
+  trelloListId  String?
+  trelloSnap    Json?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
@@ -1037,6 +1065,7 @@ model BoardCard {
 
   @@index([columnId, position])
   @@index([completedAt])
+  @@index([soldAt])
 }
 
 model BoardChecklist {
@@ -1086,6 +1115,10 @@ model BoardAttachment {
   sizeBytes   Int?
   content     Bytes?
   url         String?
+  // De onde o arquivo foi baixado (anexo do Trello trazido para o sistema).
+  sourceUrl   String?
+  // Último erro ao tentar baixar do Trello (o anexo continua como link).
+  fetchError  String?
   createdById String?
   createdBy   User?     @relation(fields: [createdById], references: [id])
   createdAt   DateTime  @default(now())

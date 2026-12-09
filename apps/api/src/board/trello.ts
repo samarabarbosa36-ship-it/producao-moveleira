@@ -74,7 +74,7 @@ export interface TrelloBoard {
   }[];
   labels: { id: string; name: string; color: string | null }[];
   members: { id: string; fullName: string; username: string }[];
-  checklists: { id: string; idCard: string; name: string; pos: number; checkItems: { name: string; state: string; pos: number }[] }[];
+  checklists: { id: string; idCard: string; name: string; pos: number; checkItems: { id?: string; name: string; state: string; pos: number }[] }[];
   actions: { type: string; date: string; data: any; memberCreator?: { fullName?: string } }[];
 }
 
@@ -95,4 +95,52 @@ export function parseTrello(buf: Buffer): TrelloBoard {
     checklists: d.checklists ?? [],
     actions: d.actions ?? [],
   };
+}
+
+/** Valor escrito no título do cartão ("... R$ 58.000,00 ..."); o primeiro que aparecer. */
+export function valueFromText(s: string | null | undefined): number | null {
+  if (!s) return null;
+  const m = /R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d+(?:,\d{2})?)(?![\d,.])/.exec(s);
+  if (!m) return null;
+  const n = Number(m[1].replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Data da compra/pedido escrita no título ("data da compra 22/07/2026", "pedido de compra de 18/09/2026"). Ignora datas de entrega/prazo. */
+export function saleDateFromText(s: string | null | undefined): Date | null {
+  if (!s) return null;
+  const m = /(?:compra|pedido|venda)(.{0,80}?)(\d{1,2})\/(\d{1,2})\/(20\d{2})/i.exec(s);
+  if (!m || /entrega|prazo|previs/i.test(m[1])) return null;
+  const [d, mo, y] = [Number(m[2]), Number(m[3]), Number(m[4])];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCMonth() === mo - 1 ? dt : null;
+}
+
+/** Quando o cartão foi criado no Trello (os 8 primeiros dígitos do id são o horário). */
+export function trelloCreated(id: string | null | undefined): Date | null {
+  if (!id || !/^[0-9a-f]{24}$/.test(id)) return null;
+  return new Date(parseInt(id.slice(0, 8), 16) * 1000);
+}
+
+export type TrelloSnap = { name: string; desc: string; due: string | null; idLabels: string[]; items: Record<string, string> };
+/** O que guardamos do cartão do Trello para saber, na próxima sincronização, o que mudou lá. */
+export function trelloSnap(c: TrelloBoard['cards'][number], checklists: TrelloBoard['checklists']): TrelloSnap {
+  const items: Record<string, string> = {};
+  for (const cl of checklists) if (cl.idCard === c.id) for (const it of cl.checkItems) items[it.id ?? `${cl.name}|${it.name}`] = it.state;
+  return { name: c.name, desc: c.desc ?? '', due: c.due ? c.due.slice(0, 10) : null, idLabels: [...c.idLabels].sort(), items };
+}
+
+/** Etiquetas do Trello: urgência vira prioridade; atrasado/prazo próximo/concluído o sistema calcula sozinho. */
+export function labelsToPriority(names: string[]): { priority: 'BAIXA' | 'NORMAL' | 'URGENTE'; labels: string[] } {
+  let priority: 'BAIXA' | 'NORMAL' | 'URGENTE' = 'NORMAL';
+  const labels: string[] = [];
+  for (const n of names) {
+    const k = norm(n);
+    if (k.includes('urgente')) priority = 'URGENTE';
+    else if (k.includes('prioridade: baixa') || k.includes('prioridade baixa')) priority = priority === 'URGENTE' ? priority : 'BAIXA';
+    else if (k.includes('atrasado') || k.includes('prazo proximo') || k === 'concluido') continue;
+    else labels.push(niceTitle(n.replace(/[⚠️]/g, '').trim()).slice(0, 40));
+  }
+  return { priority, labels: [...new Set(labels)] };
 }

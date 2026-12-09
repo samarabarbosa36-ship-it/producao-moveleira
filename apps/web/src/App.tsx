@@ -41,6 +41,7 @@ import ProgressList from './projects/Progress';
 import ApprovalDetail from './approvals/ApprovalDetail';
 import Board from './board/Board';
 import BoardDone from './board/BoardDone';
+import SalesPanel from './board/Sales';
 import BoardSetup from './board/BoardSetup';
 import BoardNotifications from './board/Notifications';
 
@@ -104,6 +105,7 @@ export default function App() {
     ['Comercial', 'quadro', [
       ['/quadro', 'Quadro de projetos', 'quadro', can('board.view')],
       ['/quadro/avisos', 'Meus avisos', 'chamados', can('board.view')],
+      ['/quadro/vendas', 'Painel de vendas', 'painel', can('board.values')],
       ['/quadro/concluidos', 'Concluídos por mês', 'aprovacoes', can('board.view')],
       ['/quadro/configurar', 'Colunas e equipe', 'usuarios', can('board.setup')],
     ]],
@@ -216,6 +218,7 @@ export default function App() {
           <Route path="/acompanhamento" element={<ProgressList />} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
+          <Route path="/quadro/vendas" element={<SalesPanel />} />
           <Route path="/quadro/avisos" element={<BoardNotifications />} />
           <Route path="/quadro/configurar" element={<BoardSetup />} />
           <Route path="/embalagem/:id" element={<PackingProject />} />

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useLoad } from '../hooks';
@@ -38,6 +38,7 @@ export default function BoardSetup() {
           <div>
             <Columns data={data} act={act} />
             <TrelloImport onDone={(m) => act(async () => undefined, m)} />
+            <TrelloFiles />
           </div>
         </div>
       )}
@@ -172,7 +173,7 @@ function Columns({ data, act }: { data: BoardData; act: Act }) {
                 <button className="link" disabled={i === data.columns.length - 1} onClick={() => moveCol(i, 1)} aria-label="Descer">▼</button>
               </td>
               <td className="clickable" onClick={() => setEdit(c)}>
-                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}
+                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}{c.sale && <span className="badge ok">💰 venda fechada</span>}{c.lost && <span className="badge">perdidos</span>}
                 <div className="muted small">{c.ownerIds.map((id) => team.get(id)?.name).filter(Boolean).join(', ') || 'sem responsável'}</div>
                 {(c.autoStages.length > 0 || c.required.length > 0 || c.maxDays != null) && (
                   <div className="small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
@@ -197,12 +198,14 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
   const [name, setName] = useState(col?.name ?? '');
   const [owners, setOwners] = useState<string[]>(col?.ownerIds ?? []);
   const [done, setDone] = useState(col?.done ?? false);
+  const [sale, setSale] = useState(col?.sale ?? false);
+  const [lost, setLost] = useState(col?.lost ?? false);
   const [auto, setAuto] = useState<string[]>(col?.autoStages ?? []);
   const [required, setRequired] = useState<string[]>(col?.required ?? []);
   const [maxDays, setMaxDays] = useState(col?.maxDays != null ? String(col.maxDays) : '');
   const toggle = (list: string[], set: (v: string[]) => void, k: string, on: boolean) => set(on ? [...list, k] : list.filter((x) => x !== k));
   const usedBy = (stage: string) => data.columns.find((c) => c.id !== col?.id && c.autoStages.includes(stage))?.name;
-  const body = { name, ownerIds: owners, done, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
+  const body = { name, ownerIds: owners, done, sale, lost, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
   const save = () => act(() => (col ? api.patch(`/board/columns/${col.id}`, body) : api.post('/board/columns', body))).then(onClose);
   return (
     <Modal title={col ? `Coluna "${col.name}"` : 'Nova coluna'} onClose={onClose}
@@ -221,6 +224,13 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
       </div>
       <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 10 }}>
         <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} /> Coluna de concluídos (o cartão que entra ganha a data de conclusão e conta no mês)
+      </label>
+      <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 6 }}>
+        <input type="checkbox" checked={sale} onChange={(e) => setSale(e.target.checked)} /> Venda fechada: o cartão que entra aqui (ou em qualquer coluna depois desta) conta como vendido no Painel de vendas
+      </label>
+      {sale && data.columns.some((c) => c.sale && c.id !== col?.id) && <p className="small muted" style={{ margin: '2px 0 0 22px' }}>Hoje é “{data.columns.find((c) => c.sale && c.id !== col?.id)!.name}”; marcar aqui tira de lá.</p>}
+      <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 6 }}>
+        <input type="checkbox" checked={lost} onChange={(e) => setLost(e.target.checked)} /> Perdidos/declinados: não conta como negociação nem venda
       </label>
       <h3 style={{ margin: '16px 0 4px' }}>⚡ Mover sozinho para esta coluna quando…</h3>
       <p className="small muted" style={{ margin: '0 0 6px' }}>Vale para cartões ligados a um projeto do Dinabox. O cartão só anda para frente (menos quando o projeto é recusado).</p>
@@ -283,6 +293,154 @@ function TrelloImport({ onDone }: { onDone: (msg: string) => void }) {
         </select>
         <button className="primary" disabled={!file || busy} onClick={run}>{busy ? 'Importando…' : 'Importar'}</button>
       </div>
+    </div>
+  );
+}
+
+type SyncResult = { at: string; cards: number; moved: number; updated: number; comments: number; attachments: number; checks: number; columns: number; downloaded: number; error?: string };
+type TrelloStatus = {
+  configured: boolean; apiKey: string | null; memberName: string | null; pending: number; failed: number; done: number;
+  sync: { boardId: string | null; boardName: string | null; enabled: boolean; minutes: number; lastAt: string | null; last: SyncResult | null } | null;
+};
+
+function syncText(r: SyncResult) {
+  if (r.error) return `erro: ${r.error}`;
+  const parts = [
+    r.cards && `${r.cards} cartão(ões) novo(s)`, r.moved && `${r.moved} movido(s)`, r.updated && `${r.updated} alterado(s)`,
+    r.comments && `${r.comments} comentário(s)`, r.attachments && `${r.attachments} anexo(s)`, r.checks && `${r.checks} item(ns) de checklist`,
+    r.columns && `${r.columns} coluna(s) nova(s)`, r.downloaded && `${r.downloaded} arquivo(s) baixado(s)`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'nada mudou no Trello';
+}
+
+/** Sincronização: o sistema busca as novidades do quadro do Trello de tempos em tempos (só do Trello para cá). */
+function TrelloSync({ s, onChange }: { s: TrelloStatus; onChange: (s: TrelloStatus) => void }) {
+  const [boards, setBoards] = useState<{ id: string; name: string }[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [minutes, setMinutes] = useState(String(s.sync?.minutes ?? 5));
+  const sync = s.sync!;
+  const patch = async (body: object) => {
+    try { onChange(await api.patch<TrelloStatus>('/board/trello/sincronizar', body)); setErr(null); } catch (e) { setErr((e as Error).message); }
+  };
+  async function now() {
+    setBusy(true);
+    try { await api.post('/board/trello/sincronizar', {}); onChange(await api.get<TrelloStatus>('/board/trello/anexos')); setErr(null); }
+    catch (e) { setErr((e as Error).message); onChange(await api.get<TrelloStatus>('/board/trello/anexos')); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', marginTop: 12, paddingTop: 10 }}>
+      <h3 style={{ margin: '0 0 4px' }}>Sincronizar com o Trello</h3>
+      <p className="small muted" style={{ margin: '0 0 8px' }}>Enquanto a equipe ainda usa o Trello, o sistema busca sozinho o que mudar lá: cartões novos, troca de lista, título, descrição, prazo, etiquetas, checklist, comentários e anexos. Só vem do Trello para cá; o que alguém mudar aqui não é desfeito.</p>
+      {err && <div className="alert err">{err}</div>}
+      <div className="row small" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        Quadro:{' '}
+        {boards ? (
+          <select value={sync.boardId ?? ''} onChange={(e) => patch({ boardId: e.target.value || null })}>
+            <option value="">— escolher —</option>
+            {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        ) : (
+          <><strong>{sync.boardName ?? 'nenhum'}</strong> <button className="link" onClick={async () => { try { setBoards(await api.get('/board/trello/quadros')); } catch (e) { setErr((e as Error).message); } }}>{sync.boardId ? 'trocar' : 'escolher'}</button></>
+        )}
+      </div>
+      {sync.boardId && (
+        <>
+          <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 8 }}>
+            <input type="checkbox" checked={sync.enabled} onChange={(e) => patch({ enabled: e.target.checked, minutes: Number(minutes) || 5 })} />
+            Buscar sozinho a cada
+            <input type="number" min={2} max={1440} value={minutes} style={{ width: 70 }} onChange={(e) => setMinutes(e.target.value)} onBlur={() => Number(minutes) !== sync.minutes && patch({ minutes: Number(minutes) })} />
+            minutos
+          </label>
+          <div className="row small" style={{ gap: 8, alignItems: 'center', marginTop: 8 }}>
+            <button disabled={busy} onClick={now}>{busy ? 'Sincronizando…' : 'Sincronizar agora'}</button>
+            {sync.lastAt && <span className="muted">Última: {new Date(sync.lastAt).toLocaleString('pt-BR')}{sync.last ? ` · ${syncText(sync.last)}` : ''}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Anexos do Trello: o administrador cola a chave e o token aqui (nunca no chat), e o sistema baixa os arquivos para dentro dos cartões. */
+function TrelloFiles() {
+  const st = useLoad<TrelloStatus>(() => api.get('/board/trello/anexos'), []);
+  const [key, setKey] = useState('');
+  const [token, setToken] = useState('');
+  const [edit, setEdit] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [run, setRun] = useState<{ done: number; errors: { fileName: string; error: string }[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const stop = useRef(false);
+  const s = st.data;
+
+  async function save() {
+    try {
+      st.setData(await api.put<TrelloStatus>('/board/trello/acesso', { apiKey: key, token }));
+      setKey(''); setToken(''); setEdit(false); setErr(null);
+    } catch (e) { setErr((e as Error).message); }
+  }
+  async function download() {
+    setBusy(true); stop.current = false; setErr(null);
+    const acc = { done: 0, errors: [] as { fileName: string; error: string }[] };
+    setRun({ ...acc });
+    try {
+      for (;;) {
+        const r = await api.post<TrelloStatus & { downloaded: number; errors: { fileName: string; error: string }[] }>('/board/trello/anexos/baixar', { limit: 5 });
+        acc.done += r.downloaded; acc.errors.push(...r.errors);
+        setRun({ done: acc.done, errors: [...acc.errors] });
+        st.setData(r);
+        if (r.pending === 0 || stop.current || (r.downloaded === 0 && r.errors.length === 0)) break;
+      }
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  const tokenUrl = /^[0-9a-f]{32}$/i.test(key.trim())
+    ? `https://trello.com/1/authorize?expiration=never&scope=read&response_type=token&name=${encodeURIComponent('Paracatu Madeiras Production')}&key=${key.trim()}`
+    : null;
+
+  return (
+    <div className="panel">
+      <h2>Trello: anexos e sincronização</h2>
+      <p className="small muted">Os PDFs e fotos dos cartões vieram como link do Trello (só abrem logado lá). Com a chave e o token da sua conta do Trello, o sistema baixa os arquivos para dentro dos cartões.</p>
+      {err && <div className="alert err">{err}</div>}
+      {s && s.configured && !edit && (
+        <p className="small">Conectado como <strong>{s.memberName ?? '—'}</strong> (chave {s.apiKey}). <button className="link" onClick={() => setEdit(true)}>trocar</button> · <button className="link" onClick={async () => window.confirm('Apagar a chave e o token do Trello do sistema?') && st.setData(await api.del('/board/trello/acesso'))}>apagar</button></p>
+      )}
+      {s && (!s.configured || edit) && (
+        <div className="trello-keys">
+          <ol className="small" style={{ paddingLeft: 18, margin: '0 0 8px' }}>
+            <li>Entre em <a href="https://trello.com/power-ups/admin" target="_blank" rel="noreferrer">trello.com/power-ups/admin</a> (logado no Trello), crie uma integração (“Novo”) e abra “Chave de API”. Copie a <strong>chave</strong>.</li>
+            <li>Cole a chave abaixo e clique em <strong>Gerar token</strong>; no Trello, clique em “Permitir” e copie o token que aparece.</li>
+            <li>Cole o token abaixo e salve. O token fica guardado criptografado no servidor e não aparece mais na tela.</li>
+          </ol>
+          <label className="f">Chave (API key)<input value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+          <div className="row small" style={{ margin: '4px 0 8px' }}>
+            {tokenUrl ? <a href={tokenUrl} target="_blank" rel="noreferrer">Gerar token →</a> : <span className="muted">Gerar token (cole a chave primeiro)</span>}
+          </div>
+          <label className="f">Token<input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" spellCheck={false} /></label>
+          <div className="row" style={{ gap: 6, marginTop: 8 }}>
+            <button className="primary" disabled={!key.trim() || !token.trim()} onClick={save}>Salvar e testar</button>
+            {edit && <button onClick={() => setEdit(false)}>Cancelar</button>}
+          </div>
+        </div>
+      )}
+      {s && s.configured && (
+        <div style={{ marginTop: 8 }}>
+          <p className="small" style={{ margin: '0 0 6px' }}>
+            <strong>{s.pending}</strong> para baixar · <strong>{s.done}</strong> já no sistema{s.failed ? <> · <span className="warn-text">{s.failed} com erro</span> <button className="link" onClick={async () => st.setData(await api.post('/board/trello/anexos/tentar-de-novo', {}))}>tentar de novo</button></> : null}
+          </p>
+          {busy ? <button onClick={() => { stop.current = true; }}>Parar</button> : <button className="primary" disabled={!s.pending} onClick={download}>Baixar anexos ({s.pending})</button>}
+          {run && (
+            <div className="small" style={{ marginTop: 6 }}>
+              {busy ? 'Baixando… ' : 'Terminou. '}{run.done} arquivo(s) baixado(s){run.errors.length ? `, ${run.errors.length} com erro` : ''}.
+              {run.errors.length > 0 && <ul className="muted" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{run.errors.slice(-8).map((e, i) => <li key={i}>{e.fileName}: {e.error}</li>)}</ul>}
+            </div>
+          )}
+          <TrelloSync s={s} onChange={st.setData} />
+        </div>
+      )}
     </div>
   );
 }

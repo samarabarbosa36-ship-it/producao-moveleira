@@ -45,7 +45,7 @@ type Full = {
   id: string; number: number; columnId: string; title: string; clientName: string | null; phone: string | null; city: string | null;
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null;
   handles: string | null; hardware: string | null; description: string | null; dinaboxCode: string | null; saleValue: number | null;
-  paymentTerms: string | null; dueDate: string | null; priority: Priority; labels: string[]; archived: boolean; trelloUrl: string | null;
+  paymentTerms: string | null; paidValue: number | null; soldAt: string | null; dueDate: string | null; priority: Priority; labels: string[]; archived: boolean; trelloUrl: string | null;
   createdAt: string; completedAt: string | null; projectId: string | null;
   approval: Approval | null;
   column: { id: string; name: string; done: boolean };
@@ -62,7 +62,10 @@ function toForm(c: Full) {
   for (const k of FORM_KEYS) f[k] = (c as any)[k] ?? '';
   f.environments = c.environments.join(', ');
   f.dueDate = c.dueDate ? c.dueDate.slice(0, 10) : '';
-  f.saleValue = c.saleValue != null ? c.saleValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  const money = (v: number | null) => (v != null ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
+  f.saleValue = money(c.saleValue);
+  f.paidValue = money(c.paidValue);
+  f.soldAt = c.soldAt ? c.soldAt.slice(0, 10) : '';
   f.labels = c.labels;
   f.memberIds = c.memberIds;
   return f;
@@ -110,6 +113,8 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
       if (!board.canValues) {
         delete body.saleValue;
         delete body.paymentTerms;
+        delete body.paidValue;
+        delete body.soldAt;
       }
       const next = await api.patch<Full & { notify?: NotifyTarget[]; notifyText?: string }>(`/board/cards/${id}`, body);
       setDirty(false);
@@ -204,6 +209,8 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                       <div className="form-grid two">
                         <label className="f">Valor do contrato (R$)<input value={f.saleValue} onChange={(e) => set('saleValue', e.target.value)} placeholder="0,00" inputMode="decimal" /></label>
                         <label className="f">Forma de pagamento<textarea rows={2} value={f.paymentTerms} onChange={(e) => set('paymentTerms', e.target.value)} placeholder="Entrada + 5x no boleto…" /></label>
+                        <label className="f">Já recebido (R$)<input value={f.paidValue} onChange={(e) => set('paidValue', e.target.value)} placeholder="0,00" inputMode="decimal" /></label>
+                        <label className="f">Data da venda<input type="date" value={f.soldAt} onChange={(e) => set('soldAt', e.target.value)} title="Preenchida sozinha quando o cartão entra na coluna de venda fechada" /></label>
                       </div>
                     </>
                   )}

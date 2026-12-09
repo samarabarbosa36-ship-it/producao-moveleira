@@ -146,6 +146,7 @@ model Project {
   dinaboxImports DinaboxImport[]
   approvals      ProjectApproval[]
   volumes        PackVolume[]
+  schedules      ScheduleEvent[]
 }
 
 // Modelo de importação reutilizável: campo do sistema -> nomes de coluna aceitos.
@@ -1070,6 +1071,7 @@ model BoardCard {
   comments      BoardComment[]
   attachments   BoardAttachment[]
   notifications BoardNotification[]
+  schedules     ScheduleEvent[]
 
   @@index([columnId, position])
   @@index([completedAt])
@@ -1178,6 +1180,7 @@ model Client {
   deals        Deal[]
   interactions ClientInteraction[]
   cards        BoardCard[]
+  schedules    ScheduleEvent[]
 
   @@index([name])
   @@index([phone])
@@ -1226,4 +1229,44 @@ model ClientInteraction {
   at       DateTime @default(now())
 
   @@index([clientId, at])
+}
+
+// ---------- Agenda de entregas e montagens ----------
+
+// Compromisso da agenda: entrega, montagem, assistência ou medição na casa do cliente.
+model ScheduleEvent {
+  id          String     @id @default(uuid())
+  number      Int        @unique @default(autoincrement())
+  kind        String // ENTREGA, MONTAGEM, ASSISTENCIA, MEDICAO
+  status      String     @default("AGENDADO") // AGENDADO, EM_ANDAMENTO, CONCLUIDO, PENDENCIA, CANCELADO
+  date        DateTime   @db.Date
+  // Último dia, quando a montagem leva mais de um dia.
+  endDate     DateTime?  @db.Date
+  time        String? // "08:00"
+  title       String
+  cardId      String?
+  card        BoardCard? @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  projectId   String?
+  project     Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  clientId    String?
+  client      Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientName  String?
+  phone       String?
+  address     String?
+  city        String?
+  // Montadores / motorista (ids de TeamMember).
+  memberIds   String[]   @default([])
+  vehicle     String?
+  notes       String?
+  // O que foi feito / o que ficou pendente, escrito ao concluir.
+  doneNote    String?
+  startedAt   DateTime?
+  doneAt      DateTime?
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([date])
+  @@index([cardId])
+  @@index([status])
 }

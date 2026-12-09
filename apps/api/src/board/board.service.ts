@@ -648,6 +648,11 @@ export class BoardService {
         await tx.boardColumn.update({ where: { id: col.id }, data: { ownerIds: [...new Set(col.ownerIds.map((m) => (m === fromId ? intoId : m)))] } });
       }
       await tx.boardNotification.updateMany({ where: { memberId: fromId }, data: { memberId: intoId } });
+      await tx.client.updateMany({ where: { sellerId: fromId }, data: { sellerId: intoId } });
+      await tx.deal.updateMany({ where: { sellerId: fromId }, data: { sellerId: intoId } });
+      for (const ev of await tx.scheduleEvent.findMany({ where: { memberIds: { has: fromId } }, select: { id: true, memberIds: true } })) {
+        await tx.scheduleEvent.update({ where: { id: ev.id }, data: { memberIds: [...new Set(ev.memberIds.map((m) => (m === fromId ? intoId : m)))] } });
+      }
       await tx.teamMember.delete({ where: { id: fromId } });
       await tx.teamMember.update({
         where: { id: intoId },

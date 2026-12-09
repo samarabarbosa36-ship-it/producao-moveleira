@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ProjectSteps } from '../projects/Progress';
 import { ClientSearch } from '../crm/common';
+import { CardAgenda } from '../agenda/CardAgenda';
 import { ErrorBox, Loading } from '../ui';
 import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
@@ -238,6 +239,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                     <p className="muted small">{c.dinaboxCode ? `O projeto ${c.dinaboxCode} ainda não foi buscado do Dinabox no sistema.` : 'Preencha o nº do Dinabox para acompanhar aqui o corte, a montagem e a entrega.'}</p>
                   )}
                 </section>
+                {can('agenda.view') && <CardAgenda card={c} reloadCard={reload} />}
                 <Attachments c={c} manage={manage} act={act} />
                 <Comments c={c} act={act} />
                 <section className="small muted">

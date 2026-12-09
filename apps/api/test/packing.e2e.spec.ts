@@ -199,7 +199,7 @@ describe('Embalagem e carregamento (banco real)', () => {
   it('acompanhamento do projeto: etapa de cada coisa, da aprovação ao carregamento', async () => {
     const pr = (await api().get(`/api/projects/${projectId}/progress`).set(as('op')).expect(200)).body;
     const st = Object.fromEntries(pr.steps.map((x: any) => [x.key, x]));
-    expect(Object.keys(st)).toEqual(['dinabox', 'aprovacao', 'lote', 'plano', 'corte', 'duplagem', 'fitagem', 'embalagem', 'carregamento']);
+    expect(Object.keys(st)).toEqual(['dinabox', 'aprovacao', 'lote', 'plano', 'corte', 'duplagem', 'fitagem', 'embalagem', 'carregamento', 'montagem']);
     expect(st.dinabox.state).toBe('done');
     expect(st.aprovacao.state).toBe('done');
     expect(st.lote).toMatchObject({ state: 'done' });

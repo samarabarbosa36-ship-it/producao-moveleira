@@ -1152,3 +1152,20 @@ button.ok-solid:hover { background: #17834a; }
 .gc-key.sim-k-plunge { background: #16a34a; width: 10px; height: 10px; border-radius: 50%; }
 .gc-key.sim-k-exit { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #b91c1c; background: #fff; }
 .sim-blocks { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+
+/* ---------- Cartão do projeto: resumo e abas ---------- */
+.cm-facts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 8px 0 0; }
+.cm-facts > div { min-width: 0; }
+.cm-facts dt { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.cm-facts dd { margin: 0; font-weight: 600; font-size: 13.5px; }
+.cm-tabs { flex-shrink: 0; display: flex; gap: 2px; padding: 0 20px; border-bottom: 1px solid var(--border); background: #fff; overflow-x: auto; }
+.cm-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 10px 14px; font-weight: 600; color: #4b5563; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.cm-tabs button:hover:not(:disabled) { background: #f6f7f9; }
+.cm-tabs button.on { color: #9a3d12; border-bottom-color: var(--accent); }
+.cm-tab-n { font-size: 11px; background: #eef0f3; color: #4b5563; border-radius: 999px; padding: 1px 7px; font-weight: 600; }
+.cm-tab-alert { font-size: 11px; background: var(--warn); color: #fff; border-radius: 999px; width: 17px; height: 17px; display: inline-grid; place-items: center; }
+.cm-body.one { grid-template-columns: minmax(0, 1fr); max-width: 900px; }
+@media (max-width: 900px) { .cm-body { grid-template-columns: 1fr !important; } .cm-side { border-left: 0; padding-left: 0; } }
+.modal.card-modal { min-height: min(90vh, 780px); }
+.cm-main > * + * { margin-top: 18px; }
+.cm-prod-mini { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; font-size: 13px; }

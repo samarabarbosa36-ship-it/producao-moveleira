@@ -10,6 +10,13 @@ const NO_MAKER = 'Sem fabricante';
 const makerOf = (m: any) => (m.manufacturer ?? '').trim() || NO_MAKER;
 const initials = (name: string) => name.replace(/\d+([.,]\d+)?\s*mm/i, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
+/** Abre o Google Imagens com fabricante, linha e nome do material (sem a espessura), para copiar a foto certa e colar com Ctrl+V. */
+export function searchPhoto(m: { name?: string; manufacturer?: string; line?: string }) {
+  const name = (m.name ?? '').replace(/\d+([.,]\d+)?\s*mm/gi, '').trim();
+  const q = [m.manufacturer, m.line, name, 'MDF'].map((x) => (x ?? '').trim()).filter(Boolean).join(' ');
+  window.open(`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`, '_blank', 'noopener');
+}
+
 /** Foto da chapa (baixada com o login). Sem foto: quadro com as iniciais do material. */
 function MaterialPhoto({ m, src: local, className }: { m: any; src?: string | null; className?: string }) {
   const remote = useBlobUrl(!local && m?.id && m.imageAt ? `/materials/${m.id}/image?v=${encodeURIComponent(m.imageAt)}` : null);
@@ -22,7 +29,7 @@ function MaterialPhoto({ m, src: local, className }: { m: any; src?: string | nu
 }
 
 /** Foto no cadastro: escolher arquivo, colar (Ctrl+V) ou tirar. A foto enviada aqui o Dinabox não troca. */
-function PhotoField({ material, file, setFile, removed, setRemoved }: { material?: any; file: File | null; setFile: (f: File | null) => void; removed: boolean; setRemoved: (b: boolean) => void }) {
+function PhotoField({ material, query, file, setFile, removed, setRemoved }: { material?: any; query: { name?: string; manufacturer?: string; line?: string }; file: File | null; setFile: (f: File | null) => void; removed: boolean; setRemoved: (b: boolean) => void }) {
   const [preview, setPreview] = useState<string | null>(null);
   useEffect(() => {
     if (!file) { setPreview(null); return; }
@@ -45,8 +52,12 @@ function PhotoField({ material, file, setFile, removed, setRemoved }: { material
       <MaterialPhoto m={shown} src={preview} className="big" />
       <div>
         <b>Foto da chapa</b>
-        <p className="muted small" style={{ margin: '4px 0 8px' }}>Escolha uma foto ou cole uma imagem copiada (Ctrl+V). Os materiais usados em projetos do Dinabox recebem a foto de lá sozinhos.</p>
+        <p className="muted small" style={{ margin: '4px 0 8px' }}>
+          Clique em <b>Procurar foto na internet</b>, clique com o botão direito na foto certa, escolha <b>Copiar imagem</b> e aperte <b>Ctrl+V</b> aqui.
+          Os materiais usados em projetos do Dinabox recebem a foto de lá sozinhos.
+        </p>
         <div className="row">
+          <button type="button" className="primary" onClick={() => searchPhoto(query)} disabled={!query.name?.trim()} title={query.name?.trim() ? '' : 'Preencha o nome do material primeiro'}>Procurar foto na internet</button>
           <label className="btn">Escolher foto<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFile(f); setRemoved(false); } e.target.value = ''; }} /></label>
           {has && <button type="button" className="link" onClick={() => { setFile(null); setRemoved(true); }}>remover foto</button>}
         </div>
@@ -104,7 +115,7 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
     <Modal title={material ? `Editar ${material.code}` : 'Novo material'} onClose={onClose}
       actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
       <ErrorBox error={error} />
-      <PhotoField material={material} file={photo} setFile={setPhoto} removed={photoRemoved} setRemoved={setPhotoRemoved} />
+      <PhotoField material={material} query={f} file={photo} setFile={setPhoto} removed={photoRemoved} setRemoved={setPhotoRemoved} />
       <div className="row">{inp('code', 'Código')}{inp('name', 'Nome')}{inp('thicknessMm', 'Espessura (mm)', { inputMode: 'decimal' })}</div>
       <div className="row" style={{ marginTop: 8 }}>{inp('manufacturer', 'Fabricante')}{inp('line', 'Linha / coleção')}{inp('supplier', 'Fornecedor')}{inp('color', 'Cor')}{inp('pattern', 'Padrão')}</div>
       <div className="row" style={{ marginTop: 8 }}>
@@ -158,6 +169,11 @@ function MaterialCard({ m, onEdit, onDeactivate, canManage }: { m: any; onEdit: 
           {low ? <span className="badge err">abaixo do mínimo ({m.minStockSheets})</span> : m.minStockSheets > 0 ? <span className="muted small">mín. {m.minStockSheets}</span> : null}
         </div>
         {!m.active && <span className="badge">inativo</span>}
+        {canManage && !m.imageAt && (
+          <button className="mt-find small" onClick={() => { searchPhoto(m); onEdit(); }} title="Abre o Google Imagens e o cadastro: copie a foto certa e cole com Ctrl+V">
+            Procurar foto na internet
+          </button>
+        )}
         {canManage && (
           <div className="mt-actions small">
             <button className="link" onClick={onEdit}>Editar</button>

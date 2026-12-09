@@ -1,3 +1,4 @@
+import { BoardEventsService } from '../board/board-events.service';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
@@ -57,6 +58,7 @@ export class PackingService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly catalog: CatalogService,
+    private readonly board: BoardEventsService,
   ) {}
 
   /** Projetos para embalar: com lote em produção, aprovados no Dinabox ou que já têm volume. */
@@ -430,6 +432,12 @@ export class PackingService {
     const r = await this.prisma.packVolume.updateMany({ where: { id: v.id, status: 'FECHADO' }, data: { status: 'EXPEDIDO', shippedAt: new Date(), shippedById: userId } });
     if (!r.count) return { result: 'repeated' as const, volume: v };
     await this.audit.log({ userId, action: 'carregar-volume', entity: 'project', entityId: v.projectId, details: { volume: v.number, codigo: v.code } });
+    // Último volume carregado: avisa no quadro de projetos.
+    const left = await this.prisma.packVolume.count({ where: { projectId: v.projectId, status: { not: 'EXPEDIDO' } } });
+    if (!left) {
+      const n = await this.prisma.packVolume.count({ where: { projectId: v.projectId } });
+      await this.board.projectEvent(v.projectId, `Carregamento completo: ${n} volume(s) carregado(s), saiu para a entrega.`, await this.board.actor(userId));
+    }
     return { result: 'ok' as const, volume: { ...v, status: 'EXPEDIDO' } };
   }
 

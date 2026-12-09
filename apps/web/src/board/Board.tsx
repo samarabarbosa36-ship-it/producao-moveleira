@@ -5,7 +5,10 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
-import { Avatar, BoardData, CardSummary, Column, DueBadge, dueState, fmtMoney, LabelChip, Person, PRIORITY_LABEL } from './common';
+import { Avatar, BoardData, CardSummary, Column, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, WhatsAppNotify } from './common';
+
+type Prod = BoardData['production'][string];
+type Toast = { people: NotifyTarget[]; text: string; cardId: string };
 
 /** Quadro de projetos (comercial e projetistas), em colunas como o Trello, com a cara da Paracatu. */
 export default function Board() {
@@ -24,6 +27,8 @@ export default function Board() {
   const [personId, setPersonId] = useState('');
   const [label, setLabel] = useState('');
   const [onlyLate, setOnlyLate] = useState(false);
+  const [mine, setMine] = useState(() => localStorage.getItem('quadro.meus') === '1');
+  const [toast, setToast] = useState<Toast | null>(null);
   const [adding, setAdding] = useState<Column | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const manage = can('board.manage');
@@ -35,10 +40,15 @@ export default function Board() {
       if (t && !`${c.number} ${c.title} ${c.clientName ?? ''} ${c.city ?? ''} ${c.dinaboxCode ?? ''} ${c.materials ?? ''} ${c.handles ?? ''}`.toLowerCase().includes(t)) return false;
       if (personId && c.sellerId !== personId && c.designerId !== personId && !c.memberIds.includes(personId)) return false;
       if (label && !c.labels.includes(label)) return false;
+      if (mine && data?.meMemberId) {
+        const me = data.meMemberId;
+        const owner = data.columns.find((col) => col.id === c.columnId)?.ownerIds.includes(me);
+        if (c.sellerId !== me && c.designerId !== me && !c.memberIds.includes(me) && !owner) return false;
+      }
       if (onlyLate && dueState(c.dueDate, doneCols.has(c.columnId)) !== 'late') return false;
       return true;
     });
-  }, [data, q, personId, label, onlyLate, doneCols]);
+  }, [data, q, personId, label, onlyLate, doneCols, mine]);
 
   const lateCount = (data?.cards ?? []).filter((c) => dueState(c.dueDate, doneCols.has(c.columnId)) === 'late').length;
 
@@ -52,8 +62,9 @@ export default function Board() {
     else others.push(moved);
     setData({ ...data, cards: others });
     try {
-      await api.post(`/board/cards/${card.id}/move`, { columnId, beforeId });
+      const r = await api.post<{ notify: NotifyTarget[]; notifyText: string }>(`/board/cards/${card.id}/move`, { columnId, beforeId });
       setErr(null);
+      if (r.notify?.length) setToast({ people: r.notify, text: r.notifyText, cardId: card.id });
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -101,26 +112,36 @@ export default function Board() {
               <option value="">Todas as etiquetas</option>
               {data.labels.map((l) => <option key={l}>{l}</option>)}
             </select>
+            {data.meMemberId && (
+              <label className="row small" style={{ alignItems: 'center', gap: 6 }}>
+                <input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); localStorage.setItem('quadro.meus', e.target.checked ? '1' : '0'); }} /> meus cartões
+              </label>
+            )}
             <label className="row small" style={{ alignItems: 'center', gap: 6 }}>
               <input type="checkbox" checked={onlyLate} onChange={(e) => setOnlyLate(e.target.checked)} /> só atrasados {lateCount > 0 && <span className="badge err">{lateCount}</span>}
             </label>
             <span className="muted small">{cards.length} cartões</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} />
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || mine)} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
           )}
         </>
       )}
       {adding && data && <NewCard column={adding} data={data} onClose={() => setAdding(null)} onCreated={(id) => { setAdding(null); reload(); setOpen(id); }} />}
+      {toast && !open && (
+        <div className="board-toast">
+          <WhatsAppNotify people={toast.people} text={toast.text} cardId={toast.cardId} onClose={() => setToast(null)} />
+        </div>
+      )}
       {open && data && <CardModal id={open} board={data} onClose={() => setOpen(null)} onChanged={reload} />}
     </div>
   );
 }
 
-function Columns({ data, cards, manage, onOpen, onMove, onAdd }: {
-  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void;
+function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty }: {
+  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; hideEmpty: boolean;
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onAdd: (c: Column) => void;
 }) {
   // Ref além do estado: o navegador dispara dragover antes de o React redesenhar.
@@ -143,6 +164,8 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd }: {
     <div className="board">
       {data.columns.map((col) => {
         const list = cards.filter((c) => c.columnId === col.id);
+        // Com filtro ligado, só as colunas que têm cartão (fica fácil achar o que se procura).
+        if (hideEmpty && !list.length && !drag) return null;
         const owners = col.ownerIds.map((id) => team.get(id)).filter((p): p is Person => !!p);
         return (
           <section
@@ -172,7 +195,7 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd }: {
                 >
                   {over?.col === col.id && over.before === c.id && drag?.id !== c.id && <div className="drop-mark" />}
                   <CardTile
-                    c={c} done={col.done} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id}
+                    c={c} done={col.done} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined}
                     onClick={() => onOpen(c.id)}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null); }}
                   />
@@ -188,9 +211,9 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd }: {
   );
 }
 
-export function CardTile({ c, done, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName }: {
+export function CardTile({ c, done, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod }: {
   c: CardSummary; done: boolean; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
-  onDragStart?: () => void; onDragEnd?: () => void; columnName?: string;
+  onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod;
 }) {
   return (
     <article
@@ -217,6 +240,13 @@ export function CardTile({ c, done, canValues, draggable, dragging, onClick, onD
         <div className="tile-spec">
           {c.materials && <span title="Material">▦ {c.materials.split('\n')[0]}</span>}
           {c.handles && <span title="Puxadores">⌐ {c.handles.split('\n')[0]}</span>}
+        </div>
+      )}
+      {prod && (
+        <div className="tile-prod" title="Etapa na fábrica (Acompanhamento)">
+          <span>🏭 {prod.current}</span>
+          <span className="tile-prod-bar"><span style={{ width: `${prod.overall}%` }} /></span>
+          <span className="small">{prod.overall}%</span>
         </div>
       )}
       <div className="tile-foot">
@@ -264,7 +294,7 @@ function People({ data, cards, onOpen }: { data: BoardData; cards: CardSummary[]
             {mine.map((c) => {
               const col = colName.get(c.columnId)!;
               const role = c.designerId === p.id ? 'projetista' : c.sellerId === p.id ? 'vendedor' : c.memberIds.includes(p.id) ? 'no cartão' : 'responsável pela etapa';
-              return <CardTile key={c.id} c={c} done={col.done} canValues={data.canValues} onClick={() => onOpen(c.id)} columnName={`${col.name} · ${role}`} />;
+              return <CardTile key={c.id} c={c} done={col.done} canValues={data.canValues} onClick={() => onOpen(c.id)} columnName={`${col.name} · ${role}`} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined} />;
             })}
           </div>
         </section>
@@ -285,8 +315,6 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
   const [f, setF] = useState({ title: '', clientName: '', city: '', sellerId: '', designerId: '', dueDate: '' });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const sellers = data.team.filter((p) => p.active && p.functions.includes('VENDEDOR'));
-  const designers = data.team.filter((p) => p.active && p.functions.includes('PROJETISTA'));
   async function save() {
     setBusy(true);
     try {
@@ -304,8 +332,8 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
         <label className="f" style={{ gridColumn: '1 / -1' }}>Nome do cartão (cliente / projeto)<input autoFocus value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ex.: Cozinha e painel da sala - Carla" /></label>
         <label className="f">Cliente<input value={f.clientName} onChange={(e) => setF({ ...f, clientName: e.target.value })} /></label>
         <label className="f">Cidade<input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></label>
-        <label className="f">Vendedor<select value={f.sellerId} onChange={(e) => setF({ ...f, sellerId: e.target.value })}><option value="">—</option>{sellers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <label className="f">Projetista<select value={f.designerId} onChange={(e) => setF({ ...f, designerId: e.target.value })}><option value="">—</option>{designers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label className="f">Vendedor<PersonSelect value={f.sellerId} onChange={(v) => setF({ ...f, sellerId: v })} team={data.team} fn="VENDEDOR" fnLabel="Vendedores" /></label>
+        <label className="f">Projetista<PersonSelect value={f.designerId} onChange={(v) => setF({ ...f, designerId: v })} team={data.team} fn="PROJETISTA" fnLabel="Projetistas" /></label>
         <label className="f">Entrega<input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></label>
       </div>
       <p className="muted small">O cartão já nasce com o checklist de venda e o de produção. O resto (material, puxadores, valor...) você completa ao abrir o cartão.</p>

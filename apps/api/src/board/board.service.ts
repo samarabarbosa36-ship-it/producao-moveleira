@@ -3,6 +3,7 @@ import { CardPriority, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { ProgressService } from '../projects/progress.service';
+import { BoardEventsService } from './board-events.service';
 import {
   dinaboxFromText, doneListMonth, isDoneList, isTemplateDesc, niceTitle, norm, parseTrello, splitListName, TrelloBoard,
 } from './trello';
@@ -82,11 +83,33 @@ const DONE_DAYS_ON_BOARD = 45;
 
 @Injectable()
 export class BoardService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly progress: ProgressService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly progress: ProgressService,
+    private readonly events: BoardEventsService,
+  ) {}
+
+  private actor(userId: string) {
+    return this.events.actor(userId);
+  }
+
+  /** Etapa da fábrica de cada projeto ligado a cartão (nº do Dinabox = código do projeto). */
+  private async productionByCode(codes: string[]) {
+    const out: Record<string, { current: string; overall: number; late: boolean; projectId: string }> = {};
+    const uniq = [...new Set(codes.filter(Boolean))];
+    if (!uniq.length) return out;
+    const projects = await this.prisma.project.findMany({ where: { code: { in: uniq } }, select: { id: true, code: true } });
+    for (const p of projects) {
+      const pr = await this.progress.progress(p.id).catch(() => null);
+      if (pr) out[p.code] = { current: (pr as any).current, overall: (pr as any).overall, late: !!(pr as any).late, projectId: p.id };
+    }
+    return out;
+  }
 
   // ---------- Quadro ----------
 
-  async board(values: boolean, opts: { archived?: boolean } = {}) {
+  async board(values: boolean, opts: { archived?: boolean; userId?: string } = {}) {
     const since = new Date(Date.now() - DONE_DAYS_ON_BOARD * 86400000);
     const [columns, cards, team] = await Promise.all([
       this.prisma.boardColumn.findMany({ where: { archived: false }, orderBy: { position: 'asc' } }),
@@ -101,7 +124,13 @@ export class BoardService {
       this.team(),
     ]);
     const labels = [...new Set(cards.flatMap((c) => c.labels))].sort();
-    return { columns, cards: cards.map((c) => shapeSummary(c, values)), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD };
+    const doneCols = new Set(columns.filter((c) => c.done).map((c) => c.id));
+    const production = await this.productionByCode(cards.filter((c) => !doneCols.has(c.columnId)).map((c) => c.dinaboxCode ?? ''));
+    const me = opts.userId ? team.find((t) => t.userId === opts.userId) : null;
+    return {
+      columns, cards: cards.map((c) => shapeSummary(c, values)), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
+      production, meMemberId: me?.id ?? null,
+    };
   }
 
   async card(id: string, values: boolean) {
@@ -225,18 +254,40 @@ export class BoardService {
       },
     });
     await this.audit.log({ userId, action: 'criar-cartao', entity: 'board-card', entityId: card.id, details: { titulo: card.title } });
-    return this.card(card.id, values);
+    const actor = await this.actor(userId);
+    const assigned = [card.sellerId, card.designerId].filter((x): x is string => !!x);
+    const notify = assigned.length ? await this.events.notify(card.id, 'atribuido', `Novo cartão "${card.title}" em "${column.name}" com você.`, actor, assigned) : [];
+    return { ...(await this.card(card.id, values)), notify, notifyText: `Novo projeto "${card.title}" em "${column.name}".` };
   }
 
   async updateCard(id: string, body: any, values: boolean, userId: string) {
-    await this.mustCard(id);
+    const before = await this.mustCard(id);
     const data = await this.fields(body, values, true);
     if ('archived' in (body ?? {})) data.archived = !!body.archived;
     await this.prisma.boardCard.update({ where: { id }, data });
+    // Avisos: quem passou a ser vendedor/projetista, e mudança da data de entrega.
+    const actor = await this.actor(userId);
+    const msgs: string[] = [];
+    const notify = new Map<string, { id: string; name: string; phone: string | null; role: string }>();
+    const add = (list: { id: string; name: string; phone: string | null; role: string }[]) => list.forEach((p) => notify.set(p.id, p));
+    for (const [k, label] of [['sellerId', 'vendedor'], ['designerId', 'projetista']] as const) {
+      const v = (data as any)[k];
+      if (v !== undefined && v && v !== before[k]) {
+        add(await this.events.notify(id, 'atribuido', `Você agora é o ${label} do cartão "${before.title}".`, actor, [v]));
+        msgs.push(`${label} alterado`);
+      }
+    }
+    const due = data.dueDate as Date | null | undefined;
+    if (due !== undefined && (due?.getTime() ?? null) !== (before.dueDate?.getTime() ?? null)) {
+      const txt = due ? `Entrega de "${before.title}" mudou para ${due.toISOString().slice(0, 10).split('-').reverse().join('/')}.` : `Entrega de "${before.title}" ficou sem data.`;
+      await this.prisma.boardComment.create({ data: { cardId: id, userId, type: 'movido', text: txt } });
+      add(await this.events.notify(id, 'entrega', txt, actor));
+      msgs.push(txt);
+    }
     if ('archived' in (body ?? {})) {
       await this.prisma.boardComment.create({ data: { cardId: id, userId, type: 'movido', text: body.archived ? 'Cartão arquivado.' : 'Cartão restaurado.' } });
     }
-    return this.card(id, values);
+    return { ...(await this.card(id, values)), notify: [...notify.values()], notifyText: msgs.join(' ') };
   }
 
   /** Move o cartão para outra coluna (ou outra posição). beforeId = cartão que fica logo abaixo; sem ele vai para o fim. */
@@ -265,10 +316,19 @@ export class BoardService {
         ...(changed ? { completedAt: column.done ? new Date() : null } : {}),
       },
     });
+    let notify: { id: string; name: string; phone: string | null; role: string }[] = [];
+    const notifyText = `"${card.title}" passou de "${card.column.name}" para "${column.name}".`;
     if (changed) {
       await this.prisma.boardComment.create({ data: { cardId: id, userId, type: 'movido', text: `Movido de "${card.column.name}" para "${column.name}".` } });
+      notify = await this.events.notify(id, 'movido', notifyText, await this.actor(userId));
+      // Responsáveis da nova etapa também ficam sabendo que chegou trabalho para eles.
+      const owners = column.ownerIds.filter((o) => !notify.some((n) => n.id === o));
+      if (owners.length) {
+        const more = await this.events.notify(id, 'movido', `Chegou na sua etapa "${column.name}": "${card.title}".`, await this.actor(userId), owners);
+        notify = [...notify, ...more.map((p) => ({ ...p, role: 'responsável pela etapa' }))];
+      }
     }
-    return { ok: true, position };
+    return { ok: true, position, changed, notify, notifyText };
   }
 
   async deleteCard(id: string, userId: string) {
@@ -288,9 +348,12 @@ export class BoardService {
 
   async comment(cardId: string, text: string, userId: string) {
     await this.mustCard(cardId);
+    const card = await this.prisma.boardCard.update({ where: { id: cardId }, data: { updatedAt: new Date() }, select: { title: true } });
     await this.prisma.boardComment.create({ data: { cardId, userId, text } });
-    await this.prisma.boardCard.update({ where: { id: cardId }, data: { updatedAt: new Date() } });
-    return { ok: true };
+    const actor = await this.actor(userId);
+    const notifyText = `${actor?.name ?? 'Alguém'} comentou em "${card.title}": ${text.length > 200 ? `${text.slice(0, 200)}…` : text}`;
+    const notify = await this.events.notify(cardId, 'comentario', notifyText, actor);
+    return { ok: true, notify, notifyText };
   }
 
   async addChecklist(cardId: string, name: string) {
@@ -332,6 +395,8 @@ export class BoardService {
         data: { cardId, fileName: f.name, mimeType: f.mime, sizeBytes: f.buf.length, content: new Uint8Array(f.buf), createdById: userId },
       });
     }
+    const c = await this.mustCard(cardId);
+    await this.events.notify(cardId, 'anexo', `Novo anexo em "${c.title}": ${files.map((f) => f.name).join(', ')}`, await this.actor(userId));
     return { ok: true };
   }
 
@@ -339,6 +404,8 @@ export class BoardService {
     await this.mustCard(cardId);
     if (!/^https?:\/\//i.test(url)) throw new BadRequestException('O link deve começar com http:// ou https://');
     await this.prisma.boardAttachment.create({ data: { cardId, url, fileName: name || url.slice(0, 200), createdById: userId } });
+    const c = await this.mustCard(cardId);
+    await this.events.notify(cardId, 'anexo', `Novo link em "${c.title}": ${name || url.slice(0, 80)}`, await this.actor(userId));
     return { ok: true };
   }
 
@@ -394,7 +461,146 @@ export class BoardService {
   // ---------- Equipe ----------
 
   team() {
-    return this.prisma.teamMember.findMany({ orderBy: [{ active: 'desc' }, { name: 'asc' }], select: { id: true, name: true, functions: true, active: true } });
+    return this.prisma.teamMember.findMany({
+      orderBy: [{ active: 'desc' }, { name: 'asc' }],
+      select: { id: true, name: true, functions: true, active: true, phone: true, userId: true, user: { select: { id: true, name: true, email: true } } },
+    });
+  }
+
+  private phone(v: unknown) {
+    if (v === undefined) return undefined;
+    const d = String(v ?? '').replace(/\D/g, '');
+    if (!d) return null;
+    const full = d.length <= 11 ? `55${d}` : d;
+    if (full.length < 12 || full.length > 13) throw new BadRequestException('WhatsApp inválido: use DDD + número, ex.: 38 99999-9999.');
+    return full;
+  }
+
+  private async userLink(v: unknown, memberId: string | null) {
+    if (v === undefined) return undefined;
+    if (!v) return null;
+    const id = String(v);
+    if (!(await this.prisma.user.findUnique({ where: { id } }))) throw new BadRequestException('Login não encontrado.');
+    const other = await this.prisma.teamMember.findFirst({ where: { userId: id, id: memberId ? { not: memberId } : undefined } });
+    if (other) throw new BadRequestException(`Este login já está ligado a ${other.name}.`);
+    return id;
+  }
+
+  /** Liga as pessoas da equipe aos logins do sistema pelo nome (primeiro nome único ou nome igual). */
+  async linkUsers() {
+    const [team, users] = await Promise.all([this.prisma.teamMember.findMany(), this.prisma.user.findMany({ where: { active: true }, select: { id: true, name: true } })]);
+    const taken = new Set(team.map((t) => t.userId).filter(Boolean));
+    const first = (s: string) => norm(s).split(/\s+/)[0];
+    let linked = 0;
+    for (const t of team.filter((x) => !x.userId)) {
+      let u = users.find((x) => norm(x.name) === norm(t.name));
+      if (!u) {
+        const same = users.filter((x) => first(x.name) === first(t.name));
+        const sameTeam = team.filter((x) => first(x.name) === first(t.name));
+        if (same.length === 1 && sameTeam.length === 1) u = same[0];
+      }
+      if (u && !taken.has(u.id)) {
+        await this.prisma.teamMember.update({ where: { id: t.id }, data: { userId: u.id } });
+        taken.add(u.id);
+        linked++;
+      }
+    }
+    return { linked };
+  }
+
+  /** Junta duas pessoas repetidas (ex.: "Fernando Oliveira" do Trello e "Fernando" da lista): os cartões passam para a que fica. */
+  async mergeMembers(fromId: string, intoId: string) {
+    if (fromId === intoId) throw new BadRequestException('Escolha outra pessoa.');
+    const [from, into] = await Promise.all([this.prisma.teamMember.findUnique({ where: { id: fromId } }), this.prisma.teamMember.findUnique({ where: { id: intoId } })]);
+    if (!from || !into) throw new NotFoundException('Pessoa não encontrada.');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.boardCard.updateMany({ where: { sellerId: fromId }, data: { sellerId: intoId } });
+      await tx.boardCard.updateMany({ where: { designerId: fromId }, data: { designerId: intoId } });
+      for (const c of await tx.boardCard.findMany({ where: { memberIds: { has: fromId } }, select: { id: true, memberIds: true, sellerId: true, designerId: true } })) {
+        const ids = [...new Set(c.memberIds.map((m) => (m === fromId ? intoId : m)))].filter((m) => m !== c.sellerId && m !== c.designerId);
+        await tx.boardCard.update({ where: { id: c.id }, data: { memberIds: ids } });
+      }
+      for (const col of await tx.boardColumn.findMany({ where: { ownerIds: { has: fromId } } })) {
+        await tx.boardColumn.update({ where: { id: col.id }, data: { ownerIds: [...new Set(col.ownerIds.map((m) => (m === fromId ? intoId : m)))] } });
+      }
+      await tx.boardNotification.updateMany({ where: { memberId: fromId }, data: { memberId: intoId } });
+      await tx.teamMember.delete({ where: { id: fromId } });
+      await tx.teamMember.update({
+        where: { id: intoId },
+        data: {
+          functions: [...new Set([...into.functions, ...from.functions])],
+          phone: into.phone ?? from.phone, userId: into.userId ?? from.userId, trelloId: into.trelloId ?? from.trelloId,
+        },
+      });
+    });
+    return { ok: true };
+  }
+
+  logins() {
+    return this.prisma.user.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, teamMember: { select: { id: true } } } });
+  }
+
+  // ---------- Avisos (sino) ----------
+
+  private async meMember(userId: string) {
+    return this.prisma.teamMember.findUnique({ where: { userId } });
+  }
+
+  async myNotifications(userId: string) {
+    const m = await this.meMember(userId);
+    if (!m) return { linked: false, unread: 0, items: [] };
+    const [items, unread] = await Promise.all([
+      this.prisma.boardNotification.findMany({
+        where: { memberId: m.id }, orderBy: { createdAt: 'desc' }, take: 60,
+        include: { card: { select: { id: true, number: true, title: true, column: { select: { name: true } } } } },
+      }),
+      this.prisma.boardNotification.count({ where: { memberId: m.id, readAt: null } }),
+    ]);
+    return { linked: true, unread, items };
+  }
+
+  async unreadCount(userId: string) {
+    const m = await this.meMember(userId);
+    return { unread: m ? await this.prisma.boardNotification.count({ where: { memberId: m.id, readAt: null } }) : 0 };
+  }
+
+  async markRead(userId: string, ids: string[] | null, cardId: string | null) {
+    const m = await this.meMember(userId);
+    if (!m) return { ok: true };
+    await this.prisma.boardNotification.updateMany({
+      where: { memberId: m.id, readAt: null, ...(ids ? { id: { in: ids } } : {}), ...(cardId ? { cardId } : {}) },
+      data: { readAt: new Date() },
+    });
+    return { ok: true };
+  }
+
+  // ---------- Ligação com o Dinabox ----------
+
+  /** Projetos já buscados do Dinabox, para escolher no cartão. */
+  async dinaboxProjects() {
+    const rows = await this.prisma.project.findMany({
+      where: { dinaboxImports: { some: {} } }, orderBy: { updatedAt: 'desc' }, take: 500,
+      select: { id: true, code: true, name: true, client: true },
+    });
+    const cards = await this.prisma.boardCard.findMany({ where: { dinaboxCode: { in: rows.map((r) => r.code) } }, select: { id: true, dinaboxCode: true, title: true } });
+    return rows.map((r) => ({ ...r, cards: cards.filter((c) => c.dinaboxCode === r.code).map((c) => ({ id: c.id, title: c.title })) }));
+  }
+
+  async cardsForProject(projectId: string) {
+    const p = await this.prisma.project.findUnique({ where: { id: projectId }, select: { code: true } });
+    if (!p) throw new NotFoundException('Projeto não encontrado.');
+    return this.prisma.boardCard.findMany({ where: { dinaboxCode: p.code }, select: { id: true, number: true, title: true, column: { select: { name: true } } } });
+  }
+
+  /** Cria o cartão do projeto do Dinabox (na 1ª coluna que não é de concluídos), já ligado pelo nº do Dinabox. */
+  async cardFromProject(projectId: string, values: boolean, userId: string) {
+    const p = await this.prisma.project.findUnique({ where: { id: projectId }, select: { code: true, name: true, client: true } });
+    if (!p) throw new NotFoundException('Projeto não encontrado.');
+    const existing = await this.prisma.boardCard.findFirst({ where: { dinaboxCode: p.code } });
+    if (existing) return this.card(existing.id, values);
+    const col = await this.prisma.boardColumn.findFirst({ where: { archived: false, done: false }, orderBy: { position: 'asc' } });
+    if (!col) throw new BadRequestException('O quadro ainda não tem colunas.');
+    return this.createCard({ columnId: col.id, title: p.client ? `${p.client} - ${p.name}` : p.name, clientName: p.client, dinaboxCode: p.code }, values, userId);
   }
 
   private cleanFunctions(v: unknown) {
@@ -408,7 +614,9 @@ export class BoardService {
     const name = String(body?.name ?? '').trim();
     if (!name) throw new BadRequestException('Informe o nome.');
     if (await this.findMember(name)) throw new BadRequestException(`"${name}" já está na equipe.`);
-    return this.prisma.teamMember.create({ data: { name: name.slice(0, 80), functions: this.cleanFunctions(body?.functions) } });
+    return this.prisma.teamMember.create({
+      data: { name: name.slice(0, 80), functions: this.cleanFunctions(body?.functions), phone: this.phone(body?.phone) ?? null, userId: (await this.userLink(body?.userId, null)) ?? null },
+    });
   }
 
   async updateMember(id: string, body: any) {
@@ -416,12 +624,22 @@ export class BoardService {
     if (typeof body?.name === 'string' && body.name.trim()) data.name = body.name.trim().slice(0, 80);
     if ('functions' in (body ?? {})) data.functions = this.cleanFunctions(body.functions);
     if (typeof body?.active === 'boolean') data.active = body.active;
+    const phone = this.phone(body?.phone);
+    if (phone !== undefined) data.phone = phone;
+    const userId = await this.userLink(body?.userId, id);
+    if (userId !== undefined) data.user = userId ? { connect: { id: userId } } : { disconnect: true };
     return this.prisma.teamMember.update({ where: { id }, data });
   }
 
-  private async findMember(name: string) {
+  private async findMember(name: string, byFirstName = false) {
     const all = await this.prisma.teamMember.findMany();
-    return all.find((m) => norm(m.name) === norm(name)) ?? null;
+    const exact = all.find((m) => norm(m.name) === norm(name));
+    if (exact || !byFirstName) return exact ?? null;
+    // "Fernando" da lista = "Fernando Oliveira" que veio do Trello, quando só existe um Fernando.
+    const first = (s: string) => norm(s).split(/\s+/)[0];
+    const words = norm(name).split(/\s+/);
+    const same = all.filter((m) => first(m.name) === words[0] && (words.length === 1 || norm(m.name).split(/\s+/).length === 1 || norm(m.name).startsWith(norm(name))));
+    return same.length === 1 ? same[0] : null;
   }
 
   /**
@@ -441,7 +659,7 @@ export class BoardService {
         skipped.push(line);
         continue;
       }
-      const ex = await this.findMember(name);
+      const ex = await this.findMember(name, true);
       if (ex) {
         await this.prisma.teamMember.update({ where: { id: ex.id }, data: { functions: [...new Set([...ex.functions, ...fns])], active: true } });
         updated++;
@@ -450,7 +668,8 @@ export class BoardService {
         created++;
       }
     }
-    return { created, updated, skipped };
+    const { linked } = await this.linkUsers();
+    return { created, updated, skipped, linked };
   }
 
   // ---------- Concluídos por mês ----------

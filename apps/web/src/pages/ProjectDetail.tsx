@@ -6,6 +6,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, isAvariaLot, Loading, LotKindBadge, StatusBadge } from '../ui';
 import { ProjectForm } from './Projects';
 import { Progress, ProjectSteps } from '../projects/Progress';
+import ProjectCardLink from '../board/ProjectCardLink';
 
 export default function ProjectDetail() {
   const { id } = useParams();
@@ -21,7 +22,10 @@ export default function ProjectDetail() {
     <>
       <div className="spread">
         <div><h1 style={{ marginBottom: 4 }}>Projeto {p.code}</h1><div className="muted">{p.name}{p.client ? ` · ${p.client}` : ''}</div></div>
-        {can('projects.manage') && <button onClick={() => setEditing(true)}>Editar</button>}
+        <div className="row">
+          <ProjectCardLink projectId={p.id} />
+          {can('projects.manage') && <button onClick={() => setEditing(true)}>Editar</button>}
+        </div>
       </div>
       {prog.data && <ProjectSteps p={prog.data} />}
       {p.notes && <div className="panel">{p.notes}</div>}

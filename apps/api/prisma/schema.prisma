@@ -47,6 +47,7 @@ model User {
   ticketFiles        TicketAttachment[]
   boardComments      BoardComment[]
   boardFiles         BoardAttachment[]
+  teamMember         TeamMember?
   ticketComments     TicketComment[]
   secondSidesSent    SecondSide[]       @relation("SecondSideCreatedBy")
   secondSidesDone    SecondSide[]       @relation("SecondSideDoneBy")
@@ -948,10 +949,16 @@ model TeamMember {
   // CHEFE, VENDEDOR, PROJETISTA, GERENTE_PRODUCAO, CHEFE_PRODUCAO, CNC, LAMINACAO, ALMOXARIFADO, MARKETING, MONTADOR, ELETRICISTA, PINTOR
   functions String[] @default([])
   active    Boolean  @default(true)
+  // WhatsApp (só dígitos, com 55 e DDD) para os avisos do quadro.
+  phone     String?
+  // Login no sistema (quando a pessoa usa o sistema): recebe os avisos no sino.
+  userId    String?  @unique
+  user      User?    @relation(fields: [userId], references: [id])
   trelloId  String?  @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  notifications BoardNotification[]
   cardsSold     BoardCard[] @relation("CardSeller")
   cardsDesigned BoardCard[] @relation("CardDesigner")
 }
@@ -1015,9 +1022,10 @@ model BoardCard {
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
-  checklists  BoardChecklist[]
-  comments    BoardComment[]
-  attachments BoardAttachment[]
+  checklists    BoardChecklist[]
+  comments      BoardComment[]
+  attachments   BoardAttachment[]
+  notifications BoardNotification[]
 
   @@index([columnId, position])
   @@index([completedAt])
@@ -1075,4 +1083,20 @@ model BoardAttachment {
   createdAt   DateTime  @default(now())
 
   @@index([cardId])
+}
+
+// Aviso do quadro para uma pessoa da equipe (cartão movido, comentado, atribuído...). Aparece no sino de quem tem login.
+model BoardNotification {
+  id        String     @id @default(uuid())
+  memberId  String
+  member    TeamMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  cardId    String
+  card      BoardCard  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  kind      String // movido | comentario | atribuido | entrega | anexo | producao
+  text      String
+  actorName String?
+  readAt    DateTime?
+  createdAt DateTime   @default(now())
+
+  @@index([memberId, readAt])
 }

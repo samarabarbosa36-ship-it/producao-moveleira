@@ -110,3 +110,27 @@ describe('retalho do estoque (fillOne)', () => {
     expect(fillOne([items[2]], sheet, {})).toBeNull();
   });
 });
+
+describe('Formato real que não encosta nos cantos (erro "reading bin" na fábrica)', () => {
+  const S: OptSheet = { length: 2750, width: 1840, margin: 10, kerf: 6 };
+  // Peça em cruz: nenhum retângulo encosta ao mesmo tempo na esquerda e em cima/embaixo.
+  const cross = (key: string, L: number, W: number): OptItem => ({
+    key, length: L, width: W, rotation: 'none',
+    parts: [
+      { x: 0, y: W / 3, length: L, width: W / 3 },
+      { x: L / 3, y: 0, length: L / 3, width: W },
+    ],
+  });
+  it('não quebra e posiciona a peça (cabendo justo na chapa)', () => {
+    const r = optimize([cross('c1', 2730, 1820), cross('c2', 900, 600), cross('c3', 900, 600)], S);
+    expect(r.unplaced).toEqual([]);
+    const keys = r.sheets.flatMap((s) => s.placements.map((p) => p.key)).sort();
+    expect(keys).toEqual(['c1', 'c2', 'c3']);
+  });
+  it('estratégia de sobras e alternativas também', () => {
+    for (const strategy of ['min', 'offcuts', 'strips'] as const) {
+      const r = optimize([cross('c1', 2730, 1820), cross('c2', 1200, 900)], S, { strategy, alternative: 2 });
+      expect(r.sheets.flatMap((s) => s.placements.map((p) => p.key)).sort()).toEqual(['c1', 'c2']);
+    }
+  });
+});

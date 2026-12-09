@@ -142,6 +142,25 @@ class Bin {
     let best: { x: number; y: number; s1: number; s2: number } | null = null;
     const tried = new Set<string>();
     for (const f of this.free) {
+      // Peça inteira (caixa do formato) encostada nos cantos do espaço livre: acha lugar mesmo quando nenhum
+      // retângulo do formato encosta em dois lados da caixa (peça em cruz, em T, recortes no meio do lado).
+      const corners = o.w <= f.w + EPS && o.h <= f.h + EPS
+        ? [[f.x, f.y], [f.x + f.w - o.w, f.y], [f.x, f.y + f.h - o.h], [f.x + f.w - o.w, f.y + f.h - o.h]]
+        : [];
+      for (const [x, y] of corners) {
+        const id = `${Math.round(x * 100)},${Math.round(y * 100)}`;
+        if (tried.has(id) || x < -EPS || y < -EPS || x + o.w > this.W + EPS || y + o.h > this.H + EPS) continue;
+        tried.add(id);
+        if (!parts.every((p) => this.isFree({ x: x + p.x, y: y + p.y, w: p.w, h: p.h }))) continue;
+        const short = Math.min(f.w - o.w, f.h - o.h);
+        const long = Math.max(f.w - o.w, f.h - o.h);
+        let s1: number, s2: number;
+        if (rule === 'bssf') [s1, s2] = [short, long];
+        else if (rule === 'blsf') [s1, s2] = [long, short];
+        else if (rule === 'baf') [s1, s2] = [f.w * f.h - o.w * o.h, short];
+        else [s1, s2] = [x + o.w, y];
+        if (!best || s1 < best.s1 - EPS || (Math.abs(s1 - best.s1) <= EPS && s2 < best.s2 - EPS)) best = { x, y, s1, s2 };
+      }
       for (const c of parts) {
         if (c.w > f.w + EPS || c.h > f.h + EPS) continue;
         for (const x of [f.x - c.x, f.x + f.w - c.x - c.w]) {
@@ -289,9 +308,17 @@ const better = (a: { s1: number; s2: number }, b: { s1: number; s2: number } | n
 
 function bestIn(bin: Bin, item: OptItem, kerf: number, rule: Rule, current: Choice | null, only?: Orient[]): Choice | null {
   let best = current;
-  for (const o of only ?? orientations(item, kerf)) {
+  const list = only ?? orientations(item, kerf);
+  for (const o of list) {
     const p = o.parts ? bin.findShape(o, rule) : bin.findPosition(o.w, o.h, rule);
     if (p && better(p, best)) best = { bin, item, x: p.x, y: p.y, o, s1: p.s1, s2: p.s2 };
+  }
+  // Garantia: numa chapa vazia a peça sempre entra, nem que seja ocupando a caixa inteira (retângulo) do formato.
+  if (!best && !bin.placed.length) {
+    for (const o of list) {
+      const p = bin.findPosition(o.w, o.h, rule);
+      if (p && better(p, best)) best = { bin, item, x: p.x, y: p.y, o: { ...o, parts: null }, s1: p.s1, s2: p.s2 };
+    }
   }
   return best;
 }
@@ -307,7 +334,8 @@ function pack(items: OptItem[], W: number, H: number, kerf: number, rule: Rule):
       bins.push(bin);
       best = bestIn(bin, item, kerf, rule, null);
     }
-    best!.bin.place(item.key, best!.x, best!.y, best!.o);
+    if (!best) throw new Error(`A peça ${item.key} não coube numa chapa vazia.`);
+    best.bin.place(item.key, best.x, best.y, best.o);
   }
   return bins;
 }
@@ -328,7 +356,10 @@ function packGlobal(items: OptItem[], W: number, H: number, kerf: number, rule: 
         const c = bestIn(bin, item, kerf, rule, null);
         if (c && (better(c, best) || (best && Math.abs(c.s1 - best.s1) <= EPS && Math.abs(c.s2 - best.s2) <= EPS && c.o.area > best.o.area))) best = c;
       }
-      if (!best) break;
+      if (!best) {
+        if (!bin.placed.length) { bins.pop(); return bins.concat(pack(left, W, H, kerf, rule)); }
+        break;
+      }
       bin.place(best.item.key, best.x, best.y, best.o);
       left = left.filter((i) => i !== best!.item);
     }

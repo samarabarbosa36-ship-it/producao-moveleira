@@ -55,3 +55,15 @@ describe('valor e data da venda no título do Trello', () => {
     expect(trelloCreated('x')).toBeNull();
   });
 });
+
+import { nameFromTitle } from '../src/crm/crm.service';
+describe('nome do cliente no título do cartão', () => {
+  it('pega o começo do título', () => {
+    expect(nameFromTitle('VALERIA MARIA VINHAL - LOTE 01 -> SALA')).toBe('Valeria Maria Vinhal');
+    expect(nameFromTitle('Luísa mazzeo - Roupeiro')).toBe('Luísa mazzeo');
+    expect(nameFromTitle('KINROSS -(MATHEUS)')).toBe('Kinross');
+    expect(nameFromTitle('MD - PRISCILA FERNANDES - ORATÓRIO')).toBe('Priscila Fernandes');
+    expect(nameFromTitle('CIDA E ROSEMAR - PAINEL')).toBe('Cida e Rosemar');
+    expect(nameFromTitle('-')).toBeNull();
+  });
+});

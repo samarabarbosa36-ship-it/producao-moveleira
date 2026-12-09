@@ -38,28 +38,29 @@ model User {
   auditLogs          AuditLog[]
   imports            Import[]
   lotEvents          LotEvent[]
-  cutPlansCreated    CutPlan[]          @relation("CutPlanCreatedBy")
-  cutPlansApproved   CutPlan[]          @relation("CutPlanApprovedBy")
-  offcutsCreated     Offcut[]           @relation("OffcutCreatedBy")
+  cutPlansCreated    CutPlan[]           @relation("CutPlanCreatedBy")
+  cutPlansApproved   CutPlan[]           @relation("CutPlanApprovedBy")
+  offcutsCreated     Offcut[]            @relation("OffcutCreatedBy")
   damagesReported    Damage[]
-  ticketsRequested   Ticket[]           @relation("TicketRequestedBy")
-  ticketsAssigned    Ticket[]           @relation("TicketAssignee")
+  ticketsRequested   Ticket[]            @relation("TicketRequestedBy")
+  ticketsAssigned    Ticket[]            @relation("TicketAssignee")
   ticketFiles        TicketAttachment[]
   boardComments      BoardComment[]
   boardFiles         BoardAttachment[]
   teamMember         TeamMember?
+  clientInteractions ClientInteraction[] @relation("ClientInteractionUser")
   ticketComments     TicketComment[]
-  secondSidesSent    SecondSide[]       @relation("SecondSideCreatedBy")
-  secondSidesDone    SecondSide[]       @relation("SecondSideDoneBy")
+  secondSidesSent    SecondSide[]        @relation("SecondSideCreatedBy")
+  secondSidesDone    SecondSide[]        @relation("SecondSideDoneBy")
   dinaboxImports     DinaboxImport[]
   stockMovements     StockMovement[]
   pieceScans         PieceScan[]
-  volumesCreated     PackVolume[]       @relation("VolumeCreatedBy")
-  volumesClosed      PackVolume[]       @relation("VolumeClosedBy")
-  volumesShipped     PackVolume[]       @relation("VolumeShippedBy")
+  volumesCreated     PackVolume[]        @relation("VolumeCreatedBy")
+  volumesClosed      PackVolume[]        @relation("VolumeClosedBy")
+  volumesShipped     PackVolume[]        @relation("VolumeShippedBy")
   packItems          PackItem[]
-  approvalsRequested ProjectApproval[]  @relation("ApprovalRequestedBy")
-  approvalsDecided   ProjectApproval[]  @relation("ApprovalDecidedBy")
+  approvalsRequested ProjectApproval[]   @relation("ApprovalRequestedBy")
+  approvalsDecided   ProjectApproval[]   @relation("ApprovalDecidedBy")
 }
 
 model AuditLog {
@@ -790,7 +791,7 @@ model DinaboxSettings {
 
 // Chave e token da API do Trello, colados pelo administrador no sistema, para baixar os anexos dos cartões. Token criptografado.
 model TrelloSettings {
-  id          Int      @id @default(1)
+  id          Int       @id @default(1)
   apiKey      String
   tokenEnc    String
   memberName  String?
@@ -802,7 +803,7 @@ model TrelloSettings {
   lastSyncAt  DateTime?
   lastSync    Json?
   updatedById String?
-  updatedAt   DateTime @updatedAt
+  updatedAt   DateTime  @updatedAt
 }
 
 // Cada vez que um projeto é buscado no Dinabox (ou enviado como pedido.json) guardamos o JSON inteiro, sem mexer.
@@ -976,33 +977,35 @@ model TeamMember {
   updatedAt DateTime @updatedAt
 
   notifications BoardNotification[]
-  cardsSold     BoardCard[] @relation("CardSeller")
-  cardsDesigned BoardCard[] @relation("CardDesigner")
+  cardsSold     BoardCard[]         @relation("CardSeller")
+  cardsDesigned BoardCard[]         @relation("CardDesigner")
+  clients       Client[]            @relation("ClientSeller")
+  deals         Deal[]              @relation("DealSeller")
 }
 
 model BoardColumn {
-  id        String   @id @default(uuid())
-  name      String
-  position  Float
+  id         String   @id @default(uuid())
+  name       String
+  position   Float
   // Pessoas responsáveis pela etapa (ids de TeamMember).
-  ownerIds  String[] @default([])
-  color     String?
+  ownerIds   String[] @default([])
+  color      String?
   // Coluna de concluídos: o cartão que entra nela ganha a data de conclusão.
-  done      Boolean  @default(false)
+  done       Boolean  @default(false)
   // Eventos da produção que trazem o cartão para esta coluna sozinho (APROVACAO, APROVADO, RECUSADO, LOTE, CORTE, EMBALAGEM, CARREGADO).
   autoStages String[] @default([])
   // Campos que o cartão precisa ter para entrar nesta coluna (clientName, sellerId, designerId, saleValue, dueDate, dinaboxCode...).
-  required  String[] @default([])
+  required   String[] @default([])
   // Dias que o cartão pode ficar nesta coluna antes de aparecer "parado há X dias" (vazio = sem limite).
-  maxDays   Int?
+  maxDays    Int?
   // Entrar nesta coluna (ou em qualquer uma depois dela) = venda fechada: o cartão ganha a data da venda.
-  sale      Boolean  @default(false)
+  sale       Boolean  @default(false)
   // Coluna de perdidos/declinados: não conta como negociação nem venda.
-  lost      Boolean  @default(false)
-  archived  Boolean  @default(false)
-  trelloId  String?  @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  lost       Boolean  @default(false)
+  archived   Boolean  @default(false)
+  trelloId   String?  @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   cards BoardCard[]
 }
@@ -1015,48 +1018,53 @@ enum CardPriority {
 }
 
 model BoardCard {
-  id            String       @id @default(uuid())
-  number        Int          @unique @default(autoincrement())
-  columnId      String
-  column        BoardColumn  @relation(fields: [columnId], references: [id])
-  position      Float
-  title         String
-  clientName    String?
-  phone         String?
-  city          String?
-  environments  String[]     @default([])
-  sellerId      String?
-  seller        TeamMember?  @relation("CardSeller", fields: [sellerId], references: [id])
-  designerId    String?
-  designer      TeamMember?  @relation("CardDesigner", fields: [designerId], references: [id])
+  id           String       @id @default(uuid())
+  number       Int          @unique @default(autoincrement())
+  columnId     String
+  column       BoardColumn  @relation(fields: [columnId], references: [id])
+  position     Float
+  title        String
+  clientName   String?
+  phone        String?
+  city         String?
+  environments String[]     @default([])
+  sellerId     String?
+  seller       TeamMember?  @relation("CardSeller", fields: [sellerId], references: [id])
+  designerId   String?
+  designer     TeamMember?  @relation("CardDesigner", fields: [designerId], references: [id])
   // Outras pessoas no cartão (ids de TeamMember).
-  memberIds     String[]     @default([])
-  materials     String?
-  handles       String?
-  hardware      String?
-  description   String?
-  dinaboxCode   String?
+  memberIds    String[]     @default([])
+  materials    String?
+  handles      String?
+  hardware     String?
+  description  String?
+  dinaboxCode  String?
   // Valor e pagamento: só chefes e vendedores veem (permissão board.values).
-  saleValue     Decimal?     @db.Decimal(14, 2)
+  saleValue    Decimal?     @db.Decimal(14, 2)
   // Quanto do valor do contrato já foi recebido (o resto aparece em "a receber" no painel de vendas).
-  paidValue     Decimal?     @db.Decimal(14, 2)
+  paidValue    Decimal?     @db.Decimal(14, 2)
   // Data em que a venda fechou (entrou na coluna de venda ou foi informada no cartão).
-  soldAt        DateTime?
-  paymentTerms  String?
-  dueDate       DateTime?    @db.Date
-  priority      CardPriority @default(NORMAL)
-  labels        String[]     @default([])
-  completedAt   DateTime?
+  soldAt       DateTime?
+  paymentTerms String?
+  dueDate      DateTime?    @db.Date
+  priority     CardPriority @default(NORMAL)
+  labels       String[]     @default([])
+  completedAt  DateTime?
   // Quando entrou na coluna atual (para "parado há X dias").
-  enteredAt     DateTime     @default(now())
-  archived      Boolean      @default(false)
-  trelloId      String?      @unique
-  trelloUrl     String?
+  enteredAt    DateTime     @default(now())
+  archived     Boolean      @default(false)
+  trelloId     String?      @unique
+  trelloUrl    String?
   // Lista do Trello e campos do cartão na última sincronização: só o que mudar no Trello depois disso é trazido.
-  trelloListId  String?
-  trelloSnap    Json?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  trelloListId String?
+  trelloSnap   Json?
+  // Cliente do CRM e atendimento que virou este projeto.
+  clientId     String?
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  dealId       String?      @unique
+  deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
   checklists    BoardChecklist[]
   comments      BoardComment[]
@@ -1140,4 +1148,82 @@ model BoardNotification {
   createdAt DateTime   @default(now())
 
   @@index([memberId, readAt])
+}
+
+// ---------- CRM ----------
+
+// Cliente (pessoa ou empresa). Um cliente pode ter vários atendimentos e vários projetos no quadro.
+model Client {
+  id          String      @id @default(uuid())
+  number      Int         @unique @default(autoincrement())
+  name        String
+  kind        String      @default("PF") // PF ou PJ
+  phone       String? // só dígitos com 55 (WhatsApp)
+  phone2      String?
+  email       String?
+  document    String? // CPF/CNPJ
+  city        String?
+  address     String?
+  source      String? // de onde veio: Instagram, Indicação, Loja, Arquiteto...
+  sellerId    String?
+  seller      TeamMember? @relation("ClientSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  tags        String[]    @default([])
+  notes       String?
+  birthday    DateTime?   @db.Date
+  archived    Boolean     @default(false)
+  createdById String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  deals        Deal[]
+  interactions ClientInteraction[]
+  cards        BoardCard[]
+
+  @@index([name])
+  @@index([phone])
+}
+
+// Atendimento (oportunidade): do primeiro contato até virar projeto (ganho) ou ser perdido.
+model Deal {
+  id          String      @id @default(uuid())
+  number      Int         @unique @default(autoincrement())
+  clientId    String
+  client      Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  title       String // ambientes / o que o cliente quer
+  stage       String      @default("NOVO") // NOVO, CONTATO, VISITA, PROJETO, PROPOSTA, NEGOCIACAO, GANHO, PERDIDO
+  position    Float       @default(0)
+  value       Decimal?    @db.Decimal(14, 2)
+  sellerId    String?
+  seller      TeamMember? @relation("DealSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  source      String?
+  nextAt      DateTime? // próximo retorno combinado
+  nextText    String?
+  lostReason  String?
+  closedAt    DateTime?
+  stageAt     DateTime    @default(now())
+  createdById String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  card         BoardCard?
+  interactions ClientInteraction[]
+
+  @@index([stage])
+  @@index([nextAt])
+}
+
+// Histórico de contatos com o cliente: ligação, WhatsApp, visita, e-mail, anotação, e o que o sistema registra (etapa mudou, virou projeto).
+model ClientInteraction {
+  id       String   @id @default(uuid())
+  clientId String
+  client   Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  dealId   String?
+  deal     Deal?    @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  type     String // LIGACAO, WHATSAPP, VISITA, EMAIL, ANOTACAO, SISTEMA
+  text     String
+  userId   String?
+  user     User?    @relation("ClientInteractionUser", fields: [userId], references: [id], onDelete: SetNull)
+  at       DateTime @default(now())
+
+  @@index([clientId, at])
 }

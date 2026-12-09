@@ -4,6 +4,7 @@ import { api, getToken } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ProjectSteps } from '../projects/Progress';
+import { ClientSearch } from '../crm/common';
 import { ErrorBox, Loading } from '../ui';
 import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
@@ -47,6 +48,7 @@ type Full = {
   handles: string | null; hardware: string | null; description: string | null; dinaboxCode: string | null; saleValue: number | null;
   paymentTerms: string | null; paidValue: number | null; soldAt: string | null; dueDate: string | null; priority: Priority; labels: string[]; archived: boolean; trelloUrl: string | null;
   createdAt: string; completedAt: string | null; projectId: string | null;
+  client: { id: string; number: number; name: string } | null; deal: { id: string; number: number; stage: string } | null;
   approval: Approval | null;
   column: { id: string; name: string; done: boolean };
   checklists: { id: string; name: string; items: Item[] }[];
@@ -175,6 +177,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
               <div className="cm-main">
                 <fieldset disabled={!manage} className="cm-fields">
                   <h3>Cliente e projeto</h3>
+                  {can('crm.view') && <CrmLink c={c} manage={can('crm.manage') && manage} reload={reload} />}
                   <div className="form-grid">
                     <label className="f">Cliente<input value={f.clientName} onChange={(e) => set('clientName', e.target.value)} /></label>
                     <label className="f">Telefone<input value={f.phone} onChange={(e) => set('phone', e.target.value)} placeholder="(34) 9…" /></label>
@@ -381,5 +384,29 @@ function Comments({ c, act }: { c: Full; act: (fn: () => Promise<unknown>) => vo
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Ligação do cartão com o cliente do CRM. */
+function CrmLink({ c, manage, reload }: { c: Full; manage: boolean; reload: () => void }) {
+  const [pick, setPick] = useState(false);
+  if (c.client) {
+    return (
+      <p className="small" style={{ margin: '0 0 8px' }}>
+        Cliente no CRM: <Link to={`/crm/clientes/${c.client.id}${c.deal ? `?atendimento=${c.deal.id}` : ''}`}>#{c.client.number} {c.client.name} →</Link>
+        {manage && <> · <button className="link small" onClick={() => api.patch(`/crm/cartao/${c.id}`, { clientId: null }).then(reload)}>desligar</button></>}
+      </p>
+    );
+  }
+  if (!manage) return null;
+  return (
+    <div className="small" style={{ margin: '0 0 8px' }}>
+      {pick ? (
+        <>
+          <ClientSearch onPick={(x) => api.patch(`/crm/cartao/${c.id}`, { clientId: x.id }).then(() => { setPick(false); reload(); })} />
+          <button className="link small" onClick={() => setPick(false)}>cancelar</button>
+        </>
+      ) : <button className="link small" onClick={() => setPick(true)}>Ligar a um cliente do CRM</button>}
+    </div>
   );
 }

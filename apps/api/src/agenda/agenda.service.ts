@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { BoardEventsService } from '../board/board-events.service';
+import { ServiceCaseService } from '../service/service.service';
 
 /** Tipos de compromisso da agenda. */
 export const KINDS: Record<string, string> = {
@@ -67,12 +68,18 @@ const include = {
   card: { select: { id: true, number: true, title: true, dinaboxCode: true, column: { select: { name: true } } } },
   project: { select: { id: true, code: true, name: true } },
   client: { select: { id: true, number: true, name: true } },
+  serviceCase: { select: { id: true, number: true, title: true, status: true } },
 } satisfies Prisma.ScheduleEventInclude;
 type Ev = Prisma.ScheduleEventGetPayload<{ include: typeof include }>;
 
 @Injectable()
 export class AgendaService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly events: BoardEventsService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly events: BoardEventsService,
+    private readonly service: ServiceCaseService,
+  ) {}
 
   private me(userId: string) {
     return this.prisma.teamMember.findUnique({ where: { userId } });
@@ -193,27 +200,33 @@ export class AgendaService {
     const endDate = day(b?.endDate, 'Data final') ?? null;
     if (endDate && +endDate < +date) throw new BadRequestException('O último dia vem antes do primeiro.');
 
+    // Chamado de assistência: a visita herda o cartão, o cliente e o endereço dele.
+    const sc = b?.serviceCaseId ? await this.prisma.serviceCase.findUnique({ where: { id: String(b.serviceCaseId) } }) : null;
+    if (b?.serviceCaseId && !sc) throw new BadRequestException('Chamado de assistência não encontrado.');
+    if (sc && !b?.cardId && sc.cardId) b = { ...b, cardId: sc.cardId };
     // Cartão do quadro: completa cliente, telefone, cidade, projeto e endereço.
     let card: { id: string; title: string; clientName: string | null; phone: string | null; city: string | null; clientId: string | null; dinaboxCode: string | null } | null = null;
     if (b?.cardId) {
       card = await this.prisma.boardCard.findUnique({ where: { id: String(b.cardId) }, select: { id: true, title: true, clientName: true, phone: true, city: true, clientId: true, dinaboxCode: true } });
       if (!card) throw new BadRequestException('Cartão não encontrado.');
     }
-    const clientId = b?.clientId ? String(b.clientId) : card?.clientId ?? null;
+    const clientId = b?.clientId ? String(b.clientId) : sc?.clientId ?? card?.clientId ?? null;
     const client = clientId ? await this.prisma.client.findUnique({ where: { id: clientId } }) : null;
     if (clientId && !client) throw new BadRequestException('Cliente não encontrado.');
     const project = card?.dinaboxCode ? await this.prisma.project.findUnique({ where: { code: card.dinaboxCode }, select: { id: true } }) : null;
-    const title = txt(b?.title, 160) ?? card?.title ?? client?.name;
+    const title = txt(b?.title, 160) ?? (sc ? `Assistência #${sc.number}: ${sc.title}` : null) ?? card?.title ?? client?.name;
     if (!title) throw new BadRequestException('Escreva o que é (ou escolha o cartão do quadro).');
 
     const ev = await this.prisma.scheduleEvent.create({
       data: {
         kind, date, endDate, time: this.time(b?.time) ?? null, title,
-        cardId: card?.id ?? null, projectId: project?.id ?? null, clientId: client?.id ?? null,
-        clientName: txt(b?.clientName, 120) ?? card?.clientName ?? client?.name ?? null,
-        phone: phone(b?.phone) ?? card?.phone ?? client?.phone ?? null,
-        address: txt(b?.address, 300) ?? client?.address ?? null,
-        city: txt(b?.city, 80) ?? card?.city ?? client?.city ?? null,
+        cardId: card?.id ?? null, clientId: client?.id ?? null,
+        clientName: txt(b?.clientName, 120) ?? sc?.clientName ?? card?.clientName ?? client?.name ?? null,
+        phone: phone(b?.phone) ?? sc?.phone ?? card?.phone ?? client?.phone ?? null,
+        address: txt(b?.address, 300) ?? sc?.address ?? client?.address ?? null,
+        city: txt(b?.city, 80) ?? sc?.city ?? card?.city ?? client?.city ?? null,
+        serviceCaseId: sc?.id ?? null,
+        projectId: project?.id ?? sc?.projectId ?? null,
         memberIds: (await this.memberIds(b?.memberIds)) ?? [],
         vehicle: txt(b?.vehicle, 60) ?? null,
         notes: txt(b?.notes, 2000) ?? null,
@@ -225,6 +238,7 @@ export class AgendaService {
     const text = `${KINDS[kind]} agendada para ${when(ev.date, ev.endDate, ev.time)}${who}.`;
     if (ev.cardId) await this.events.cardEvent(ev.cardId, text, actor);
     if (ev.clientId) await this.prisma.clientInteraction.create({ data: { clientId: ev.clientId, type: 'SISTEMA', text, userId } });
+    await this.service.fromAgenda(ev, when(ev.date, ev.endDate, ev.time), userId);
     await this.audit.log({ userId, action: 'agendar', entity: 'schedule', entityId: ev.id, details: { tipo: kind, data: iso(date), titulo: title } });
     return this.get(ev.id);
   }
@@ -309,6 +323,7 @@ export class AgendaService {
     const actor = await this.events.actor(userId);
     if (r.cardId) await this.events.cardEvent(r.cardId, text, actor, stage);
     if (r.clientId && status !== 'EM_ANDAMENTO') await this.prisma.clientInteraction.create({ data: { clientId: r.clientId, type: 'SISTEMA', text, userId } });
+    await this.service.fromAgenda(r, when(r.date, r.endDate, r.time), userId);
     await this.audit.log({ userId, action: 'situacao-agenda', entity: 'schedule', entityId: id, details: { de: ev.status, para: status } });
     return this.get(id);
   }

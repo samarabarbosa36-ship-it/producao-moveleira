@@ -151,6 +151,7 @@ model Project {
   approvals      ProjectApproval[]
   volumes        PackVolume[]
   schedules      ScheduleEvent[]
+  serviceCases   ServiceCase[]
 }
 
 // Modelo de importação reutilizável: campo do sistema -> nomes de coluna aceitos.
@@ -567,6 +568,9 @@ model Damage {
   replacementLot   Lot?         @relation("DamageReplacementLot", fields: [replacementLotId], references: [id])
   reportedById     String
   reportedBy       User         @relation(fields: [reportedById], references: [id])
+  // Peça pedida por um chamado de assistência (pós-venda).
+  serviceCaseId    String?
+  serviceCase      ServiceCase? @relation(fields: [serviceCaseId], references: [id], onDelete: SetNull)
   createdAt        DateTime     @default(now())
 
   @@index([status, lotId])
@@ -985,6 +989,7 @@ model TeamMember {
   cardsSold     BoardCard[]         @relation("CardSeller")
   cardsDesigned BoardCard[]         @relation("CardDesigner")
   clients       Client[]            @relation("ClientSeller")
+  serviceCases  ServiceCase[]       @relation("ServiceResponsible")
   deals         Deal[]              @relation("DealSeller")
 }
 
@@ -1079,6 +1084,7 @@ model BoardCard {
   attachments   BoardAttachment[]
   notifications BoardNotification[]
   schedules     ScheduleEvent[]
+  serviceCases  ServiceCase[]
 
   @@index([columnId, position])
   @@index([completedAt])
@@ -1188,6 +1194,7 @@ model Client {
   interactions ClientInteraction[]
   cards        BoardCard[]
   schedules    ScheduleEvent[]
+  serviceCases ServiceCase[]
 
   @@index([name])
   @@index([phone])
@@ -1242,38 +1249,113 @@ model ClientInteraction {
 
 // Compromisso da agenda: entrega, montagem, assistência ou medição na casa do cliente.
 model ScheduleEvent {
-  id          String     @id @default(uuid())
-  number      Int        @unique @default(autoincrement())
-  kind        String // ENTREGA, MONTAGEM, ASSISTENCIA, MEDICAO
-  status      String     @default("AGENDADO") // AGENDADO, EM_ANDAMENTO, CONCLUIDO, PENDENCIA, CANCELADO
-  date        DateTime   @db.Date
+  id            String       @id @default(uuid())
+  number        Int          @unique @default(autoincrement())
+  kind          String // ENTREGA, MONTAGEM, ASSISTENCIA, MEDICAO
+  status        String       @default("AGENDADO") // AGENDADO, EM_ANDAMENTO, CONCLUIDO, PENDENCIA, CANCELADO
+  date          DateTime     @db.Date
   // Último dia, quando a montagem leva mais de um dia.
-  endDate     DateTime?  @db.Date
-  time        String? // "08:00"
-  title       String
-  cardId      String?
-  card        BoardCard? @relation(fields: [cardId], references: [id], onDelete: SetNull)
-  projectId   String?
-  project     Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
-  clientId    String?
-  client      Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  clientName  String?
-  phone       String?
-  address     String?
-  city        String?
+  endDate       DateTime?    @db.Date
+  time          String? // "08:00"
+  title         String
+  cardId        String?
+  card          BoardCard?   @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  projectId     String?
+  project       Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  clientId      String?
+  client        Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientName    String?
+  phone         String?
+  address       String?
+  city          String?
   // Montadores / motorista (ids de TeamMember).
-  memberIds   String[]   @default([])
-  vehicle     String?
-  notes       String?
+  memberIds     String[]     @default([])
+  vehicle       String?
+  notes         String?
   // O que foi feito / o que ficou pendente, escrito ao concluir.
-  doneNote    String?
-  startedAt   DateTime?
-  doneAt      DateTime?
-  createdById String?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  doneNote      String?
+  startedAt     DateTime?
+  doneAt        DateTime?
+  // Visita de um chamado de assistência.
+  serviceCaseId String?
+  serviceCase   ServiceCase? @relation(fields: [serviceCaseId], references: [id], onDelete: SetNull)
+  createdById   String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   @@index([date])
   @@index([cardId])
   @@index([status])
+}
+
+// ---------- Pós-venda e assistência ----------
+
+// Chamado do cliente depois da entrega: ajuste, peça faltando ou danificada, defeito, ou a visita de pós-venda.
+model ServiceCase {
+  id            String      @id @default(uuid())
+  number        Int         @unique @default(autoincrement())
+  type          String // AJUSTE, PECA_FALTANDO, PECA_DANIFICADA, DEFEITO, POS_VENDA, OUTRO
+  status        String      @default("ABERTO") // ABERTO, AGENDADO, AGUARDANDO_PECA, RESOLVIDO, CANCELADO
+  priority      String      @default("NORMAL") // NORMAL, URGENTE
+  title         String
+  description   String?
+  // Em garantia: o serviço não é cobrado.
+  warranty      Boolean     @default(false)
+  source        String? // como chegou: WhatsApp, ligação, montador, visita...
+  cardId        String?
+  card          BoardCard?  @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  projectId     String?
+  project       Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  clientId      String?
+  client        Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientName    String?
+  phone         String?
+  address       String?
+  city          String?
+  responsibleId String?
+  responsible   TeamMember? @relation("ServiceResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  resolution    String?
+  resolvedAt    DateTime?
+  createdById   String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  notes   ServiceNote[]
+  files   ServiceFile[]
+  events  ScheduleEvent[]
+  damages Damage[]
+
+  @@index([status])
+  @@index([cardId])
+  @@index([clientId])
+}
+
+// Histórico do chamado: comentários e o que o sistema registra (status, visita, peça).
+model ServiceNote {
+  id         String      @id @default(uuid())
+  caseId     String
+  case       ServiceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  userId     String?
+  authorName String?
+  type       String      @default("comentario") // comentario, status, sistema
+  text       String
+  createdAt  DateTime    @default(now())
+
+  @@index([caseId])
+}
+
+// Foto, áudio ou arquivo do chamado (o cliente manda pelo WhatsApp), guardado no banco.
+model ServiceFile {
+  id          String      @id @default(uuid())
+  caseId      String
+  case        ServiceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  kind        String // FOTO, AUDIO, ARQUIVO
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  content     Bytes
+  createdById String
+  createdAt   DateTime    @default(now())
+
+  @@index([caseId])
 }

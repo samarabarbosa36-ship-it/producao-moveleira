@@ -6,6 +6,7 @@ import { useLoad } from '../hooks';
 import { ProjectSteps } from '../projects/Progress';
 import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
+import { ServiceBox } from '../service/CardService';
 import { CancelledBanner, CancelProjectButton } from '../projects/CancelProject';
 import { ErrorBox, Loading } from '../ui';
 import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
@@ -244,6 +245,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                   )}
                 </section>
                 {can('agenda.view') && <CardAgenda key={c.cancelledAt ?? 'ativo'} card={c} reloadCard={reload} />}
+                {can('service.view') && <ServiceBox cardId={c.id} label={`#${c.number} ${c.title}`} />}
                 <Attachments c={c} manage={manage} act={act} />
                 <Comments c={c} act={act} />
                 <section className="small muted">

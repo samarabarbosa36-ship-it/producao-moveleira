@@ -42,6 +42,10 @@ import { TrelloFilesService } from './board/trello-files.service';
 import { TrelloSyncService } from './board/trello-sync.service';
 import { CrmService } from './crm/crm.service';
 import { CrmController } from './crm/crm.controller';
+import { AgendaService } from './agenda/agenda.service';
+import { AgendaController } from './agenda/agenda.controller';
+import { ProjectCancelService } from './projects/cancel.service';
+import { ProjectCancelController } from './projects/cancel.controller';
 
 const secret = process.env.JWT_SECRET;
 if (!secret) throw new Error('Defina a variável JWT_SECRET.');
@@ -52,8 +56,8 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
     AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, CutPlansController,
     OffcutsController, LabelsController, MachinesController, DamagesController, TicketsController, OtherSideController,
-    CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController,
+    CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, AgendaController, ProjectCancelController,
   ],
-  providers: [PrismaService, AuditService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [PrismaService, AuditService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, AgendaService, ProjectCancelService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

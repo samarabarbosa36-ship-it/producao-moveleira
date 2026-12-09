@@ -115,6 +115,8 @@ export class ApprovalsService {
 
   /** Envia o projeto (última versão buscada no Dinabox) para os chefes aprovarem. */
   async request(projectId: string, b: { price: number | null; deliveryDate: string | null; note: string | null }, userId: string) {
+    const proj = await this.prisma.project.findUnique({ where: { id: projectId }, select: { cancelledAt: true } });
+    if (proj?.cancelledAt) throw new BadRequestException('Este projeto foi cancelado. Reative o projeto antes de mandar para aprovação.');
     const open = await this.prisma.projectApproval.findFirst({ where: { projectId, status: { in: ['PENDENTE', 'APROVADO'] } } });
     if (open) throw new BadRequestException(open.status === 'PENDENTE' ? 'Este projeto já está aguardando aprovação.' : 'Este projeto já foi aprovado. Para mandar de novo, estorne a aprovação.');
     const { importId, items } = await this.boughtItems(projectId);

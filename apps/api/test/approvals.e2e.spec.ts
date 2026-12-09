@@ -159,4 +159,50 @@ describe('Aprovação de projetos (banco real)', () => {
     await api().patch(`/api/users/${adm!.id}`).set(as('adm')).send({ phone: '' }).expect(200);
     expect((await prisma.user.findUnique({ where: { id: adm!.id } }))!.phone).toBeNull();
   });
+
+  it('cancelar projeto: cliente desistiu', async () => {
+    const proj = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
+    // Aprovado de novo (baixa do estoque) e com lote criado do Dinabox.
+    const ap = (await api().post('/api/approvals').set(as('proj')).send({ projectId }).expect(201)).body;
+    await api().post(`/api/approvals/${ap.id}/approve`).set(as('adm')).send({}).expect(201);
+    expect(await stockOf('PAR40X45')).toBe(3852 - 60);
+    const imp = (await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [projectId], lotCode: '950' }).expect(201)).body;
+    // Lote já criado (como se a importação tivesse sido confirmada).
+    await prisma.lot.create({ data: { code: '950', projectId, importId: imp.importId } });
+    // Quadro: coluna de perdidos, cartão com o nº do Dinabox, cliente e atendimento no CRM, montagem na agenda.
+    const fila = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Fila de corte' }).expect(201)).body;
+    const decl = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Declinados', lost: true }).expect(201)).body;
+    const d = (await api().post('/api/crm/atendimentos').set(as('adm')).send({ client: { name: 'Carla' }, title: 'Cozinha' }).expect(201)).body;
+    await api().post(`/api/crm/atendimentos/${d.id}/projeto`).set(as('adm')).send({}).expect(201);
+    const card = await prisma.boardCard.findUniqueOrThrow({ where: { dealId: d.id } });
+    await prisma.boardCard.update({ where: { id: card.id }, data: { dinaboxCode: proj.code, columnId: fila.id } });
+    await api().post('/api/agenda').set(as('adm')).send({ kind: 'MONTAGEM', date: '2026-12-20', cardId: card.id }).expect(201);
+
+    // Projetista e gestor não cancelam.
+    await api().get(`/api/cancelamento?cartao=${card.id}`).set(as('proj')).expect(403);
+    const prev = (await api().get(`/api/cancelamento?cartao=${card.id}`).set(as('adm')).expect(200)).body;
+    expect(prev).toMatchObject({ cancelled: false, lostColumn: 'Declinados', project: { id: projectId }, approval: { status: 'APROVADO' }, agenda: 1, deals: 1, piecesScanned: 0 });
+    expect(prev.lots.map((l: any) => [l.code, l.cancel])).toEqual([['950', true]]);
+    await api().post('/api/cancelamento').set(as('adm')).send({ cardId: card.id }).expect(400); // sem motivo
+
+    const r = (await api().post('/api/cancelamento').set(as('adm')).send({ cardId: card.id, reason: 'Cliente desistiu da cozinha', returnStock: true }).expect(201)).body;
+    expect(r.done).toEqual(expect.arrayContaining(['aprovação desfeita e material devolvido ao estoque', '1 lote(s) cancelado(s): 950', '1 compromisso(s) da agenda cancelado(s)']));
+    expect(await stockOf('PAR40X45')).toBe(3852);
+    expect((await prisma.lot.findFirstOrThrow({ where: { code: '950' } })).status).toBe('CANCELADO');
+    const c2 = await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } });
+    expect(c2).toMatchObject({ columnId: decl.id, cancelReason: 'Cliente desistiu da cozinha' });
+    expect(c2.labels).toContain('CANCELADO');
+    expect((await prisma.deal.findUniqueOrThrow({ where: { id: d.id } }))).toMatchObject({ stage: 'PERDIDO', lostReason: 'Cliente desistiu: Cliente desistiu da cozinha' });
+    expect((await prisma.scheduleEvent.findFirstOrThrow({ where: { cardId: card.id } })).status).toBe('CANCELADO');
+    // Cancelado não vai para aprovação, não aparece no acompanhamento e não cancela duas vezes.
+    await api().post('/api/approvals').set(as('proj')).send({ projectId }).expect(400);
+    expect((await api().get('/api/projects/progress').set(as('adm')).expect(200)).body.map((p: any) => p.project.id)).not.toContain(projectId);
+    await api().post('/api/cancelamento').set(as('adm')).send({ projectId, reason: 'de novo' }).expect(400);
+
+    // Reativar: volta a poder pedir aprovação; tira a etiqueta.
+    const re = (await api().post('/api/cancelamento/reativar').set(as('adm')).send({ projectId }).expect(201)).body;
+    expect(re.cancelled).toBe(false);
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } })).labels).not.toContain('CANCELADO');
+    await api().post('/api/approvals').set(as('proj')).send({ projectId }).expect(201);
+  });
 });

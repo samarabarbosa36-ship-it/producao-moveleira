@@ -5,6 +5,8 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ProjectSteps } from '../projects/Progress';
 import { ClientSearch } from '../crm/common';
+import { CardAgenda } from '../agenda/CardAgenda';
+import { CancelledBanner, CancelProjectButton } from '../projects/CancelProject';
 import { ErrorBox, Loading } from '../ui';
 import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
@@ -45,6 +47,7 @@ function ApprovalBox({ c, manage, dirty, act }: { c: Full; manage: boolean; dirt
 type Full = {
   id: string; number: number; columnId: string; title: string; clientName: string | null; phone: string | null; city: string | null;
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null;
+  cancelledAt: string | null; cancelReason: string | null;
   handles: string | null; hardware: string | null; description: string | null; dinaboxCode: string | null; saleValue: number | null;
   paymentTerms: string | null; paidValue: number | null; soldAt: string | null; dueDate: string | null; priority: Priority; labels: string[]; archived: boolean; trelloUrl: string | null;
   createdAt: string; completedAt: string | null; projectId: string | null;
@@ -160,6 +163,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                   {c.labels.map((l) => <LabelChip key={l} name={l} />)}
                   {c.archived && <span className="badge warn">Arquivado</span>}
                 </div>
+                {c.cancelledAt && <CancelledBanner reason={c.cancelReason} cardId={c.id} onChanged={() => { reload(); onChanged?.(); }} />}
               </div>
               <div className="row" style={{ alignItems: 'center' }}>
                 {manage && (
@@ -238,6 +242,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                     <p className="muted small">{c.dinaboxCode ? `O projeto ${c.dinaboxCode} ainda não foi buscado do Dinabox no sistema.` : 'Preencha o nº do Dinabox para acompanhar aqui o corte, a montagem e a entrega.'}</p>
                   )}
                 </section>
+                {can('agenda.view') && <CardAgenda key={c.cancelledAt ?? 'ativo'} card={c} reloadCard={reload} />}
                 <Attachments c={c} manage={manage} act={act} />
                 <Comments c={c} act={act} />
                 <section className="small muted">
@@ -245,6 +250,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                   {manage && (
                     <div style={{ marginTop: 8 }}>
                       <button className="link" onClick={() => act(() => api.patch(`/board/cards/${id}`, { archived: !c.archived }))}>{c.archived ? 'Restaurar cartão' : 'Arquivar cartão'}</button>
+                      {!c.cancelledAt && <> · <CancelProjectButton cardId={c.id} onDone={() => { reload(); onChanged?.(); }} /></>}
                     </div>
                   )}
                 </section>

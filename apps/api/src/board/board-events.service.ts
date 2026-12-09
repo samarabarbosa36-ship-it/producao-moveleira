@@ -10,6 +10,8 @@ export const AUTO_STAGES: Record<string, string> = {
   CORTE: 'Corte terminado (todas as peças bipadas no Corte)',
   EMBALAGEM: 'Começou a embalagem (primeiro volume)',
   CARREGADO: 'Carregamento completo',
+  ENTREGUE: 'Entrega concluída (agenda)',
+  MONTADO: 'Montagem concluída sem pendência (agenda)',
 };
 export type AutoStage = keyof typeof AUTO_STAGES;
 
@@ -64,26 +66,35 @@ export class BoardEventsService {
     try {
       const p = await this.prisma.project.findUnique({ where: { id: projectId }, select: { code: true } });
       if (!p) return;
-      const cards = await this.prisma.boardCard.findMany({ where: { dinaboxCode: p.code, archived: false }, include: { column: true } });
+      const cards = await this.prisma.boardCard.findMany({ where: { dinaboxCode: p.code, archived: false }, select: { id: true } });
+      for (const c of cards) await this.cardEvent(c.id, text, actor, stage);
+    } catch {
+      // Aviso do quadro nunca impede a produção.
+    }
+  }
+
+  /** O mesmo que projectEvent, para um cartão só (a agenda de entregas e montagens escreve direto no cartão). */
+  async cardEvent(cardId: string, text: string, actor: { id: string; name: string } | null, stage?: AutoStage) {
+    try {
+      const c = await this.prisma.boardCard.findUnique({ where: { id: cardId }, include: { column: true } });
+      if (!c || c.archived) return;
       const target = stage
         ? await this.prisma.boardColumn.findFirst({ where: { archived: false, autoStages: { has: stage } }, orderBy: { position: 'asc' } })
         : null;
-      for (const c of cards) {
-        await this.prisma.boardComment.create({ data: { cardId: c.id, userId: actor?.id ?? null, type: 'producao', text } });
-        let msg = text;
-        const forward = target && target.position > c.column.position;
-        if (target && target.id !== c.columnId && !c.column.done && (forward || stage === 'RECUSADO')) {
-          await this.placeCard(c.id, target.id, target.done);
-          await this.prisma.boardComment.create({
-            data: { cardId: c.id, userId: null, authorName: 'Sistema', type: 'movido', text: `Movido sozinho de "${c.column.name}" para "${target.name}" (${AUTO_STAGES[stage!].toLowerCase()}).` },
-          });
-          msg = `${text} O cartão "${c.title}" foi para "${target.name}".`;
-          // Quem cuida da nova etapa também fica sabendo.
-          const owners = target.ownerIds;
-          if (owners.length) await this.notify(c.id, 'movido', `Chegou na sua etapa "${target.name}": "${c.title}".`, actor, owners);
-        }
-        await this.notify(c.id, 'producao', msg, actor);
+      await this.prisma.boardComment.create({ data: { cardId: c.id, userId: actor?.id ?? null, type: 'producao', text } });
+      let msg = text;
+      const forward = target && target.position > c.column.position;
+      if (target && target.id !== c.columnId && !c.column.done && (forward || stage === 'RECUSADO')) {
+        await this.placeCard(c.id, target.id, target.done);
+        await this.prisma.boardComment.create({
+          data: { cardId: c.id, userId: null, authorName: 'Sistema', type: 'movido', text: `Movido sozinho de "${c.column.name}" para "${target.name}" (${AUTO_STAGES[stage!].toLowerCase()}).` },
+        });
+        msg = `${text} O cartão "${c.title}" foi para "${target.name}".`;
+        // Quem cuida da nova etapa também fica sabendo.
+        const owners = target.ownerIds;
+        if (owners.length) await this.notify(c.id, 'movido', `Chegou na sua etapa "${target.name}": "${c.title}".`, actor, owners);
       }
+      await this.notify(c.id, 'producao', msg, actor);
     } catch {
       // Aviso do quadro nunca impede a produção.
     }

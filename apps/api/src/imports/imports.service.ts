@@ -252,7 +252,9 @@ export class ImportsService {
 
         let projectId = body.projectId;
         if (projectId) {
-          if (!(await tx.project.findUnique({ where: { id: projectId } }))) throw new BadRequestException('Projeto não encontrado.');
+          const proj = await tx.project.findUnique({ where: { id: projectId } });
+          if (!proj) throw new BadRequestException('Projeto não encontrado.');
+          if (proj.cancelledAt) throw new BadRequestException(`O projeto ${proj.code} foi cancelado. Reative o projeto antes de criar o lote.`);
         } else {
           const code = body.newProject?.code?.trim();
           const name = body.newProject?.name?.trim();

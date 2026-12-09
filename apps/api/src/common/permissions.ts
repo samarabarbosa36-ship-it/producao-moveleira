@@ -30,6 +30,7 @@ export const PERMISSIONS = {
   'stock.move': 'Dar entrada, saída, reservar e ajustar (contagem) o estoque',
   'stock.manage': 'Importar saldos do Speedy e alterar local, mínimo, grupo e custo dos produtos',
   'projects.approve': 'Aprovar projetos (chefes): libera para produzir e dá baixa no estoque',
+  'projects.cancel': 'Cancelar projeto (cliente desistiu): desfaz aprovação, cancela lotes e agenda, cartão vai para os perdidos',
   'production.scan': 'Bipar peças nas etapas (Corte, Duplagem, Fitagem)',
   'production.pack': 'Embalar (montar e fechar volumes) e conferir o carregamento',
   'board.view': 'Ver o quadro de projetos (comercial e projetistas)',
@@ -38,6 +39,8 @@ export const PERMISSIONS = {
   'board.setup': 'Configurar colunas e equipe do quadro e importar do Trello',
   'crm.view': 'Ver o CRM (clientes, atendimentos e histórico de contatos)',
   'crm.manage': 'Cadastrar clientes, atendimentos e contatos no CRM',
+  'agenda.view': 'Ver a agenda de entregas e montagens (e marcar como feito o que é seu)',
+  'agenda.manage': 'Agendar, remarcar e cancelar entregas, montagens, assistências e medições',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -45,11 +48,11 @@ const ALL = Object.keys(PERMISSIONS) as Permission[];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: ALL,
-  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage', 'offcuts.view', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'tickets.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'board.view', 'board.manage'],
-  OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create', 'production.scan', 'production.pack', 'board.view'],
-  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage', 'board.view'],
-  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage'],
-  VENDEDOR: ['projects.view', 'tickets.create', 'board.view', 'board.manage', 'board.values', 'crm.view', 'crm.manage'],
+  PROJETISTA: ['materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage', 'offcuts.view', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'tickets.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'board.view', 'board.manage', 'agenda.view'],
+  OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create', 'production.scan', 'production.pack', 'board.view', 'agenda.view'],
+  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage', 'board.view', 'agenda.view'],
+  GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage', 'agenda.view', 'agenda.manage'],
+  VENDEDOR: ['projects.view', 'tickets.create', 'board.view', 'board.manage', 'board.values', 'crm.view', 'crm.manage', 'agenda.view', 'agenda.manage'],
 };
 
 export const ROLE_LABELS: Record<Role, string> = {

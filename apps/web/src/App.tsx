@@ -47,6 +47,7 @@ import Funnel from './crm/Funnel';
 import Clients from './crm/Clients';
 import ClientDetail from './crm/ClientDetail';
 import FollowUps from './crm/FollowUps';
+import Agenda, { MyAgenda } from './agenda/Agenda';
 import BoardSetup from './board/BoardSetup';
 import BoardNotifications from './board/Notifications';
 
@@ -62,6 +63,7 @@ export default function App() {
   const [approvals, setApprovals] = useState(0);
   const [boardUnread, setBoardUnread] = useState(0);
   const [crmDue, setCrmDue] = useState(0);
+  const [agendaToday, setAgendaToday] = useState(0);
   const [openGroups, setOpenGroups] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('menu.open') ?? '[]'); } catch { return []; } });
   const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
@@ -101,6 +103,15 @@ export default function App() {
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, loc.pathname]);
+  // Compromissos meus de hoje (montador / motorista).
+  useEffect(() => {
+    if (!me || !can('agenda.view')) return;
+    const load = () => api.get<{ count: number }>('/agenda/minha/hoje').then((r) => setAgendaToday(r.count)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, loc.pathname]);
   // Projetos aguardando aprovação: contador para os chefes.
   useEffect(() => {
     if (!me || !can('projects.approve')) return;
@@ -128,6 +139,10 @@ export default function App() {
       ['/crm', 'Funil de atendimento', 'quadro', can('crm.view')],
       ['/crm/retornos', 'Meus retornos', 'chamados', can('crm.view')],
       ['/crm/clientes', 'Clientes', 'usuarios', can('crm.view')],
+    ]],
+    ['Entregas e montagens', 'embalagem', [
+      ['/agenda', 'Agenda', 'embalagem', can('agenda.view')],
+      ['/agenda/minha', 'Minha agenda', 'chamados', can('agenda.view')],
     ]],
     ['Projetos', 'projetos', [
       ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
@@ -161,8 +176,8 @@ export default function App() {
       ['/auditoria', 'Auditoria', 'auditoria', can('audit.view')],
     ]],
   ];
-  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : 0);
-  const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
+  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : 0);
+  const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' || to === '/agenda' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   const toggleGroup = (g: string) => {
     const next = openGroups.includes(g) ? openGroups.filter((x) => x !== g) : [...openGroups, g];
     setOpenGroups(next);
@@ -191,7 +206,7 @@ export default function App() {
                 {open && (
                   <div className="nav-items">
                     {ok.map(([to, label]) => (
-                      <NavLink key={to} to={to} end={to === '/configuracoes' || to === '/quadro' || to === '/crm'}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
+                      <NavLink key={to} to={to} end={to === '/configuracoes' || to === '/quadro' || to === '/crm' || to === '/agenda'}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
                     ))}
                   </div>
                 )}
@@ -247,6 +262,8 @@ export default function App() {
           <Route path="/crm/clientes" element={<Clients />} />
           <Route path="/crm/clientes/:id" element={<ClientDetail />} />
           <Route path="/crm/retornos" element={<FollowUps />} />
+          <Route path="/agenda" element={<Agenda />} />
+          <Route path="/agenda/minha" element={<MyAgenda />} />
           <Route path="/quadro/avisos" element={<BoardNotifications />} />
           <Route path="/quadro/configurar" element={<BoardSetup />} />
           <Route path="/embalagem/:id" element={<PackingProject />} />

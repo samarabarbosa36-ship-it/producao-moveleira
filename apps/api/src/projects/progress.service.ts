@@ -31,6 +31,7 @@ export class ProgressService {
   async list() {
     const projects = await this.prisma.project.findMany({
       where: {
+        cancelledAt: null,
         OR: [
           { approvals: { some: { status: { in: ['PENDENTE', 'APROVADO'] } } } },
           { lots: { some: { status: { notIn: ['CANCELADO'] } } } },
@@ -143,6 +144,30 @@ export class ProgressService {
       key: 'carregamento', label: 'Carregamento', state: volumes.length ? stateOf(shipped, volumes.length) : 'todo',
       done: shipped, total: volumes.length, detail: volumes.length ? `${shipped} de ${volumes.length} volume(s) carregado(s)` : '—',
       at: volumes.map((v) => v.shippedAt).filter(Boolean).sort().pop() ?? null,
+    });
+    // Agenda: entrega e montagem na casa do cliente (pelo projeto ou pelo cartão do quadro com o mesmo nº do Dinabox).
+    const agenda = await this.prisma.scheduleEvent.findMany({
+      where: { kind: { in: ['ENTREGA', 'MONTAGEM'] }, status: { not: 'CANCELADO' }, OR: [{ projectId }, { card: { dinaboxCode: project.code } }] },
+      orderBy: { date: 'asc' }, select: { kind: true, status: true, date: true, endDate: true, doneAt: true, doneNote: true },
+    });
+    const mont = agenda.filter((e) => e.kind === 'MONTAGEM');
+    const ent = agenda.filter((e) => e.kind === 'ENTREGA');
+    const fin = (l: typeof agenda) => l.length > 0 && l.every((e) => e.status === 'CONCLUIDO' || e.status === 'PENDENCIA');
+    const dm = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const next = agenda.find((e) => e.status === 'AGENDADO' || e.status === 'EM_ANDAMENTO');
+    const pend = agenda.filter((e) => e.status === 'PENDENCIA').length;
+    steps.push({
+      key: 'montagem', label: 'Entrega e montagem',
+      state: !agenda.length ? 'todo' : fin(mont.length ? mont : ent) && !mont.some((e) => e.status === 'PENDENCIA') && mont.length ? 'done' : 'doing',
+      done: agenda.filter((e) => e.status === 'CONCLUIDO').length, total: agenda.length,
+      detail: !agenda.length ? 'Ainda não agendada'
+        : [
+          ent.length ? `entrega ${fin(ent) ? 'feita' : dm(ent[0].date)}` : null,
+          mont.length ? `montagem ${fin(mont) ? 'feita' : dm(mont.find((e) => e.status !== 'CONCLUIDO' && e.status !== 'PENDENCIA')?.date ?? mont[0].date)}` : null,
+          pend ? `${pend} com pendência` : null,
+          next?.status === 'EM_ANDAMENTO' ? 'em andamento agora' : null,
+        ].filter(Boolean).join(' · '),
+      at: agenda.map((e) => e.doneAt).filter(Boolean).sort().pop() ?? null,
     });
 
     const relevant = steps.filter((s) => s.state !== 'skip');

@@ -1,10 +1,12 @@
-import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { GrainDirection, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { bool, num, str } from '../common/http';
 import { defaultMachine } from '../machines/machines.controller';
+import { MAX_IMAGE, MaterialInfoService } from './material-info.service';
 
 const GRAINS = Object.values(GrainDirection);
 
@@ -16,7 +18,7 @@ function materialData(body: any, partial: boolean) {
   };
   set('code', str(body, 'code', { required: req, max: 60 }));
   set('name', str(body, 'name', { required: req, max: 120 }));
-  for (const k of ['manufacturer', 'supplier', 'color', 'pattern', 'unit', 'notes']) {
+  for (const k of ['manufacturer', 'line', 'supplier', 'color', 'pattern', 'unit', 'notes']) {
     if (body?.[k] !== undefined) data[k] = str(body, k, { max: 500 });
   }
   set('thicknessMm', num(body, 'thicknessMm', { required: req, min: 0.1 }));
@@ -52,7 +54,7 @@ function aliases(body: any): string[] | null {
 
 @Controller('materials')
 export class MaterialsController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly info: MaterialInfoService) {}
 
   @Get()
   @RequirePermissions('materials.view')
@@ -64,13 +66,53 @@ export class MaterialsController {
           ? [
               { name: { contains: q, mode: 'insensitive' } },
               { code: { contains: q, mode: 'insensitive' } },
+              { manufacturer: { contains: q, mode: 'insensitive' } },
+              { line: { contains: q, mode: 'insensitive' } },
               { aliases: { some: { alias: { contains: q, mode: 'insensitive' } } } },
             ]
           : undefined,
       },
       include: { sheetFormats: true, aliases: true, _count: { select: { pieces: true } } },
-      orderBy: [{ name: 'asc' }, { thicknessMm: 'asc' }],
+      orderBy: [{ manufacturer: 'asc' }, { line: 'asc' }, { name: 'asc' }, { thicknessMm: 'asc' }],
     });
+  }
+
+  /** Fabricante, linha e foto da chapa a partir dos projetos do Dinabox já importados (só completa o que está em branco). */
+  @Post('from-dinabox')
+  @RequirePermissions('materials.manage')
+  async fromDinabox(@CurrentUser() me: AuthUser) {
+    const r = await this.info.fillFromAllProjects();
+    await this.audit.log({ userId: me.id, action: 'completar_dinabox', entity: 'material', entityId: '-', details: { ...r, notFound: r.notFound.slice(0, 50) } });
+    return r;
+  }
+
+  @Get(':id/image')
+  @RequirePermissions('materials.view')
+  async image(@Param('id') id: string, @Res() res: any) {
+    const img = await this.info.image(id);
+    res.setHeader('Content-Type', img.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // O endereço leva ?v=<imageAt>: foto nova = endereço novo, então pode guardar em cache.
+    res.setHeader('Cache-Control', 'private, max-age=604800');
+    res.send(Buffer.from(img.content));
+  }
+
+  @Post(':id/image')
+  @RequirePermissions('materials.manage')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMAGE } }))
+  async uploadImage(@Param('id') id: string, @UploadedFile() file: Express.Multer.File, @CurrentUser() me: AuthUser) {
+    if (!file) throw new BadRequestException('Escolha uma foto.');
+    await this.info.setImage(id, file.mimetype, file.buffer, 'enviada');
+    await this.audit.log({ userId: me.id, action: 'foto', entity: 'material', entityId: id, details: { tamanho: file.size, tipo: file.mimetype } });
+    return { ok: true };
+  }
+
+  @Delete(':id/image')
+  @RequirePermissions('materials.manage')
+  async removeImage(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+    await this.info.removeImage(id);
+    await this.audit.log({ userId: me.id, action: 'tirar_foto', entity: 'material', entityId: id, details: {} });
+    return { ok: true };
   }
 
   @Get(':id')

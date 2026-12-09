@@ -902,3 +902,31 @@ button.danger-solid:hover { filter: brightness(.92); }
 .sv-note.status, .sv-note.sistema { background: transparent; border-left: 3px solid var(--border); border-radius: 0; }
 tr.sel td { background: var(--accent-soft); }
 @media (max-width: 1100px) { .sv-layout, .sv-kpis { grid-template-columns: 1fr; } }
+
+/* Materiais: cartões com foto, separados por fabricante */
+label.btn { display: inline-block; font: inherit; font-size: 14px; padding: 6px 14px; border-radius: var(--radius); border: 1px solid #d1d5db; background: #fff; color: var(--text); cursor: pointer; }
+label.btn:hover { background: #f9fafb; }
+.mt-makers { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.mt-makers button { border-radius: 999px; padding: 5px 12px; font-size: 13px; background: #fff; }
+.mt-makers button span { color: var(--muted); margin-left: 4px; font-size: 12px; }
+.mt-makers button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mt-makers button.on span { color: #fde3d6; }
+.mt-group { margin-bottom: 26px; }
+.mt-group-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; border-bottom: 2px solid var(--border); padding-bottom: 6px; margin-bottom: 12px; }
+.mt-group-head h2 { margin: 0; font-size: 17px; letter-spacing: .02em; }
+.mt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.mt-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
+.mt-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.mt-card.off { opacity: .55; }
+.mt-card-img { position: relative; display: block; padding: 0; border: none; border-radius: 0; background: none; width: 100%; cursor: pointer; }
+.mt-card-img .mt-photo { aspect-ratio: 4 / 3; width: 100%; border-radius: 0; }
+.mt-thick { position: absolute; left: 8px; bottom: 8px; background: rgba(17, 24, 39, .78); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.mt-card-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.mt-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-stock { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.mt-actions { margin-top: auto; padding-top: 6px; }
+.mt-photo { display: flex; align-items: center; justify-content: center; overflow: hidden; background: repeating-linear-gradient(135deg, #eef0f3 0 10px, #e6e9ee 10px 20px); color: #9aa1ad; font-weight: 700; font-size: 28px; border-radius: 8px; }
+.mt-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mt-photo.tiny { width: 36px; height: 36px; font-size: 12px; border-radius: 6px; }
+.mt-photo.big { width: 150px; height: 112px; flex: none; }
+.mt-photo-field { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; padding: 10px; border: 1px dashed var(--border); border-radius: 10px; }

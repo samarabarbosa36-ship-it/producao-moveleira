@@ -1,3 +1,4 @@
+import { MaterialInfoService } from '../materials/material-info.service';
 import { BoardEventsService } from '../board/board-events.service';
 import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
@@ -28,7 +29,7 @@ export function decrypt(blob: string): string {
 
 @Injectable()
 export class DinaboxService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly catalog: CatalogService, private readonly imports: ImportsService, private readonly board: BoardEventsService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly catalog: CatalogService, private readonly imports: ImportsService, private readonly board: BoardEventsService, private readonly materialInfo: MaterialInfoService) {}
 
   async getSettings() {
     const s = await this.prisma.dinaboxSettings.findUnique({ where: { id: 1 } });
@@ -112,6 +113,8 @@ export class DinaboxService {
       },
     });
     await this.audit.log({ userId, action: 'importar-dinabox', entity: 'project', entityId: project.id, details: { code, versao: imp.version, origem: source } });
+    // Fabricante, linha e foto dos materiais usados no projeto (só completa o que está em branco no cadastro).
+    await this.materialInfo.afterImport(raw).catch(() => undefined);
     return { projectId: project.id, importId: imp.id, code, name, client };
   }
 

@@ -224,6 +224,8 @@ model Import {
   createdBy   User            @relation(fields: [createdById], references: [id])
   createdAt   DateTime        @default(now())
   confirmedAt DateTime?
+  // De onde veio a lista: null = CSV enviado, DINABOX = gerado do Dinabox, MANUAL = lote manual (peças digitadas).
+  origin      String?
 
   rows ImportRow[]
   lot  Lot?
@@ -268,6 +270,8 @@ model Lot {
   status    LotStatus @default(IMPORTADO)
   importId  String    @unique
   import    Import    @relation(fields: [importId], references: [id])
+  // Copiado da importação: MANUAL = lote criado à mão (Lotes › Criar lote manual), DINABOX, ou null (CSV).
+  origin    String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -1452,4 +1456,21 @@ model AppSetting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+/**
+ * Usinagem padrão (biblioteca): ex. "Porta com 3 dobradiças". As medidas são da empresa (preenchidas por quem
+ * configura); enquanto faltar alguma, não pode ser aplicada.
+ */
+model MachiningPreset {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  // DOBRADICA (por enquanto o único tipo)
+  kind        String   @default("DOBRADICA")
+  params      Json
+  notes       String?
+  active      Boolean  @default(true)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }

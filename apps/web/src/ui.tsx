@@ -39,12 +39,14 @@ export const STATUS_LABEL: Record<string, string> = {
 };
 
 /** Tipo do lote: produção normal (veio do CSV) ou avaria (lote de reposição criado na tela Avarias). */
-export function LotKindBadge({ lot, short }: { lot: { sourceLot?: { code: string } | null; sourceLotId?: string | null }; short?: boolean }) {
+export function LotKindBadge({ lot, short }: { lot: { sourceLot?: { code: string } | null; sourceLotId?: string | null; origin?: string | null }; short?: boolean }) {
   const avaria = !!(lot.sourceLot || lot.sourceLotId);
   if (avaria) {
     const title = lot.sourceLot ? `Lote de avaria: repõe peças avariadas do lote ${lot.sourceLot.code}` : 'Lote de avaria (reposição)';
     return <span className="badge lot-kind avaria" title={title}>⚠ Avaria{!short && lot.sourceLot ? ` · lote ${lot.sourceLot.code}` : ''}</span>;
   }
+  if (lot.origin === 'MANUAL') return <span className="badge lot-kind manual" title="Lote criado à mão (peças digitadas em Lotes › Criar lote manual)">✎ Manual</span>;
+  if (lot.origin === 'DINABOX') return <span className="badge lot-kind normal" title="Lote de produção gerado do projeto do Dinabox">Produção · Dinabox</span>;
   return <span className="badge lot-kind normal" title="Lote de produção normal, importado do CSV do Speedy">Produção</span>;
 }
 

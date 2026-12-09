@@ -32,6 +32,8 @@ export class LotsController {
       projectId: projectId || undefined,
       // tipo=avaria: só lotes de reposição (criados na tela Avarias); tipo=normal: só lotes vindos do CSV.
       sourceLotId: tipo === 'avaria' ? { not: null } : tipo === 'normal' ? null : undefined,
+      // tipo=manual: lotes criados em "Criar lote manual" (peças digitadas).
+      origin: tipo === 'manual' ? 'MANUAL' : undefined,
       OR: q
         ? [
             { code: { contains: q, mode: 'insensitive' } },

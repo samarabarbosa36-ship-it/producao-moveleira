@@ -42,6 +42,8 @@ import ApprovalDetail from './approvals/ApprovalDetail';
 import Board from './board/Board';
 import BoardDone from './board/BoardDone';
 import Archived from './board/Archived';
+import ManualLot from './lots/ManualLot';
+import Presets from './lots/Presets';
 import CancelRequests from './projects/CancelRequests';
 import SalesPanel from './board/Sales';
 import Profile from './pages/Profile';
@@ -54,6 +56,7 @@ import ServiceList, { PostSale } from './service/ServiceList';
 import ServiceDetail from './service/ServiceDetail';
 import BoardSetup from './board/BoardSetup';
 import BoardNotifications from './board/Notifications';
+import Overview from './gestao/Overview';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor',
@@ -70,8 +73,7 @@ export default function App() {
   const [agendaToday, setAgendaToday] = useState(0);
   const [serviceOpen, setServiceOpen] = useState(0);
   const [cancelPending, setCancelPending] = useState(0);
-  const [openGroups, setOpenGroups] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('menu.open') ?? '[]'); } catch { return []; } });
-  const seeTickets = can('tickets.create') || can('tickets.handle');
+    const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
   useEffect(() => {
     if (!me || !can('tickets.handle')) return;
@@ -150,116 +152,118 @@ export default function App() {
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
 
-  // Menu por áreas: cada área abre e fecha; a área da página atual fica sempre aberta.
-  const groups: [string, string, [string, string, string, boolean][]][] = [
-    ['Comercial', 'quadro', [
-      ['/quadro', 'Quadro de projetos', 'quadro', can('board.view')],
-      ['/quadro/avisos', 'Meus avisos', 'chamados', can('board.view')],
-      ['/quadro/vendas', 'Painel de vendas', 'painel', can('board.values')],
-      ['/quadro/concluidos', 'Concluídos por mês', 'aprovacoes', can('board.view')],
-      ['/quadro/arquivados', 'Projetos arquivados', 'importacoes', can('board.view')],
-      ['/quadro/configurar', 'Colunas e equipe', 'usuarios', can('board.setup')],
-    ]],
-    ['CRM', 'usuarios', [
-      ['/crm', 'Funil de atendimento', 'quadro', can('crm.view')],
-      ['/crm/retornos', 'Meus retornos', 'chamados', can('crm.view')],
-      ['/crm/clientes', 'Clientes', 'usuarios', can('crm.view')],
-    ]],
-    ['Entregas e montagens', 'embalagem', [
-      ['/agenda', 'Agenda', 'embalagem', can('agenda.view')],
-      ['/agenda/minha', 'Minha agenda', 'chamados', can('agenda.view')],
-    ]],
-    ['Pós-venda', 'chamados', [
-      ['/assistencia', 'Assistência', 'chamados', can('service.view')],
-      ['/assistencia/pos-venda', 'Pós-venda a fazer', 'aprovacoes', can('service.view')],
-    ]],
-    ['Projetos', 'projetos', [
-      ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
-      ['/aprovacoes', 'Aprovação de projetos', 'aprovacoes', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
-      ['/acompanhamento', 'Acompanhamento', 'projetos', can('projects.view')],
-      ['/cancelamentos', 'Cancelamentos', 'avarias', can('projects.cancel.request')],
-      ['/projetos', 'Todos os projetos', 'projetos', can('projects.view')],
-      ['/chamados', 'Chamados', 'chamados', seeTickets],
-    ]],
-    ['Produção', 'lotes', [
-      ['/lotes', 'Lotes', 'lotes', can('lots.view')],
-      ['/apontamento', 'Apontamento', 'apontamento', can('production.scan')],
-      ['/embalagem', 'Embalagem e carregamento', 'embalagem', can('lots.view')],
-      ['/outro-lado', 'Usinar outro lado', 'outrolado', can('lots.view')],
-      ['/avarias', 'Avarias', 'avarias', can('lots.view')],
-    ]],
-    ['Importar do Speedy', 'importar', [
-      ['/importar', 'Importar CSV', 'importar', can('imports.manage')],
-      ['/importacoes', 'Importações', 'importacoes', can('imports.manage')],
-    ]],
-    ['Estoque', 'estoque', [
-      ['/estoque', 'Estoque', 'estoque', can('stock.view')],
-      ['/retalhos', 'Retalhos', 'retalhos', can('offcuts.view')],
-      ['/materiais', 'Materiais', 'materiais', can('materials.view')],
-      ['/cadastro', 'Cadastro de produtos', 'cadastro', can('catalog.view')],
-    ]],
-    ['Configurações', 'maquina', [
-      ['/configuracoes', 'Máquina e ferramentas', 'maquina', can('materials.view')],
-      ['/etiquetas', 'Etiquetas', 'etiquetas', can('lots.view')],
-      ['/configuracoes/dinabox', 'Dinabox', 'dinabox', can('dinabox.settings')],
-      ['/usuarios', 'Usuários', 'usuarios', can('users.manage')],
-      ['/auditoria', 'Auditoria', 'auditoria', can('audit.view')],
-    ]],
+  // Navegação por módulos: abas no topo; o menu do lado mostra só as telas do módulo aberto.
+  type Item = [string, string, boolean];
+  const modules: { key: string; label: string; icon: string; items: Item[]; tab: boolean }[] = [
+    { key: 'gestao', label: 'Quadro de Gestão', icon: 'quadro', tab: true, items: [
+      ['/gestao', 'Visão geral', true],
+      ['/quadro', 'Quadro de projetos', can('board.view')],
+      ['/quadro/avisos', 'Meus avisos', can('board.view')],
+      ['/quadro/vendas', 'Painel de vendas', can('board.values')],
+      ['/agenda', 'Entregas e montagens', can('agenda.view')],
+      ['/agenda/minha', 'Minha agenda', can('agenda.view')],
+      ['/quadro/concluidos', 'Concluídos por mês', can('board.view')],
+      ['/quadro/arquivados', 'Projetos arquivados', can('board.view')],
+      ['/quadro/configurar', 'Colunas e equipe', can('board.setup')],
+    ] },
+    { key: 'crm', label: 'CRM', icon: 'usuarios', tab: true, items: [
+      ['/crm', 'Funil de atendimento', can('crm.view')],
+      ['/crm/retornos', 'Meus retornos', can('crm.view')],
+      ['/crm/clientes', 'Clientes', can('crm.view')],
+      ['/assistencia', 'Assistência', can('service.view')],
+      ['/assistencia/pos-venda', 'Pós-venda a fazer', can('service.view')],
+    ] },
+    { key: 'estoque', label: 'Estoque', icon: 'estoque', tab: true, items: [
+      ['/estoque', 'Estoque', can('stock.view')],
+      ['/retalhos', 'Retalhos', can('offcuts.view')],
+      ['/materiais', 'Materiais', can('materials.view')],
+      ['/cadastro', 'Cadastro de produtos', can('catalog.view')],
+    ] },
+    { key: 'projetos', label: 'Projetos', icon: 'projetos', tab: true, items: [
+      ['/dinabox', 'Projetos Dinabox', can('dinabox.import')],
+      ['/aprovacoes', 'Aprovação de projetos', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
+      ['/acompanhamento', 'Acompanhamento', can('projects.view')],
+      ['/projetos', 'Todos os projetos', can('projects.view')],
+      ['/cancelamentos', 'Cancelamentos', can('projects.cancel.request')],
+      ['/chamados', 'Chamados', seeTickets],
+    ] },
+    { key: 'lotes', label: 'Lotes', icon: 'lotes', tab: true, items: [
+      ['/', 'Painel da produção', can('lots.view')],
+      ['/lotes', 'Lotes', can('lots.view')],
+      ['/lotes/manual', 'Criar lote manual', can('lots.manual')],
+      ['/apontamento', 'Apontamento', can('production.scan')],
+      ['/embalagem', 'Embalagem e carregamento', can('lots.view')],
+      ['/outro-lado', 'Usinar outro lado', can('lots.view')],
+      ['/avarias', 'Avarias', can('lots.view')],
+      ['/usinagens-padrao', 'Usinagens padrão', can('lots.view')],
+      ['/importar', 'Importar CSV do Speedy', can('imports.manage')],
+      ['/importacoes', 'Importações', can('imports.manage')],
+    ] },
+    { key: 'config', label: 'Configurações', icon: 'maquina', tab: false, items: [
+      ['/configuracoes', 'Máquina e ferramentas', can('materials.view')],
+      ['/etiquetas', 'Etiquetas', can('lots.view')],
+      ['/configuracoes/dinabox', 'Dinabox', can('dinabox.settings')],
+      ['/usuarios', 'Usuários', can('users.manage')],
+      ['/auditoria', 'Auditoria', can('audit.view')],
+      ['/perfil', 'Meu perfil', true],
+    ] },
   ];
   const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : to === '/cancelamentos' ? cancelPending : 0);
-  const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' || to === '/agenda' || to === '/assistencia' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
-  const toggleGroup = (g: string) => {
-    const next = openGroups.includes(g) ? openGroups.filter((x) => x !== g) : [...openGroups, g];
-    setOpenGroups(next);
-    localStorage.setItem('menu.open', JSON.stringify(next));
-  };
+  const EXACT = new Set(['/', '/quadro', '/agenda', '/assistencia', '/configuracoes', '/crm', '/gestao']);
+  const isActive = (to: string) => (to === '/lotes' ? loc.pathname.startsWith('/lotes') && loc.pathname !== '/lotes/manual' : EXACT.has(to) ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
+  // Módulo da tela atual: a tela mais específica (caminho mais longo) que bate com o endereço.
+  const visible = modules.map((m) => ({ ...m, items: m.items.filter(([, , show]) => show) })).filter((m) => m.items.length);
+  const prefixOf = (to: string) => to !== '/' && (loc.pathname === to || loc.pathname.startsWith(`${to}/`));
+  let current = visible[0];
+  let best = -1;
+  for (const m of visible) for (const [to] of m.items) {
+    const hit = isActive(to) || prefixOf(to);
+    if (hit && to.length > best) { best = to.length; current = m; }
+  }
+  const page = current?.items.find(([to]) => isActive(to)) ?? current?.items.filter(([to]) => prefixOf(to)).sort((a, b) => b[0].length - a[0].length)[0];
+  const modCount = (m: (typeof visible)[number]) => m.items.reduce((n, [to]) => n + countOf(to), 0);
+  const config = visible.find((m) => m.key === 'config');
 
   return (
-    <div className="layout">
-      <aside className="sidebar">
-        <div className="brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></div>
-        <nav>
-          {can('lots.view') && <NavLink to="/" end className="nav-home"><Icon name="painel" />Painel</NavLink>}
-          {groups.map(([g, gicon, items]) => {
-            const ok = items.filter(([, , , show]) => show);
-            if (!ok.length) return null;
-            const here = ok.some(([to]) => isActive(to));
-            const open = here || openGroups.includes(g);
-            const total = ok.reduce((n, [to]) => n + countOf(to), 0);
-            return (
-              <div key={g} className={`nav-group${open ? ' open' : ''}${here ? ' here' : ''}`}>
-                <button type="button" className="nav-group-head" onClick={() => toggleGroup(g)} aria-expanded={open} disabled={here}>
-                  <Icon name={gicon} /><span>{g}</span>
-                  {!open && total > 0 && <span className="nav-count">{total}</span>}
-                  <span className="chev" aria-hidden="true">{open ? '▾' : '▸'}</span>
-                </button>
-                {open && (
-                  <div className="nav-items">
-                    {ok.map(([to, label]) => (
-                      <NavLink key={to} to={to} end={to === '/configuracoes' || to === '/quadro' || to === '/crm' || to === '/agenda' || to === '/assistencia'}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+    <div className="app-shell">
+      <header className="topbar">
+        <Link to={visible.find((m) => m.key === 'gestao')?.items[0][0] ?? '/'} className="topbar-brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></Link>
+        <nav className="mod-tabs" aria-label="Módulos">
+          {visible.filter((m) => m.tab).map((m) => (
+            <Link key={m.key} to={m.items[0][0]} className={`mod-tab${current?.key === m.key ? ' active' : ''}`} aria-current={current?.key === m.key ? 'page' : undefined}>
+              <Icon name={m.icon} /><span>{m.label}</span>{modCount(m) > 0 && <span className="nav-count">{modCount(m)}</span>}
+            </Link>
+          ))}
         </nav>
-        <div className="user">
-          <div>{me.name}</div>
-          <div className="muted">{ROLE_LABEL[me.role] ?? me.role}</div>
-          <div className="row" style={{ gap: 6 }}>
-            <Link to="/perfil" className="btn" style={{ marginTop: 6 }}>Meu perfil</Link>
-            <button onClick={logout}>Sair</button>
-          </div>
+        <div className="topbar-user">
+          {config && <Link to={config.items[0][0]} className={`mod-tab mod-gear${current?.key === 'config' ? ' active' : ''}`} title="Configurações"><Icon name="maquina" /><span>Configurações</span></Link>}
+          <div className="topbar-me"><div>{me.name}</div><div className="muted">{ROLE_LABEL[me.role] ?? me.role}</div></div>
+          <button onClick={logout}>Sair</button>
         </div>
-      </aside>
+      </header>
+      <div className="layout">
+        <aside className="sidebar">
+          {current && (
+            <nav aria-label={current.label}>
+              <div className="side-title"><Icon name={current.icon} />{current.label}</div>
+              {current.items.map(([to, label]) => (
+                <NavLink key={to} to={to} end={EXACT.has(to) || to === '/lotes'} className={() => (isActive(to) ? 'active' : '')}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
+              ))}
+            </nav>
+          )}
+        </aside>
       <main className="main">
+        {current && page && (
+          <div className="crumbs">{page[1] !== current.label && <><span>{current.label}</span><span aria-hidden="true">›</span></>}{isActive(page[0]) ? <b>{page[1]}</b> : <><Link to={page[0]}>{page[1]}</Link><span aria-hidden="true">›</span><b>Detalhe</b></>}</div>
+        )}
         <Routes>
-          <Route path="/" element={!can('lots.view') && can('board.view') ? <Navigate to="/quadro" replace /> : <Dashboard />} />
+          <Route path="/" element={!can('lots.view') && can('board.view') ? <Navigate to="/gestao" replace /> : <Dashboard />} />
           <Route path="/importar" element={<ImportNew />} />
           <Route path="/importacoes" element={<Imports />} />
           <Route path="/importacoes/:id" element={<ImportPreview />} />
           <Route path="/lotes" element={<Lots />} />
+          <Route path="/lotes/manual" element={<ManualLot />} />
+          <Route path="/usinagens-padrao" element={<Presets />} />
           <Route path="/lotes/:id" element={<LotDetail />} />
           <Route path="/lotes/:id/plano" element={<CutPlan />} />
           <Route path="/projetos" element={<Projects />} />
@@ -284,6 +288,7 @@ export default function App() {
           <Route path="/apontamento" element={<Scan />} />
           <Route path="/embalagem" element={<Packing />} />
           <Route path="/acompanhamento" element={<ProgressList />} />
+          <Route path="/gestao" element={<Overview />} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
           <Route path="/quadro/arquivados" element={<Archived />} />
@@ -309,6 +314,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>
+      </div>
     </div>
   );
 }

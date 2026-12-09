@@ -7,7 +7,8 @@ import { bool, num, str } from '../common/http';
 import { LOT_STATUS_LABELS } from '../lots/lot-status';
 import { offcutsFromPlan } from '../offcuts/offcuts.service';
 import { makeZip } from '../common/zip';
-import { GcodeMachine, gcodeFileName, generateSheetGcode, GcodeTool, needsOtherSide, settingsFrom } from './gcode';
+import { GcodeMachine, gcodeFileName, generateSheetGcode, GcodeSettings, GcodeTool, needsOtherSide, settingsFrom } from './gcode';
+import { sameCuts, simulateGcode } from './gcode-sim';
 import { faceUp } from './face-up';
 import { checkLayout, findSpot, layoutOffcuts, optimize, OptItem, OptOptions, OptSheet, OptSheetResult, placedParts, rectArea, Rect, Rotation, Strategy } from './optimizer';
 
@@ -562,7 +563,7 @@ export class CutPlansService {
    * G-code de uma chapa no padrão do Lacut (ver gcode.ts). Só gera; não envia nada para a máquina.
    * O arquivo deve ser conferido no Simulate do NcStudio antes de cortar.
    */
-  async gcode(planId: string, sheetIndex: number) {
+  async gcode(planId: string, sheetIndex: number, override?: Partial<GcodeSettings>) {
     const sheet = await this.prisma.cutPlanSheet.findFirst({
       where: { planId, index: sheetIndex },
       include: {
@@ -576,7 +577,8 @@ export class CutPlansService {
       },
     });
     if (!sheet) throw new NotFoundException('Chapa não encontrada neste plano.');
-    const { machine: gm, settings } = await loadGcodeMachine(this.prisma);
+    const { machine: gm, settings: saved } = await loadGcodeMachine(this.prisma);
+    const settings = { ...saved, ...(override ?? {}) };
     const result = generateSheetGcode(
       {
         marginMm: Number(sheet.marginMm),
@@ -607,6 +609,35 @@ export class CutPlansService {
       warnings: result.warnings,
       stats: result.stats,
       settings,
+    };
+  }
+
+  /**
+   * Simulação do caminho da fresa de uma chapa: lê o próprio arquivo (o mesmo que vai para a máquina) e compara a
+   * ordem de sempre ("mais próximo primeiro") com a ordem otimizada. Confere que as duas fazem os mesmos cortes.
+   */
+  async simulate(planId: string, sheetIndex: number, ver?: string) {
+    const normal = await this.gcode(planId, sheetIndex, { optimizeOrder: 0 });
+    const optimized = await this.gcode(planId, sheetIndex, { optimizeOrder: 1 });
+    const active = (await loadGcodeMachine(this.prisma)).settings.optimizeOrder ? 'otimizada' : 'padrao';
+    const show = ver === 'otimizada' || ver === 'padrao' ? ver : active;
+    const lines = (r: { content: string | null }) => (r.content ? r.content.trimEnd().split('\r\n') : null);
+    const a = lines(normal), b = lines(optimized);
+    const simA = a ? simulateGcode(a) : null;
+    const simB = b ? simulateGcode(b) : null;
+    const check = a && b ? sameCuts(a, b) : { ok: false, why: 'arquivo com erro' };
+    const pick = show === 'otimizada' ? simB : simA;
+    return {
+      sheet: normal.sheet,
+      fileName: normal.fileName,
+      errors: normal.errors,
+      active,
+      show,
+      padrao: simA?.summary ?? null,
+      otimizada: simB?.summary ?? null,
+      sameCuts: check,
+      moves: pick ? pick.moves.map((m) => [m.k, ...m.a.map((v) => Math.round(v * 10) / 10), ...m.b.map((v) => Math.round(v * 10) / 10), m.t, m.blk, m.line]) : [],
+      blocks: pick?.summary.blocks.map((b) => ({ name: b.name, tool: b.tool })) ?? [],
     };
   }
 

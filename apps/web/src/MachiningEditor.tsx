@@ -66,6 +66,23 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
   const set = (key: number, patch: Partial<Op>) => { setOps(ops.map((o) => (o.key === key ? { ...o, ...patch } : o))); setDirty(true); setOk(false); };
   const next = () => Math.max(0, ...ops.map((o) => o.key)) + 1;
   const addHole = () => { setOps([...ops, { key: next(), face: 'A', t: 'F1', x: String(W / 2).replace('.', ','), y: String(L / 2).replace('.', ','), z: String(Math.min(12, T)).replace('.', ','), d: '5' }]); setDirty(true); setOk(false); };
+  const [presets, setPresets] = useState<{ id: string; name: string; missing: string[] }[]>([]);
+  useEffect(() => { if (canEdit) api.get('/usinagens-padrao').then(setPresets).catch(() => setPresets([])); }, [canEdit]);
+  /** Usinagem padrão (ex.: porta com 3 dobradiças): soma os furos dela aos que a peça já tem. */
+  const applyPreset = async (id: string) => {
+    if (!id) return;
+    setErr(null);
+    try {
+      const r = await api.post<{ machining: any }>(`/usinagens-padrao/${id}/previa`, { length: L, width: W, thickness: T });
+      let k = next();
+      const added = toOps(r.machining).map((o) => ({ ...o, key: k++ }));
+      setOps([...ops, ...added]);
+      setDirty(true);
+      setOk(false);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
   const addGroove = () => { setOps([...ops, { key: next(), face: 'A', t: 'R1', x1: '0', x2: String(L).replace('.', ','), y: '10', z: '8', d: '7' }]); setDirty(true); };
   const setFace = (o: Op, face: string) => {
     const kind = o.t[0];
@@ -141,6 +158,12 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
         <div className="row" style={{ marginTop: 8 }}>
           <button onClick={addHole}>+ Furo</button>
           <button onClick={addGroove}>+ Rasgo</button>
+          {presets.length > 0 && (
+            <select value="" onChange={(e) => applyPreset(e.target.value)} style={{ width: 'auto' }} title="Soma os furos da usinagem padrão (Lotes › Usinagens padrão)">
+              <option value="">+ Usinagem padrão…</option>
+              {presets.map((p) => <option key={p.id} value={p.id} disabled={p.missing.length > 0}>{p.name}{p.missing.length ? ' (falta preencher)' : ''}</option>)}
+            </select>
+          )}
           <span style={{ flex: 1 }} />
           {dirty && <button onClick={() => { setOps(toOps(piece.machining)); setDirty(false); }}>Desfazer</button>}
           <button className="primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Salvando…' : 'Salvar usinagens'}</button>

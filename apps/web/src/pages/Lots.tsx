@@ -3,11 +3,13 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { useLoad } from '../hooks';
+import { useAuth } from '../auth';
 import { ErrorBox, isAvariaLot, Loading, LotKindBadge, STATUS_LABEL, StatusBadge } from '../ui';
 
-const KINDS: [string, string][] = [['', 'Todos'], ['normal', 'Produção'], ['avaria', '⚠ Avarias']];
+const KINDS: [string, string][] = [['', 'Todos'], ['normal', 'Produção'], ['manual', '✎ Manuais'], ['avaria', '⚠ Avarias']];
 
 export default function Lots() {
+  const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const status = params.get('status') ?? '';
   const tipo = params.get('tipo') ?? '';
@@ -29,7 +31,11 @@ export default function Lots() {
   return (
     <>
       <div className="spread">
-        <h1>Lotes de produção</h1>
+        <div className="row" style={{ alignItems: 'center' }}>
+          <h1 style={{ margin: 0 }}>Lotes de produção</h1>
+          {can('lots.manual') && <Link className="btn primary" to="/lotes/manual">+ CRIAR LOTE MANUAL</Link>}
+          {can('lots.view') && <Link className="btn" to="/usinagens-padrao">Usinagens padrão</Link>}
+        </div>
         <div className="row">
           <div className="lot-kind-filter" role="group" aria-label="Tipo de lote">
             {KINDS.map(([k, l]) => <button key={k} type="button" className={tipo === k ? 'on' : ''} onClick={() => set('tipo', k)}>{l}</button>)}

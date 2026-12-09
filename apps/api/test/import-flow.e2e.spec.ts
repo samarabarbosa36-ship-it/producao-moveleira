@@ -567,6 +567,13 @@ describe('Fluxo de importação (banco real)', () => {
       const m2 = (await api().get(`/api/machines/${m.id}`).set(auth(admin)).expect(200)).body;
       expect(m2.tools.filter((x: any) => x.defaultFor === 'RASGO').map((x: any) => x.id)).toEqual([t.body.id]);
       await api().delete(`/api/machines/${m.id}/tools/${t.body.id}`).set(auth(admin)).expect(200);
+      // V-Bit não pode ser padrão de Contorno (nem virar V-Bit sendo padrão), mas pode existir como ferramenta escolhida.
+      const v = await api().post(`/api/machines/${m.id}/tools`).set(auth(admin)).send({ name: 'Bit V - 90°', type: 'CONTORNO', shape: 'V_BIT', diameterMm: 50.8, position: 8, rpm: 18000 }).expect(201);
+      await api().patch(`/api/machines/${m.id}/tools/${v.body.id}`).set(auth(admin)).send({ defaultFor: 'CONTORNO' }).expect(400);
+      await api().post(`/api/machines/${m.id}/tools`).set(auth(admin)).send({ name: 'x', type: 'CORTE', shape: 'XYZ', diameterMm: 6 }).expect(400);
+      const c = (await api().get(`/api/machines/${m.id}`).set(auth(admin)).expect(200)).body.tools.find((x: any) => x.defaultFor === 'CONTORNO');
+      if (c) await api().patch(`/api/machines/${m.id}/tools/${c.id}`).set(auth(admin)).send({ shape: 'V_BIT' }).expect(400);
+      await api().delete(`/api/machines/${m.id}/tools/${v.body.id}`).set(auth(admin)).expect(200);
     });
 
     it('gera o G-code de todas as chapas do plano do lote 43 no padrão do Lacut, sem sair da mesa', async () => {

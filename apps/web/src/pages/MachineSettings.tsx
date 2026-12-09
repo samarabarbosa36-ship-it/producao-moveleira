@@ -212,6 +212,11 @@ export default function MachineSettings() {
   );
 }
 
+const SHAPES: [string, string][] = [
+  ['RETA', 'Fresa Reta'], ['ESFERICA', 'Fresa Esférica'], ['V_BIT', 'Fresa V-Bit'], ['CHANFRO', 'Fresa Chanfro'], ['PERFIL', 'Fresa de Perfil'],
+  ['BROCA', 'Broca'], ['RASGO', 'Fresa de Rasgo'], ['INVERTIDA', 'Fresa Invertida'], ['T_SLOT', 'Fresa T-Slot'], ['ARREDONDAMENTO', 'Fresa de Arredondamento'],
+];
+
 function ToolCard({ t, label, onClick }: { t: any; label?: string; onClick: () => void }) {
   const ty = TYPE[t.type];
   return (
@@ -221,7 +226,7 @@ function ToolCard({ t, label, onClick }: { t: any; label?: string; onClick: () =
         <span className="tool-ico">{t.type === 'CORTE' || t.type === 'CONTORNO' ? '▮' : '▼'}</span>
         <div>
           <div className="tool-d">Ø {fmtMm(t.diameterMm)} mm</div>
-          <span className={`tag ${ty.c}`}>{ty.l}</span>
+          <span className={`tag ${ty.c}`}>{ty.l}</span>{t.shape && <span className="small muted"> {SHAPES.find(([k]) => k === t.shape)?.[1]}</span>}
         </div>
         {t.position !== null && <span className="tool-pos">#{t.position}</span>}
       </div>
@@ -291,7 +296,7 @@ function ToolForm({ machineId, tool, edit, onClose, onSaved }: { machineId: stri
     // Ferramenta nova começa com os valores do Dinabox; uma existente mostra só o que está gravado.
     rpm: isNew ? 10000 : tool.rpm ?? '', rapid: isNew ? 1000 : tool.rapid ?? '', plunge: isNew ? 500 : tool.plunge ?? '', feed: isNew ? 2000 : tool.feed ?? '',
     alignment: tool.alignment ?? 'CENTRO', alignmentOffsetMm: tool.alignmentOffsetMm !== undefined ? String(Number(tool.alignmentOffsetMm)) : '0',
-    passes: tool.passes ?? 1, zEndMm: tool.zEndMm !== undefined ? String(Number(tool.zEndMm)) : '0', defaultFor: tool.defaultFor ?? '', notes: tool.notes ?? '',
+    passes: tool.passes ?? 1, zEndMm: tool.zEndMm !== undefined ? String(Number(tool.zEndMm)) : '0', defaultFor: tool.defaultFor ?? '', shape: tool.shape ?? '', notes: tool.notes ?? '',
   });
   const [err, setErr] = useState<string | null>(null);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
@@ -342,6 +347,13 @@ function ToolForm({ machineId, tool, edit, onClose, onSaved }: { machineId: stri
             <label className="f">Posição no magazine (#)<input value={f.position} disabled={!edit} inputMode="numeric" onChange={set('position')} /></label>
           </div>
           <label className="f">Diâmetro<span className="with-unit"><input value={f.diameterMm} disabled={!edit} inputMode="decimal" onChange={set('diameterMm')} /><em>mm</em></span></label>
+          <label className="f">Formato da ponta (como no Dinabox)
+            <select value={f.shape} disabled={!edit} onChange={set('shape')}>
+              <option value="">— não informado —</option>
+              {SHAPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+          {(f.shape === 'V_BIT' || f.shape === 'CHANFRO') && <p className="small muted" style={{ margin: 0 }}>V-Bit e Chanfro não podem ser padrão de Corte, Contorno ou Rasgo: só entram quando a usinagem escolher esta ferramenta.</p>}
           <label className="f">Condição de ativação<input value={f.condition} disabled={!edit} placeholder="ex.: di == 10" onChange={set('condition')} /></label>
           <label className="f">Padrão para
             <select value={f.defaultFor} disabled={!edit} onChange={set('defaultFor')}>

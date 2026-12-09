@@ -553,6 +553,9 @@ model Tool {
   machine           Machine       @relation(fields: [machineId], references: [id], onDelete: Cascade)
   name              String
   type              ToolType
+  // Formato da ponta, como no Dinabox: RETA, ESFERICA, V_BIT, CHANFRO, PERFIL, BROCA, RASGO, INVERTIDA, T_SLOT, ARREDONDAMENTO.
+  // V-Bit e Chanfro nunca podem ser o padrão de Corte, Contorno ou Rasgo (09/12: Bit V como padrão de Contorno cortou a caixa de tomada).
+  shape             String?
   // Posição no magazine (#1, #9...). Várias ferramentas podem usar a mesma posição.
   position          Int?
   diameterMm        Decimal       @db.Decimal(8, 3)

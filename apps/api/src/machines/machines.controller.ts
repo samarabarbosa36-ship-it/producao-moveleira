@@ -67,6 +67,9 @@ function machineData(body: any, partial: boolean) {
   return data;
 }
 
+export const TOOL_SHAPES = ['RETA', 'ESFERICA', 'V_BIT', 'CHANFRO', 'PERFIL', 'BROCA', 'RASGO', 'INVERTIDA', 'T_SLOT', 'ARREDONDAMENTO'];
+const ANGLED = ['V_BIT', 'CHANFRO'];
+
 function toolData(body: any, partial: boolean) {
   const req = !partial;
   const data: Record<string, unknown> = {};
@@ -89,6 +92,10 @@ function toolData(body: any, partial: boolean) {
   }
   const a = bool(body, 'active');
   if (a !== null) data.active = a;
+  if (body?.shape !== undefined) {
+    if (body.shape !== null && body.shape !== '' && !TOOL_SHAPES.includes(body.shape)) throw new BadRequestException('Formato de ferramenta inválido.');
+    data.shape = body.shape || null;
+  }
   if (body?.defaultFor !== undefined) {
     if (body.defaultFor !== null && !DEFAULT_KINDS.includes(body.defaultFor)) throw new BadRequestException('Padrão inválido (furo, rasgo, corte ou contorno).');
     data.defaultFor = body.defaultFor;
@@ -204,6 +211,13 @@ export class MachinesController {
   }
 
   private async saveTool(machineId: string, toolId: string | null, data: Record<string, unknown>, me: AuthUser) {
+    // V-Bit / Chanfro não podem ser padrão de Corte, Contorno ou Rasgo: cortariam a peça em ângulo.
+    const before = toolId ? await this.prisma.tool.findUnique({ where: { id: toolId } }) : null;
+    const shape = (data.shape !== undefined ? data.shape : before?.shape) as string | null | undefined;
+    const def = (data.defaultFor !== undefined ? data.defaultFor : before?.defaultFor) as ToolType | null | undefined;
+    if (shape && ANGLED.includes(shape) && def && ['CORTE', 'CONTORNO', 'RASGO'].includes(def)) {
+      throw new BadRequestException('Ferramenta V-Bit ou Chanfro não pode ser a padrão de Corte, Contorno ou Rasgo: ela cortaria em ângulo. Use só quando a usinagem pedir essa ferramenta.');
+    }
     return this.prisma.$transaction(async (tx) => {
       // Ao marcar como padrão de um tipo, tira a marca da ferramenta que era padrão.
       if (data.defaultFor) {

@@ -115,6 +115,7 @@ export interface GcodeTool {
   name: string;
   diameterMm: number;
   rpm: number;
+  shape?: string | null; // formato da ponta (V_BIT, CHANFRO...): esses nunca cortam contorno/peça por padrão
 }
 
 export interface GcodePlacement {
@@ -517,6 +518,9 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
   }
   if (router && sheet.marginMm + EPS < r) errors.push(`O refilo do plano (${sheet.marginMm} mm) é menor que o raio da fresa.`);
   if (router && !router.rpm) errors.push(`A fresa "${router.name}" está sem rotação (RPM) cadastrada.`);
+  const angled = (t?: GcodeTool | null) => !!t && (t.shape === 'V_BIT' || t.shape === 'CHANFRO');
+  if (angled(router)) errors.push(`A fresa padrão de Corte é "${router!.name}" (V-Bit/Chanfro, T${router!.number}): ela cortaria as peças em ângulo. Em Máquina e ferramentas, marque uma fresa reta como padrão de Corte.`);
+  if (angled(machine.contourTool)) errors.push(`A fresa padrão de Contorno é "${machine.contourTool!.name}" (V-Bit/Chanfro, T${machine.contourTool!.number}): ela cortaria os recortes em ângulo. Em Máquina e ferramentas, marque uma fresa reta como padrão de Contorno.`);
 
   const holes: Hole[] = [];
   const grooves: Groove[] = [];

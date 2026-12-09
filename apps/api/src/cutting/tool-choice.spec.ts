@@ -68,3 +68,12 @@ describe('Trava da fresa de contorno', () => {
     expect(ok.stats.contours).toBe(1);
   });
 });
+
+describe('Formato da ferramenta', () => {
+  it('V-Bit como padrão de Contorno ou de Corte: arquivo não sai', () => {
+    const v = { number: 8, name: 'Bit V - 90°', diameterMm: 6, rpm: 18000, shape: 'V_BIT' };
+    const p = [{ label: 'P', pieceLengthMm: 600, pieceWidthMm: 400, thicknessMm: 15, machining: {}, xMm: 10, yMm: 10, rotated: false }];
+    expect(generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: p }, { ...MACHINE, contourTool: v }).errors.join(' ')).toMatch(/padrão de Contorno.*V-Bit/);
+    expect(generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: p }, { ...MACHINE, router: v }).errors.join(' ')).toMatch(/padrão de Corte.*V-Bit/);
+  });
+});

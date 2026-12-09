@@ -55,3 +55,16 @@ describe('validação da ferramenta escolhida', () => {
     expect(() => validateMachining({ A: [{ t: 'F1', x: 1, y: 1, z: 1, d: 0.5, tool: 'T13' }] })).toThrow('Ferramenta inválida');
   });
 });
+
+describe('Trava da fresa de contorno', () => {
+  it('não gera o arquivo quando a fresa padrão de contorno é bem maior que a do projeto (Bit V no lugar da 6 mm)', () => {
+    const vbit = { number: 8, name: 'Bit V - 90°', diameterMm: 50.8, rpm: 18000 };
+    const machining = { A: [{ t: 'C1', x: 10, y: 10, z: 1.6, d: 0.6, steps: [{ x: 10, y: 10 }, { x: 20, y: 10 }, { x: 20, y: 20 }, { x: 10, y: 20 }, { x: 10, y: 10 }] }] };
+    const placements = [{ label: 'P', pieceLengthMm: 600, pieceWidthMm: 400, thicknessMm: 15, machining, xMm: 10, yMm: 10, rotated: false }];
+    const bad = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements }, { ...MACHINE, contourTool: vbit, tools: [vbit] });
+    expect(bad.errors.join(' ')).toMatch(/fresa padrão de Contorno.*50.8 mm.*6 mm/);
+    const ok = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements }, MACHINE);
+    expect(ok.errors).toEqual([]);
+    expect(ok.stats.contours).toBe(1);
+  });
+});

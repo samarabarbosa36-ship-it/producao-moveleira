@@ -28,7 +28,7 @@ export function phoneOf(body: any): string | null | undefined {
   return full;
 }
 
-function validPassword(p: unknown): string {
+export function validPassword(p: unknown): string {
   if (typeof p !== 'string' || p.length < 8) throw new BadRequestException('A senha deve ter pelo menos 8 caracteres.');
   return p;
 }

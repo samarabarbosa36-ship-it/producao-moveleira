@@ -15,6 +15,7 @@ interface AuthCtx {
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   can: (p: string) => boolean;
+  reload: () => Promise<void>;
 }
 
 const Ctx = createContext<AuthCtx>(null as unknown as AuthCtx);
@@ -56,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
   const can = (p: string) => !!me?.permissions.includes(p);
 
-  return <Ctx.Provider value={{ me, loading, login, logout, can }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ me, loading, login, logout, can, reload: load }}>{children}</Ctx.Provider>;
 }
 
 export const useAuth = () => useContext(Ctx);

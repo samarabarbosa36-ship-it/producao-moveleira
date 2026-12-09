@@ -61,6 +61,7 @@ model User {
   packItems          PackItem[]
   approvalsRequested ProjectApproval[]   @relation("ApprovalRequestedBy")
   approvalsDecided   ProjectApproval[]   @relation("ApprovalDecidedBy")
+  cutSheets          CutPlanSheet[]      @relation("CutSheetBy")
 }
 
 model AuditLog {
@@ -383,22 +384,26 @@ model CutPlan {
 }
 
 model CutPlanSheet {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   planId      String
-  plan        CutPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  plan        CutPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
   index       Int // 1, 2, 3... dentro do plano
   materialId  String
-  material    Material @relation(fields: [materialId], references: [id])
-  lengthMm    Decimal  @db.Decimal(10, 3)
-  widthMm     Decimal  @db.Decimal(10, 3)
-  marginMm    Decimal  @db.Decimal(8, 3)
-  kerfMm      Decimal  @db.Decimal(8, 3)
-  usedAreaMm2 Decimal  @db.Decimal(16, 3)
+  material    Material  @relation(fields: [materialId], references: [id])
+  lengthMm    Decimal   @db.Decimal(10, 3)
+  widthMm     Decimal   @db.Decimal(10, 3)
+  marginMm    Decimal   @db.Decimal(8, 3)
+  kerfMm      Decimal   @db.Decimal(8, 3)
+  usedAreaMm2 Decimal   @db.Decimal(16, 3)
   // Quando a "chapa" é um retalho do estoque (opção "Usar retalhos do estoque"). Vira USADO ao aprovar o plano.
   offcutId    String?
-  offcut      Offcut?  @relation("OffcutCutFrom", fields: [offcutId], references: [id])
+  offcut      Offcut?   @relation("OffcutCutFrom", fields: [offcutId], references: [id])
   // Sobras retangulares aproveitáveis: [{x, y, lengthMm, widthMm}]
   offcuts     Json
+  // Chapa marcada como cortada na tela de Corte (dá o Corte em todas as peças dela, sem bipar uma por uma).
+  cutAt       DateTime?
+  cutById     String?
+  cutBy       User?     @relation("CutSheetBy", fields: [cutById], references: [id])
 
   placements CutPlanPlacement[]
 

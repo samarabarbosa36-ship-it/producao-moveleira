@@ -387,6 +387,31 @@ describe('Fluxo de importação (banco real)', () => {
       await api().delete(`/api/scans/${rec[0].id}`).set(auth(operador)).expect(200);
       expect((await api().get(`/api/scans/lots/${lotId}`).set(auth(operador)).expect(200)).body.stages[0].scanned).toBe(1);
     });
+
+    it('corte por chapa: marcar a chapa cortada dá o Corte em todas as peças dela', async () => {
+      const list = (await api().get('/api/scans/corte/chapas').set(auth(operador)).expect(200)).body;
+      const mine = list.find((l: any) => l.lot.id === lotId);
+      expect(mine.cut).toBe(0);
+      const [s1, s2] = mine.sheets;
+      expect(s1.placements.length).toBe(s1.pieces);
+      let r = (await api().post(`/api/scans/corte/chapas/${s1.id}`).set(auth(operador)).send({}).expect(201)).body;
+      expect(r.cut).toBe(1);
+      expect(r.sheets[0]).toMatchObject({ cutBy: 'Operador' });
+      const onSheet = await prisma.cutPlanPlacement.findMany({ where: { sheetId: s1.id }, select: { pieceId: true } });
+      const ids = [...new Set(onSheet.map((p) => p.pieceId))];
+      expect(await prisma.pieceScan.count({ where: { pieceId: { in: ids }, stage: 'Corte' } })).toBe(ids.length);
+      // Marcar de novo não duplica; peça já bipada antes continua uma vez só.
+      await api().post(`/api/scans/corte/chapas/${s1.id}`).set(auth(operador)).send({}).expect(201);
+      expect(await prisma.pieceScan.count({ where: { pieceId: { in: ids }, stage: 'Corte' } })).toBe(ids.length);
+      // Outro operador não desmarca o que não marcou; o gestor desmarca.
+      await api().post(`/api/scans/corte/chapas/${s2.id}`).set(auth(admin)).send({}).expect(201);
+      await api().post(`/api/scans/corte/chapas/${s2.id}`).set(auth(operador)).send({ done: false }).expect(403);
+      r = (await api().post(`/api/scans/corte/chapas/${s1.id}`).set(auth(operador)).send({ done: false }).expect(201)).body;
+      expect(r.cut).toBe(1);
+      expect(await prisma.pieceScan.count({ where: { pieceId: { in: ids }, stage: 'Corte' } })).toBe(0);
+      // Plano que não é o aprovado não aparece.
+      expect(list.every((l: any) => l.sheets.length > 0)).toBe(true);
+    });
   });
 
   describe('Retalhos', () => {

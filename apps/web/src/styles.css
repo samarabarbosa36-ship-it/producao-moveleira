@@ -944,3 +944,24 @@ label.btn:hover { background: #f9fafb; }
 .queue-banner { margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: #eef6f0; border: 1px solid #9fcdae; font-size: 13px; display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
 button.ok-solid { background: #1f9d55; border-color: #1f9d55; color: #fff; font-weight: 600; }
 button.ok-solid:hover { background: #17834a; }
+
+/* Corte por chapa (Apontamento > Corte) */
+.cs-lots { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.cs-lot { text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow); font-size: 15px; }
+.cs-lot:hover { border-color: var(--accent); }
+.cs-lot.done { border-color: #9fcdae; background: #f1faf4; }
+.cs-bar { height: 8px; background: #e9ecf1; border-radius: 999px; overflow: hidden; }
+.cs-bar span { display: block; height: 100%; background: #1f9d55; }
+.cs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.cs-card { background: var(--panel); border: 2px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow); }
+.cs-card.cut { border-color: #1f9d55; background: #f1faf4; }
+.cs-head { display: flex; gap: 10px; align-items: center; }
+.cs-num { font-size: 22px; font-weight: 800; background: var(--accent); color: #fff; border-radius: 10px; min-width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+.cs-card.cut .cs-num { background: #1f9d55; }
+.cs-svg { width: 100%; max-height: 260px; }
+.cs-sheet { fill: #f6efe4; stroke: #c9b89c; stroke-width: 8; }
+.cs-piece { fill: #fff; stroke: #e0662c; stroke-width: 6; }
+.cs-card.cut .cs-piece { fill: #dff3e6; stroke: #1f9d55; }
+.cs-btn { width: 100%; padding: 14px; font-size: 17px; font-weight: 700; background: #1f9d55; border-color: #1f9d55; color: #fff; border-radius: 10px; }
+.cs-btn:hover:not(:disabled) { background: #17834a; }
+.cs-done { display: flex; justify-content: space-between; align-items: center; color: #1f7a45; font-weight: 700; font-size: 14px; padding: 6px 2px; }

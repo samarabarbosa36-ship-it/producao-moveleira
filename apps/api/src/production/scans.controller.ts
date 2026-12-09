@@ -25,6 +25,18 @@ export class ScansController {
     return this.svc.undo(id, me);
   }
 
+  @Get('corte/chapas')
+  @RequirePermissions('lots.view')
+  cutSheets(@Query('lote') lotId?: string) {
+    return this.svc.cutSheets(lotId || undefined);
+  }
+
+  @Post('corte/chapas/:id')
+  @RequirePermissions('production.scan')
+  markSheet(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.markSheet(id, body?.done !== false, me);
+  }
+
   @Get('recent')
   @RequirePermissions('lots.view')
   recent(@Query('stage') stage?: string) {

@@ -27,8 +27,8 @@ export default function Board() {
   const [q, setQ] = useState('');
   const [personId, setPersonId] = useState('');
   const [label, setLabel] = useState('');
-  const [onlyLate, setOnlyLate] = useState(false);
-  const [onlyNoFinance, setOnlyNoFinance] = useState(false);
+  const [onlyLate, setOnlyLate] = useState(() => params.get('filtro') === 'atrasados');
+  const [onlyNoFinance, setOnlyNoFinance] = useState(() => params.get('filtro') === 'sem-financeiro');
   const [mine, setMine] = useState(() => localStorage.getItem('quadro.meus') === '1');
   const [toast, setToast] = useState<Toast | null>(null);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
@@ -37,6 +37,9 @@ export default function Board() {
   const manage = can('board.manage');
 
   const doneCols = useMemo(() => new Set((data?.columns ?? []).filter((c) => c.done).map((c) => c.id)), [data]);
+  // Atraso só conta para projeto em andamento: fora concluídos, perdidos, filas separadas e cancelados (mesma conta da Visão geral).
+  const noLateCols = useMemo(() => new Set((data?.columns ?? []).filter((c) => c.done || c.lost || c.queue).map((c) => c.id)), [data]);
+  const isLate = (c: { dueDate: string | null; columnId: string; cancelledAt?: string | null }) => !c.cancelledAt && dueState(c.dueDate, noLateCols.has(c.columnId)) === 'late';
   const cards = useMemo(() => {
     const t = q.trim().toLowerCase();
     return (data?.cards ?? []).filter((c) => {
@@ -48,13 +51,13 @@ export default function Board() {
         const owner = data.columns.find((col) => col.id === c.columnId)?.ownerIds.includes(me);
         if (c.sellerId !== me && c.designerId !== me && !c.memberIds.includes(me) && !owner) return false;
       }
-      if (onlyLate && dueState(c.dueDate, doneCols.has(c.columnId)) !== 'late') return false;
+      if (onlyLate && !isLate(c)) return false;
       if (onlyNoFinance && !c.financeMissing) return false;
       return true;
     });
-  }, [data, q, personId, label, onlyLate, onlyNoFinance, doneCols, mine]);
+  }, [data, q, personId, label, onlyLate, onlyNoFinance, noLateCols, mine]);
 
-  const lateCount = (data?.cards ?? []).filter((c) => dueState(c.dueDate, doneCols.has(c.columnId)) === 'late').length;
+  const lateCount = (data?.cards ?? []).filter(isLate).length;
   const noFinanceCount = (data?.cards ?? []).filter((c) => c.financeMissing).length;
 
   async function move(card: CardSummary, columnId: string, beforeId: string | null) {

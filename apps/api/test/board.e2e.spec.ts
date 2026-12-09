@@ -121,6 +121,10 @@ describe('Quadro de projetos (banco real)', () => {
     await api().patch(`/api/board/columns/${apr.id}`).set(as('adm')).send({ autoStages: ['APROVACAO'] }).expect(200);
     await api().patch(`/api/board/columns/${fila.id}`).set(as('adm')).send({ autoStages: ['APROVADO'] }).expect(200);
     expect(b.autoStages.APROVADO).toBeTruthy();
+    // Fila separada no mesmo evento: não tira o APROVADO da fila de corte.
+    const caderno = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Caderno de montagem', queue: true, autoStages: ['APROVADO'], done: true }).expect(201)).body;
+    expect(caderno).toMatchObject({ queue: true, done: false, autoStages: ['APROVADO'] });
+    expect((await prisma.boardColumn.findUniqueOrThrow({ where: { id: fila.id } })).autoStages).toEqual(['APROVADO']);
 
     const card = (await api().post('/api/board/cards').set(as('vend')).send({ columnId: neg.id, title: 'Closet Bruna' }).expect(201)).body;
     const err = await api().post(`/api/board/cards/${card.id}/move`).set(as('vend')).send({ columnId: med.id }).expect(400);
@@ -148,6 +152,40 @@ describe('Quadro de projetos (banco real)', () => {
     expect(full.comments.some((c: any) => c.type === 'movido' && c.authorName === 'Sistema')).toBe(true);
     // Projetista não vê o valor da aprovação.
     expect((await api().get(`/api/board/cards/${card.id}`).set(as('proj')).expect(200)).body.approval.price).toBeNull();
+
+    // Aprovado: o caderno de montagem ganhou uma cópia; o cartão do projeto seguiu para a fila de corte.
+    const copies = await prisma.boardCard.findMany({ where: { sourceCardId: card.id } });
+    expect(copies).toHaveLength(1);
+    const copy = copies[0];
+    expect(copy).toMatchObject({ columnId: caderno.id, title: 'Closet Bruna', dinaboxCode: '0717815036', saleValue: null, queueDoneAt: null });
+    full = (await api().get(`/api/board/cards/${card.id}`).set(as('vend')).expect(200)).body;
+    expect(full.queueCopies).toMatchObject([{ id: copy.id, column: { name: 'Caderno de montagem' }, queueDoneAt: null }]);
+    // A cópia não anda para os lados e nenhum cartão entra arrastado na fila.
+    expect((await api().post(`/api/board/cards/${copy.id}/move`).set(as('proj')).send({ columnId: fila.id }).expect(400)).body.message).toContain('não anda');
+    await api().post(`/api/board/cards/${card.id}/move`).set(as('vend')).send({ columnId: caderno.id }).expect(400);
+    // O projetista marca pronto: sai da coluna e vai para a pastinha "Prontos"; o cartão do projeto fica sabendo.
+    const done = (await api().post(`/api/board/cards/${copy.id}/pronto`).set(as('proj')).send({}).expect(201)).body;
+    expect(done.queueDoneAt).toBeTruthy();
+    let board = (await api().get('/api/board').set(as('proj')).expect(200)).body;
+    expect(board.cards.some((c: any) => c.id === copy.id)).toBe(false);
+    expect(board.queueDone[caderno.id]).toBe(1);
+    const ready = (await api().get(`/api/board/columns/${caderno.id}/prontos?q=bruna`).set(as('proj')).expect(200)).body;
+    expect(ready).toMatchObject([{ id: copy.id, sourceCard: { column: { name: 'Fila de corte' } } }]);
+    expect((await api().get(`/api/board/columns/${caderno.id}/prontos?q=outro`).set(as('proj')).expect(200)).body).toEqual([]);
+    expect((await prisma.boardComment.findMany({ where: { cardId: card.id, text: { contains: '"Caderno de montagem" pronto' } } }))).toHaveLength(1);
+    // Voltar para a fila e aprovar de novo não cria outra cópia.
+    await api().post(`/api/board/cards/${copy.id}/pronto`).set(as('proj')).send({ done: false }).expect(201);
+    board = (await api().get('/api/board').set(as('proj')).expect(200)).body;
+    expect(board.cards.some((c: any) => c.id === copy.id)).toBe(true);
+    await api().post(`/api/board/cards/${card.id}/fila`).set(as('vend')).send({ columnId: caderno.id }).expect(201);
+    expect(await prisma.boardCard.count({ where: { sourceCardId: card.id } })).toBe(1);
+    // Cópia não conta no painel de vendas nem como cartão do projeto.
+    expect((await api().get('/api/board/projeto/' + proj.id + '/cartoes').set(as('vend')).expect(200)).body.map((c: any) => c.id)).toEqual([card.id]);
+    // Cartão antigo (aprovado antes da fila existir) vai para a fila à mão.
+    const old = (await api().post('/api/board/cards').set(as('vend')).send({ columnId: fila.id, title: 'Cozinha antiga' }).expect(201)).body;
+    const withQueue = (await api().post(`/api/board/cards/${old.id}/fila`).set(as('vend')).send({ columnId: caderno.id }).expect(201)).body;
+    expect(withQueue.queueCopies).toHaveLength(1);
+    await api().post(`/api/board/cards/${old.id}/fila`).set(as('vend')).send({ columnId: fila.id }).expect(400);
   });
   it('painel de vendas: venda fechada, negociação e a receber', async () => {
     const ini = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Proposta' }).expect(201)).body;

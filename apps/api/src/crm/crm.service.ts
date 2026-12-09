@@ -389,7 +389,7 @@ export class CrmService {
   /** Cria clientes a partir dos cartões do quadro que têm nome do cliente (junta pelo telefone ou pelo nome). */
   async fromBoard(userId: string, fromTitle = false) {
     const cards = await this.prisma.boardCard.findMany({
-      where: { clientId: null, archived: false, ...(fromTitle ? {} : { clientName: { not: null } }) },
+      where: { clientId: null, archived: false, sourceCardId: null, ...(fromTitle ? {} : { clientName: { not: null } }) },
       select: { id: true, clientName: true, title: true, phone: true, city: true, sellerId: true },
     });
     // Cartões do Trello sem o campo cliente: o nome costuma ser o começo do título ("VALERIA MARIA VINHAL - LOTE 01 ...").

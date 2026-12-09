@@ -1031,6 +1031,9 @@ model BoardColumn {
   sale       Boolean  @default(false)
   // Coluna de perdidos/declinados: não conta como negociação nem venda.
   lost       Boolean  @default(false)
+  // Fila separada (ex.: Caderno de montagem): recebe uma CÓPIA do cartão nos eventos marcados em autoStages;
+  // o cartão original segue o fluxo. A cópia não anda para os lados: quando fica pronta vai para os "Prontos" da fila.
+  queue      Boolean  @default(false)
   archived   Boolean  @default(false)
   trelloId   String?  @unique
   createdAt  DateTime @default(now())
@@ -1081,6 +1084,11 @@ model BoardCard {
   completedAt  DateTime?
   // Quando entrou na coluna atual (para "parado há X dias").
   enteredAt    DateTime     @default(now())
+  // Cópia numa fila separada: cartão do projeto de onde veio, e quando a tarefa da fila ficou pronta.
+  sourceCardId String?
+  sourceCard   BoardCard?   @relation("CardQueueCopy", fields: [sourceCardId], references: [id], onDelete: Cascade)
+  queueCopies  BoardCard[]  @relation("CardQueueCopy")
+  queueDoneAt  DateTime?
   archived     Boolean      @default(false)
   trelloId     String?      @unique
   trelloUrl    String?

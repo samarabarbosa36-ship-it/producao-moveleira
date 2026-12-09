@@ -66,7 +66,7 @@ export class BoardEventsService {
     try {
       const p = await this.prisma.project.findUnique({ where: { id: projectId }, select: { code: true } });
       if (!p) return;
-      const cards = await this.prisma.boardCard.findMany({ where: { dinaboxCode: p.code, archived: false }, select: { id: true } });
+      const cards = await this.prisma.boardCard.findMany({ where: { dinaboxCode: p.code, archived: false, sourceCardId: null }, select: { id: true } });
       for (const c of cards) await this.cardEvent(c.id, text, actor, stage);
     } catch {
       // Aviso do quadro nunca impede a produção.
@@ -77,9 +77,9 @@ export class BoardEventsService {
   async cardEvent(cardId: string, text: string, actor: { id: string; name: string } | null, stage?: AutoStage) {
     try {
       const c = await this.prisma.boardCard.findUnique({ where: { id: cardId }, include: { column: true } });
-      if (!c || c.archived) return;
+      if (!c || c.archived || c.sourceCardId) return;
       const target = stage
-        ? await this.prisma.boardColumn.findFirst({ where: { archived: false, autoStages: { has: stage } }, orderBy: { position: 'asc' } })
+        ? await this.prisma.boardColumn.findFirst({ where: { archived: false, queue: false, autoStages: { has: stage } }, orderBy: { position: 'asc' } })
         : null;
       await this.prisma.boardComment.create({ data: { cardId: c.id, userId: actor?.id ?? null, type: 'producao', text } });
       let msg = text;
@@ -95,9 +95,41 @@ export class BoardEventsService {
         if (owners.length) await this.notify(c.id, 'movido', `Chegou na sua etapa "${target.name}": "${c.title}".`, actor, owners);
       }
       await this.notify(c.id, 'producao', msg, actor);
+      if (stage && !c.cancelledAt) {
+        const queues = await this.prisma.boardColumn.findMany({ where: { archived: false, queue: true, autoStages: { has: stage } } });
+        for (const q of queues) await this.copyToQueue(c.id, q.id, actor, `${AUTO_STAGES[stage].toLowerCase()}`);
+      }
     } catch {
       // Aviso do quadro nunca impede a produção.
     }
+  }
+
+  /**
+   * Cria a cópia do cartão na fila separada (ex.: Caderno de montagem), uma vez só por fila.
+   * A cópia leva os dados do projeto (sem valores) e os responsáveis da fila; o original segue o fluxo normal.
+   */
+  async copyToQueue(cardId: string, queueId: string, actor: { id: string; name: string } | null, why: string) {
+    const [c, q] = await Promise.all([
+      this.prisma.boardCard.findUnique({ where: { id: cardId } }),
+      this.prisma.boardColumn.findUnique({ where: { id: queueId } }),
+    ]);
+    if (!c || !q || !q.queue || q.archived || c.sourceCardId) return null;
+    const existing = await this.prisma.boardCard.findFirst({ where: { sourceCardId: c.id, columnId: q.id } });
+    if (existing) return existing;
+    const last = await this.prisma.boardCard.findFirst({ where: { columnId: q.id }, orderBy: { position: 'desc' } });
+    const copy = await this.prisma.boardCard.create({
+      data: {
+        columnId: q.id, position: (last?.position ?? 0) + 1024, sourceCardId: c.id,
+        title: c.title, clientName: c.clientName, phone: c.phone, city: c.city, environments: c.environments,
+        sellerId: c.sellerId, designerId: c.designerId, memberIds: [...new Set([...c.memberIds, ...q.ownerIds])],
+        materials: c.materials, handles: c.handles, hardware: c.hardware, description: c.description,
+        dinaboxCode: c.dinaboxCode, dueDate: c.dueDate, priority: c.priority, labels: c.labels,
+        comments: { create: { userId: null, authorName: 'Sistema', type: 'movido', text: `Cópia do cartão #${c.number} criada em "${q.name}" (${why}).` } },
+      },
+    });
+    await this.prisma.boardComment.create({ data: { cardId: c.id, userId: null, authorName: 'Sistema', type: 'movido', text: `Entrou na fila "${q.name}" (cartão #${copy.number}).` } });
+    if (q.ownerIds.length) await this.notify(copy.id, 'movido', `Chegou na sua fila "${q.name}": "${c.title}".`, actor, q.ownerIds);
+    return copy;
   }
 
   /** Coloca o cartão no fim da coluna, marcando quando entrou (e a conclusão, se for coluna de concluídos). */

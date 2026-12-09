@@ -73,6 +73,21 @@ export default function Board() {
     reload();
   }
 
+  // Fila separada: "Pronto" tira o cartão da fila e guarda na pastinha "Prontos".
+  const [showDone, setShowDone] = useState<Column | null>(null);
+  const [doneKey, setDoneKey] = useState(0);
+  async function ready(card: CardSummary) {
+    try {
+      const r = await api.post<{ notify: NotifyTarget[]; notifyText: string }>(`/board/cards/${card.id}/pronto`, { done: true });
+      setErr(null);
+      if (r.notify?.length) setToast({ people: r.notify, text: r.notifyText, cardId: card.sourceCardId ?? card.id });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setDoneKey((k) => k + 1);
+    reload();
+  }
+
   function setViewSaved(v: 'colunas' | 'pessoas') {
     setView(v);
     localStorage.setItem('quadro.view', v);
@@ -131,7 +146,8 @@ export default function Board() {
             <span className="muted small">{cards.length} cartões · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || mine)} jumpTo={jumpTo} />
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || mine)} jumpTo={jumpTo}
+              onReady={ready} onShowDone={setShowDone} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
           )}
@@ -143,15 +159,21 @@ export default function Board() {
           <WhatsAppNotify people={toast.people} text={toast.text} cardId={toast.cardId} onClose={() => setToast(null)} />
         </div>
       )}
-      {open && data && <CardModal id={open} board={data} onClose={() => setOpen(null)} onChanged={reload} />}
+      {showDone && data && <QueueDone column={showDone} data={data} onOpen={setOpen} onClose={() => setShowDone(null)} reloadKey={doneKey} />}
+      {open && data && <CardModal id={open} board={data} onClose={() => setOpen(null)} onChanged={() => { reload(); setDoneKey((k) => k + 1); }} onOpen={setOpen} />}
     </div>
   );
 }
 
-function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo }: {
+function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
   data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onAdd: (c: Column) => void;
+  onReady: (c: CardSummary) => void; onShowDone: (c: Column) => void;
 }) {
+  // Cópia de fila só muda de lugar dentro da própria fila; nenhum cartão entra numa fila arrastado.
+  const cols = new Map(data.columns.map((c) => [c.id, c]));
+  const canDrop = (d: CardSummary | null, colId: string) =>
+    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(colId)?.queue));
   // Ref além do estado: o navegador dispara dragover antes de o React redesenhar.
   const dragRef = useRef<CardSummary | null>(null);
   const overRef = useRef<{ col: string; before: string | null } | null>(null);
@@ -164,7 +186,7 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
     e.preventDefault();
     const d = dragRef.current;
     const o = overRef.current;
-    if (d) onMove(d, col, o?.col === col ? o.before : null);
+    if (d && canDrop(d, col)) onMove(d, col, o?.col === col ? o.before : null);
     setDrag(null);
     setOver(null);
   };
@@ -173,14 +195,15 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
       {data.columns.map((col) => {
         const list = cards.filter((c) => c.columnId === col.id);
         // Com filtro ligado, só as colunas que têm cartão (fica fácil achar o que se procura).
-        if (hideEmpty && !list.length && !drag) return null;
+        const doneCount = col.queue ? data.queueDone?.[col.id] ?? 0 : 0;
+        if (hideEmpty && !list.length && !drag && !doneCount) return null;
         const owners = col.ownerIds.map((id) => team.get(id)).filter((p): p is Person => !!p);
         return (
           <section
             key={col.id}
             data-col={col.id}
-            className={`board-col${col.done ? ' done' : ''}${over?.col === col.id ? ' over' : ''}`}
-            onDragOver={(e) => { if (!dragRef.current) return; e.preventDefault(); if (overRef.current?.col !== col.id) setOver({ col: col.id, before: null }); }}
+            className={`board-col${col.done ? ' done' : ''}${col.queue ? ' queue' : ''}${over?.col === col.id ? ' over' : ''}`}
+            onDragOver={(e) => { if (!canDrop(dragRef.current, col.id)) return; e.preventDefault(); if (overRef.current?.col !== col.id) setOver({ col: col.id, before: null }); }}
             onDrop={(e) => drop(e, col.id)}
           >
             <header>
@@ -195,24 +218,34 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
                 </div>
               )}
               {col.done && <div className="muted small">Concluídos dos últimos {data.doneDays} dias</div>}
+              {col.queue && (
+                <div className="muted small" title="Os cartões desta fila são cópias: o cartão do projeto continua andando no quadro.">
+                  Fila separada{col.autoStages.length ? `: entra sozinho quando ${col.autoStages.map((s) => (data.autoStages[s] ?? s).toLowerCase()).join(' ou ')}` : ''}
+                </div>
+              )}
             </header>
-            <div className="board-list" onDragOver={(e) => { if (dragRef.current) { e.preventDefault(); if (e.target === e.currentTarget && overRef.current?.before !== null) setOver({ col: col.id, before: null }); } }}>
+            <div className="board-list" onDragOver={(e) => { if (canDrop(dragRef.current, col.id)) { e.preventDefault(); if (e.target === e.currentTarget && overRef.current?.before !== null) setOver({ col: col.id, before: null }); } }}>
               {list.map((c) => (
                 <div
                   key={c.id}
-                  onDragOver={(e) => { if (!dragRef.current) return; e.preventDefault(); e.stopPropagation(); if (overRef.current?.before !== c.id) setOver({ col: col.id, before: c.id }); }}
+                  onDragOver={(e) => { if (!canDrop(dragRef.current, col.id)) return; e.preventDefault(); e.stopPropagation(); if (overRef.current?.before !== c.id) setOver({ col: col.id, before: c.id }); }}
                 >
                   {over?.col === col.id && over.before === c.id && drag?.id !== c.id && <div className="drop-mark" />}
                   <CardTile
                     c={c} done={col.done} maxDays={col.maxDays} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined}
                     onClick={() => onOpen(c.id)}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null); }}
+                    onReady={manage && col.queue && c.sourceCardId ? () => onReady(c) : undefined}
                   />
                 </div>
               ))}
               {over?.col === col.id && over.before === null && drag && <div className="drop-mark" />}
             </div>
-            {manage && <button className="col-add" onClick={() => onAdd(col)}>+ Novo cartão</button>}
+            {col.queue ? (
+              <button className="queue-done-tab" onClick={() => onShowDone(col)} title="Cartões que já ficaram prontos nesta fila">
+                ✓ Prontos <span>{doneCount}</span>
+              </button>
+            ) : manage && <button className="col-add" onClick={() => onAdd(col)}>+ Novo cartão</button>}
           </section>
         );
       })}
@@ -220,9 +253,9 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
   );
 }
 
-export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod }: {
+export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady }: {
   c: CardSummary; done: boolean; maxDays?: number | null; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
-  onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod;
+  onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod; onReady?: () => void;
 }) {
   const stuck = !done && maxDays != null && c.enteredAt ? daysIn(c.enteredAt) : null;
   const isStuck = stuck != null && maxDays != null && stuck > maxDays;
@@ -273,6 +306,8 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
           {c.seller && <Avatar name={c.seller.name} title={`Vendedor: ${c.seller.name}`} size={22} />}
         </span>
       </div>
+      {onReady && <button className="tile-ready" onClick={(e) => { e.stopPropagation(); onReady(); }} title="Terminei: vai para a pastinha Prontos">✓ Pronto</button>}
+      {c.queueDoneAt && <div className="tile-done-at">✓ Pronto em {new Date(c.queueDoneAt).toLocaleDateString('pt-BR')}</div>}
     </article>
   );
 }
@@ -349,6 +384,34 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
         <label className="f">Entrega<input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></label>
       </div>
       <p className="muted small">O cartão já nasce com o checklist de venda e o de produção. O resto (material, puxadores, valor...) você completa ao abrir o cartão.</p>
+    </Modal>
+  );
+}
+
+/** Pastinha "Prontos" da fila separada: tudo que já foi feito, para conferir (os cartões não andam no quadro). */
+function QueueDone({ column, data, onOpen, onClose, reloadKey }: { column: Column; data: BoardData; onOpen: (id: string) => void; onClose: () => void; reloadKey: number }) {
+  const [q, setQ] = useState('');
+  const [search, setSearch] = useState('');
+  const list = useLoad<(CardSummary & { sourceCard: { number: number; column: { name: string } } | null })[]>(
+    () => api.get(`/board/columns/${column.id}/prontos?q=${encodeURIComponent(search)}`), [column.id, search, reloadKey],
+  );
+  return (
+    <Modal title={`✓ Prontos: ${column.name}`} onClose={onClose} wide actions={<button onClick={onClose}>Fechar</button>}>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); setSearch(q); }} style={{ marginBottom: 12 }}>
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente, projeto, nº ou Dinabox" style={{ flex: 1 }} />
+        <button type="submit">Buscar</button>
+      </form>
+      <ErrorBox error={list.error} />
+      <Loading show={list.loading} />
+      {list.data && list.data.length === 0 && <p className="muted">{search ? 'Nada encontrado.' : 'Nenhum cartão pronto ainda.'}</p>}
+      <div className="queue-done-grid">
+        {list.data?.map((c) => (
+          <CardTile key={c.id} c={c} done canValues={false} onClick={() => onOpen(c.id)}
+            columnName={c.sourceCard ? `Projeto #${c.sourceCard.number} está em "${c.sourceCard.column.name}"` : undefined}
+            prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined} />
+        ))}
+      </div>
+      {list.data && list.data.length >= 300 && <p className="muted small">Mostrando os 300 mais recentes. Use a busca para achar os mais antigos.</p>}
     </Modal>
   );
 }

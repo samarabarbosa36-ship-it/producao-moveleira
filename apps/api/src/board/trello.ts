@@ -74,7 +74,7 @@ export interface TrelloBoard {
   }[];
   labels: { id: string; name: string; color: string | null }[];
   members: { id: string; fullName: string; username: string }[];
-  checklists: { id: string; idCard: string; name: string; pos: number; checkItems: { name: string; state: string; pos: number }[] }[];
+  checklists: { id: string; idCard: string; name: string; pos: number; checkItems: { id?: string; name: string; state: string; pos: number }[] }[];
   actions: { type: string; date: string; data: any; memberCreator?: { fullName?: string } }[];
 }
 
@@ -121,4 +121,26 @@ export function saleDateFromText(s: string | null | undefined): Date | null {
 export function trelloCreated(id: string | null | undefined): Date | null {
   if (!id || !/^[0-9a-f]{24}$/.test(id)) return null;
   return new Date(parseInt(id.slice(0, 8), 16) * 1000);
+}
+
+export type TrelloSnap = { name: string; desc: string; due: string | null; idLabels: string[]; items: Record<string, string> };
+/** O que guardamos do cartão do Trello para saber, na próxima sincronização, o que mudou lá. */
+export function trelloSnap(c: TrelloBoard['cards'][number], checklists: TrelloBoard['checklists']): TrelloSnap {
+  const items: Record<string, string> = {};
+  for (const cl of checklists) if (cl.idCard === c.id) for (const it of cl.checkItems) items[it.id ?? `${cl.name}|${it.name}`] = it.state;
+  return { name: c.name, desc: c.desc ?? '', due: c.due ? c.due.slice(0, 10) : null, idLabels: [...c.idLabels].sort(), items };
+}
+
+/** Etiquetas do Trello: urgência vira prioridade; atrasado/prazo próximo/concluído o sistema calcula sozinho. */
+export function labelsToPriority(names: string[]): { priority: 'BAIXA' | 'NORMAL' | 'URGENTE'; labels: string[] } {
+  let priority: 'BAIXA' | 'NORMAL' | 'URGENTE' = 'NORMAL';
+  const labels: string[] = [];
+  for (const n of names) {
+    const k = norm(n);
+    if (k.includes('urgente')) priority = 'URGENTE';
+    else if (k.includes('prioridade: baixa') || k.includes('prioridade baixa')) priority = priority === 'URGENTE' ? priority : 'BAIXA';
+    else if (k.includes('atrasado') || k.includes('prazo proximo') || k === 'concluido') continue;
+    else labels.push(niceTitle(n.replace(/[⚠️]/g, '').trim()).slice(0, 40));
+  }
+  return { priority, labels: [...new Set(labels)] };
 }

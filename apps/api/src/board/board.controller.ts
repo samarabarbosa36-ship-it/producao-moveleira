@@ -5,6 +5,8 @@ import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { bool, str } from '../common/http';
 import { BoardService } from './board.service';
+import { TrelloFilesService } from './trello-files.service';
+import { TrelloSyncService } from './trello-sync.service';
 
 const MAX_FILE = 25 * 1024 * 1024;
 const INLINE = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']);
@@ -13,7 +15,7 @@ const fileName = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin
 
 @Controller('board')
 export class BoardController {
-  constructor(private readonly svc: BoardService) {}
+  constructor(private readonly svc: BoardService, private readonly trello: TrelloFilesService, private readonly sync: TrelloSyncService) {}
 
   @Get()
   @RequirePermissions('board.view')
@@ -37,6 +39,56 @@ export class BoardController {
   @RequirePermissions('board.values')
   sales(@Query('mes') mes?: string) {
     return this.svc.sales(mes || new Date().toISOString().slice(0, 7));
+  }
+
+  // ---------- Anexos do Trello (chave e token colados no sistema) ----------
+
+  @Get('trello/anexos')
+  @RequirePermissions('board.setup')
+  trelloStatus() {
+    return this.trello.status();
+  }
+
+  @Put('trello/acesso')
+  @RequirePermissions('board.setup')
+  trelloSave(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.trello.save(str(body, 'apiKey', { required: true, max: 100 })!, str(body, 'token', { required: true, max: 400 })!, me.id);
+  }
+
+  @Delete('trello/acesso')
+  @RequirePermissions('board.setup')
+  trelloRemove(@CurrentUser() me: AuthUser) {
+    return this.trello.remove(me.id);
+  }
+
+  @Post('trello/anexos/baixar')
+  @RequirePermissions('board.setup')
+  trelloDownload(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.trello.downloadBatch(Number(body?.limit) || 5, me.id);
+  }
+
+  @Get('trello/quadros')
+  @RequirePermissions('board.setup')
+  trelloBoards() {
+    return this.sync.boards();
+  }
+
+  @Patch('trello/sincronizar')
+  @RequirePermissions('board.setup')
+  trelloSyncConfig(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.sync.configure({ boardId: body?.boardId, enabled: body?.enabled, minutes: body?.minutes }, me.id);
+  }
+
+  @Post('trello/sincronizar')
+  @RequirePermissions('board.setup')
+  trelloSyncNow(@CurrentUser() me: AuthUser) {
+    return this.sync.sync(me.id);
+  }
+
+  @Post('trello/anexos/tentar-de-novo')
+  @RequirePermissions('board.setup')
+  trelloRetry() {
+    return this.trello.retry();
   }
 
   @Post('vendas/completar')

@@ -788,6 +788,23 @@ model DinaboxSettings {
   updatedAt   DateTime @updatedAt
 }
 
+// Chave e token da API do Trello, colados pelo administrador no sistema, para baixar os anexos dos cartões. Token criptografado.
+model TrelloSettings {
+  id          Int      @id @default(1)
+  apiKey      String
+  tokenEnc    String
+  memberName  String?
+  // Sincronização: o sistema busca as novidades deste quadro do Trello de tempos em tempos (enquanto a equipe ainda usa o Trello).
+  boardId     String?
+  boardName   String?
+  syncEnabled Boolean   @default(false)
+  syncMinutes Int       @default(5)
+  lastSyncAt  DateTime?
+  lastSync    Json?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
 // Cada vez que um projeto é buscado no Dinabox (ou enviado como pedido.json) guardamos o JSON inteiro, sem mexer.
 model DinaboxImport {
   id          String            @id @default(uuid())
@@ -1035,6 +1052,9 @@ model BoardCard {
   archived      Boolean      @default(false)
   trelloId      String?      @unique
   trelloUrl     String?
+  // Lista do Trello e campos do cartão na última sincronização: só o que mudar no Trello depois disso é trazido.
+  trelloListId  String?
+  trelloSnap    Json?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
@@ -1095,6 +1115,10 @@ model BoardAttachment {
   sizeBytes   Int?
   content     Bytes?
   url         String?
+  // De onde o arquivo foi baixado (anexo do Trello trazido para o sistema).
+  sourceUrl   String?
+  // Último erro ao tentar baixar do Trello (o anexo continua como link).
+  fetchError  String?
   createdById String?
   createdBy   User?     @relation(fields: [createdById], references: [id])
   createdAt   DateTime  @default(now())

@@ -7,7 +7,7 @@ import { ApprovalsService } from '../approvals/approvals.service';
 import { AUTO_STAGES, BoardEventsService } from './board-events.service';
 import {
   dinaboxFromText, doneListMonth, isDoneList, isTemplateDesc, niceTitle, norm, parseTrello, splitListName, TrelloBoard,
-  valueFromText, saleDateFromText, trelloCreated,
+  valueFromText, saleDateFromText, trelloCreated, trelloSnap, labelsToPriority,
 } from './trello';
 
 /** Funções da equipe (uma pessoa pode ter várias). */
@@ -168,7 +168,7 @@ export class BoardService {
         seller: person, designer: person,
         checklists: { orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' } } } },
         comments: { orderBy: { createdAt: 'desc' }, include: { user: person } },
-        attachments: { orderBy: { createdAt: 'desc' }, select: { id: true, fileName: true, mimeType: true, sizeBytes: true, url: true, createdAt: true, createdBy: person } },
+        attachments: { orderBy: { createdAt: 'desc' }, select: { id: true, fileName: true, mimeType: true, sizeBytes: true, url: true, sourceUrl: true, createdAt: true, createdBy: person } },
       },
     });
     if (!c) throw new NotFoundException('Cartão não encontrado.');
@@ -857,6 +857,13 @@ export class BoardService {
     } catch (e: any) {
       throw new BadRequestException(e.message);
     }
+    const res = await this.importBoard(b, mode);
+    await this.audit.log({ userId, action: 'importar-trello', entity: 'board', details: { quadro: b.name, modo: mode, ...res } });
+    return res;
+  }
+
+  /** Cria as colunas e os cartões do Trello que ainda não estão no sistema (pelo id do Trello). Usado na importação e na sincronização. */
+  async importBoard(b: TrelloBoard, mode: 'abertos' | 'tudo') {
     const res = { columns: 0, cards: 0, skipped: 0, people: 0, comments: 0, attachments: 0, checklists: 0 };
 
     // Pessoas: membros do Trello ligados pela primeira palavra do nome a quem já está na equipe.
@@ -933,17 +940,7 @@ export class BoardService {
       const columnId = done ? doneColumn.id : columnOf.get(list.id)!;
       const completedAt = done ? doneListMonth(list.name) ?? (c.dateLastActivity ? new Date(c.dateLastActivity) : new Date()) : null;
 
-      // Etiquetas: urgência vira prioridade; atrasado/prazo próximo/concluído o sistema calcula sozinho.
-      const names = c.idLabels.map((id) => labelName.get(id) ?? '').filter(Boolean);
-      let priority: CardPriority = 'NORMAL';
-      const labels: string[] = [];
-      for (const n of names) {
-        const k = norm(n);
-        if (k.includes('urgente')) priority = 'URGENTE';
-        else if (k.includes('prioridade: baixa') || k.includes('prioridade baixa')) priority = priority === 'URGENTE' ? priority : 'BAIXA';
-        else if (k.includes('atrasado') || k.includes('prazo proximo') || k === 'concluido') continue;
-        else labels.push(niceTitle(n.replace(/[⚠️]/g, '').trim()).slice(0, 40));
-      }
+      const { priority, labels } = labelsToPriority(c.idLabels.map((id) => labelName.get(id) ?? '').filter(Boolean));
 
       // Pessoas do cartão: projetista e vendedor pela função; o resto fica em "pessoas".
       const ids = [...new Set(c.idMembers.map((m) => memberOf.get(m)).filter((x): x is string => !!x))];
@@ -971,13 +968,15 @@ export class BoardService {
           saleValue: valueFromText(c.name),
           soldAt: completedAt ? saleDateFromText(c.name) ?? trelloCreated(c.id) ?? completedAt : null,
           priority,
-          labels: [...new Set(labels)],
+          labels,
           designerId,
           sellerId,
           memberIds,
           completedAt,
           trelloId: c.id,
           trelloUrl: c.shortUrl ?? c.url ?? null,
+          trelloListId: c.idList,
+          trelloSnap: trelloSnap(c, b.checklists) as unknown as Prisma.InputJsonValue,
         },
       });
       res.cards++;
@@ -1009,7 +1008,6 @@ export class BoardService {
       }
     }
     await this.fillSoldAt();
-    await this.audit.log({ userId, action: 'importar-trello', entity: 'board', details: { quadro: b.name, modo: mode, ...res } });
     return res;
   }
 

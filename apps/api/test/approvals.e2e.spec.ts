@@ -178,26 +178,51 @@ describe('Aprovação de projetos (banco real)', () => {
     await prisma.boardCard.update({ where: { id: card.id }, data: { dinaboxCode: proj.code, columnId: fila.id } });
     await api().post('/api/agenda').set(as('adm')).send({ kind: 'MONTAGEM', date: '2026-12-20', cardId: card.id }).expect(201);
 
-    // Projetista e gestor não cancelam.
-    await api().get(`/api/cancelamento?cartao=${card.id}`).set(as('proj')).expect(403);
-    const prev = (await api().get(`/api/cancelamento?cartao=${card.id}`).set(as('adm')).expect(200)).body;
-    expect(prev).toMatchObject({ cancelled: false, lostColumn: 'Declinados', project: { id: projectId }, approval: { status: 'APROVADO' }, agenda: 1, deals: 1, piecesScanned: 0 });
+    // Cancelamento em dois passos: alguém pede (com motivo), um chefe aprova. O pedido sozinho não cancela nada.
+    const prev = (await api().get(`/api/cancelamento?cartao=${card.id}`).set(as('proj')).expect(200)).body;
+    expect(prev).toMatchObject({ cancelled: false, request: null, lostColumn: 'Declinados', project: { id: projectId }, approval: { status: 'APROVADO' }, agenda: 1, deals: 1, piecesScanned: 0 });
     expect(prev.lots.map((l: any) => [l.code, l.cancel])).toEqual([['950', true]]);
-    await api().post('/api/cancelamento').set(as('adm')).send({ cardId: card.id }).expect(400); // sem motivo
+    await api().post('/api/cancelamento').set(as('proj')).send({ cardId: card.id }).expect(400); // sem motivo
+    // O próprio chefe pede: não pode aprovar o próprio pedido (sem a regra ligada); retira.
+    const own = (await api().post('/api/cancelamento').set(as('adm')).send({ cardId: card.id, reason: 'teste' }).expect(201)).body.request;
+    const denied = await api().post(`/api/cancelamento/pedidos/${own.id}/aprovar`).set(as('adm')).send({}).expect(403);
+    expect(denied.body.message).toContain('não pode aprovar');
+    await api().post(`/api/cancelamento/pedidos/${own.id}/retirar`).set(as('adm')).send({}).expect(201);
 
-    const r = (await api().post('/api/cancelamento').set(as('adm')).send({ cardId: card.id, reason: 'Cliente desistiu da cozinha', returnStock: true }).expect(201)).body;
+    const req1 = (await api().post('/api/cancelamento').set(as('proj')).send({ cardId: card.id, reason: 'Cliente pensando em desistir' }).expect(201)).body.request;
+    expect(req1).toMatchObject({ status: 'PENDENTE', requestedBy: { name: 'proj' } });
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } })).labels).toContain('AGUARDANDO CANCELAMENTO');
+    expect((await prisma.lot.findFirstOrThrow({ where: { code: '950' } })).status).not.toBe('CANCELADO');
+    await api().post('/api/cancelamento').set(as('proj')).send({ cardId: card.id, reason: 'de novo' }).expect(400); // já tem pedido
+    await api().post(`/api/cancelamento/pedidos/${req1.id}/aprovar`).set(as('proj')).send({}).expect(403);
+    await api().post(`/api/cancelamento/pedidos/${req1.id}/aprovar`).set(as('ges')).send({}).expect(403);
+    await api().post(`/api/cancelamento/pedidos/${req1.id}/rejeitar`).set(as('adm')).send({}).expect(400); // sem motivo
+    const rej = (await api().post(`/api/cancelamento/pedidos/${req1.id}/rejeitar`).set(as('adm')).send({ note: 'Cliente confirmou' }).expect(201)).body;
+    expect(rej.request).toMatchObject({ status: 'REJEITADO', decidedBy: { name: 'adm' }, decisionNote: 'Cliente confirmou' });
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } })).labels).not.toContain('AGUARDANDO CANCELAMENTO');
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } })).cancelledAt).toBeNull();
+
+    const req2 = (await api().post('/api/cancelamento').set(as('proj')).send({ cardId: card.id, reason: 'Cliente desistiu da cozinha', returnStock: true }).expect(201)).body.request;
+    expect((await api().get('/api/cancelamento/pedidos/contagem').set(as('adm')).expect(200)).body.pending).toBe(1);
+    const r = (await api().post(`/api/cancelamento/pedidos/${req2.id}/aprovar`).set(as('adm')).send({}).expect(201)).body;
+    expect(r.request).toMatchObject({ status: 'APROVADO', requestedBy: { name: 'proj' }, decidedBy: { name: 'adm' } });
+    await api().post(`/api/cancelamento/pedidos/${req2.id}/aprovar`).set(as('adm')).send({}).expect(400); // uma vez só
     expect(r.done).toEqual(expect.arrayContaining(['aprovação desfeita e material devolvido ao estoque', '1 lote(s) cancelado(s): 950', '1 compromisso(s) da agenda cancelado(s)']));
     expect(await stockOf('PAR40X45')).toBe(3852);
     expect((await prisma.lot.findFirstOrThrow({ where: { code: '950' } })).status).toBe('CANCELADO');
     const c2 = await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } });
     expect(c2).toMatchObject({ columnId: decl.id, cancelReason: 'Cliente desistiu da cozinha' });
     expect(c2.labels).toContain('CANCELADO');
+    expect(c2.labels).not.toContain('AGUARDANDO CANCELAMENTO');
     expect((await prisma.deal.findUniqueOrThrow({ where: { id: d.id } }))).toMatchObject({ stage: 'PERDIDO', lostReason: 'Cliente desistiu: Cliente desistiu da cozinha' });
     expect((await prisma.scheduleEvent.findFirstOrThrow({ where: { cardId: card.id } })).status).toBe('CANCELADO');
     // Cancelado não vai para aprovação, não aparece no acompanhamento e não cancela duas vezes.
     await api().post('/api/approvals').set(as('proj')).send({ projectId }).expect(400);
     expect((await api().get('/api/projects/progress').set(as('adm')).expect(200)).body.map((p: any) => p.project.id)).not.toContain(projectId);
     await api().post('/api/cancelamento').set(as('adm')).send({ projectId, reason: 'de novo' }).expect(400);
+    const hist = (await api().get('/api/cancelamento/pedidos').set(as('proj')).expect(200)).body;
+    expect(hist.rows.map((x: any) => x.status)).toEqual(['APROVADO', 'REJEITADO', 'RETIRADO']);
+    expect(hist.rows[0].result).toEqual(expect.arrayContaining(['1 lote(s) cancelado(s): 950']));
 
     // Reativar: volta a poder pedir aprovação; tira a etiqueta.
     const re = (await api().post('/api/cancelamento/reativar').set(as('adm')).send({ projectId }).expect(201)).body;

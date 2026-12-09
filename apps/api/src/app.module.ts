@@ -38,6 +38,8 @@ import { PackingService } from './packing/packing.service';
 import { ProgressService } from './projects/progress.service';
 import { BoardController } from './board/board.controller';
 import { BoardService } from './board/board.service';
+import { BoardFinanceService } from './board/finance.service';
+import { BoardArchiveService } from './board/archive.service';
 import { BoardEventsService } from './board/board-events.service';
 import { TrelloFilesService } from './board/trello-files.service';
 import { TrelloSyncService } from './board/trello-sync.service';
@@ -61,6 +63,6 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
     OffcutsController, LabelsController, MachinesController, DamagesController, TicketsController, OtherSideController,
     CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, AgendaController, ProjectCancelController, ServiceCaseController,
   ],
-  providers: [PrismaService, AuditService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, AgendaService, ProjectCancelService, ServiceCaseService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [PrismaService, AuditService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, AgendaService, ProjectCancelService, ServiceCaseService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

@@ -8,7 +8,8 @@ import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
 import { ServiceBox } from '../service/CardService';
 import { DinaboxPreview } from './DinaboxPreview';
-import { CancelledBanner, CancelProjectButton } from '../projects/CancelProject';
+import { CANCEL_PENDING, FinanceBox, FinanceData, FinanceMissing } from './Finance';
+import { CancelledBanner, CancelProjectButton, CancelRequestBanner } from '../projects/CancelProject';
 import { ErrorBox, Loading } from '../ui';
 import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
@@ -53,6 +54,7 @@ type Full = {
   handles: string | null; hardware: string | null; description: string | null; dinaboxCode: string | null; saleValue: number | null;
   paymentTerms: string | null; paidValue: number | null; soldAt: string | null; dueDate: string | null; priority: Priority; labels: string[]; archived: boolean; trelloUrl: string | null;
   createdAt: string; completedAt: string | null; projectId: string | null;
+  financeMissing: string[] | null; finance: FinanceData | null;
   client: { id: string; number: number; name: string } | null; deal: { id: string; number: number; stage: string } | null;
   approval: Approval | null;
   column: { id: string; name: string; done: boolean; queue: boolean };
@@ -74,7 +76,6 @@ function toForm(c: Full) {
   f.dueDate = c.dueDate ? c.dueDate.slice(0, 10) : '';
   const money = (v: number | null) => (v != null ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
   f.saleValue = money(c.saleValue);
-  f.paidValue = money(c.paidValue);
   f.soldAt = c.soldAt ? c.soldAt.slice(0, 10) : '';
   f.labels = c.labels;
   f.memberIds = c.memberIds;
@@ -123,7 +124,6 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
       if (!board.canValues) {
         delete body.saleValue;
         delete body.paymentTerms;
-        delete body.paidValue;
         delete body.soldAt;
       }
       const next = await api.patch<Full & { notify?: NotifyTarget[]; notifyText?: string }>(`/board/cards/${id}`, body);
@@ -178,6 +178,8 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                   </div>
                 )}
                 {c.cancelledAt && <CancelledBanner reason={c.cancelReason} cardId={c.id} onChanged={() => { reload(); onChanged?.(); }} />}
+                {!c.cancelledAt && !c.sourceCardId && c.labels.includes(CANCEL_PENDING) && <CancelRequestBanner cardId={c.id} onChanged={() => { reload(); onChanged?.(); }} />}
+                {c.financeMissing && board.canValues && !c.cancelledAt && <FinanceMissing why={c.financeMissing} />}
               </div>
               <div className="row" style={{ alignItems: 'center' }}>
                 {manage && c.sourceCardId && (
@@ -191,7 +193,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                   </select>
                 )}
                 {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
-                {manage && !c.cancelledAt && !c.sourceCardId && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
+                {manage && !c.cancelledAt && !c.sourceCardId && !c.labels.includes(CANCEL_PENDING) && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
                 <button onClick={close} aria-label="Fechar">✕</button>
               </div>
             </div>
@@ -232,13 +234,14 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
 
                   {board.canValues && !c.sourceCardId && (
                     <>
-                      <h3>Venda <span className="muted small">(só chefes e vendedores veem)</span></h3>
+                      <h3>Financeiro <span className="muted small">(só chefes e vendedores veem)</span></h3>
                       <div className="form-grid two">
                         <label className="f">Valor do contrato (R$)<input value={f.saleValue} onChange={(e) => set('saleValue', e.target.value)} placeholder="0,00" inputMode="decimal" /></label>
-                        <label className="f">Forma de pagamento<textarea rows={2} value={f.paymentTerms} onChange={(e) => set('paymentTerms', e.target.value)} placeholder="Entrada + 5x no boleto…" /></label>
-                        <label className="f">Já recebido (R$)<input value={f.paidValue} onChange={(e) => set('paidValue', e.target.value)} placeholder="0,00" inputMode="decimal" /></label>
                         <label className="f">Data da venda<input type="date" value={f.soldAt} onChange={(e) => set('soldAt', e.target.value)} title="Preenchida sozinha quando o cartão entra na coluna de venda fechada" /></label>
+                        <label className="f span2">Forma de pagamento<textarea rows={2} value={f.paymentTerms} onChange={(e) => set('paymentTerms', e.target.value)} placeholder="Entrada + 5x no boleto…" /></label>
                       </div>
+                      <h4 className="fin-title">Pagamentos</h4>
+                      {c.finance && <FinanceBox cardId={c.id} data={c.finance} saleValue={c.saleValue} manage={manage} onChanged={(d) => { setData({ ...c, finance: d }); reload(); onChanged(); }} />}
                     </>
                   )}
 

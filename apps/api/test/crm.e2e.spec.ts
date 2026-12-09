@@ -78,6 +78,13 @@ describe('CRM (banco real)', () => {
       .send({ type: 'LIGACAO', text: 'Visita marcada sexta', dealId: d.id, nextAt: '2099-01-01', nextText: 'Visita' }).expect(201);
     expect((await api().get('/api/crm/retornos/contagem').set(as('vend')).expect(200)).body.due).toBe(0);
     await api().patch(`/api/crm/atendimentos/${d.id}`).set(as('vend')).send({ stage: 'VISITA' }).expect(200);
+    // Funil novo: "Negociação" foi juntada com "Proposta enviada (em negociação)".
+    const meta = (await api().get('/api/crm/meta').set(as('vend')).expect(200)).body;
+    expect(meta.openStages).toEqual(['NOVO', 'CONTATO', 'VISITA', 'PROJETO', 'PROPOSTA']);
+    expect(meta.stages).toMatchObject({ CONTATO: 'Em atendimento', VISITA: 'Visita medição agendada', PROJETO: 'Projeto de venda', PROPOSTA: 'Proposta enviada (em negociação)' });
+    expect(meta.stages.NEGOCIACAO).toBeUndefined();
+    expect((await api().patch(`/api/crm/atendimentos/${d.id}`).set(as('vend')).send({ stage: 'NEGOCIACAO' }).expect(200)).body.stage).toBe('PROPOSTA');
+    await api().patch(`/api/crm/atendimentos/${d.id}`).set(as('vend')).send({ stage: 'VISITA' }).expect(200);
     // Perder sem motivo não pode.
     await api().patch(`/api/crm/atendimentos/${d.id}`).set(as('vend')).send({ stage: 'PERDIDO' }).expect(400);
 

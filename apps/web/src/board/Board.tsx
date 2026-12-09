@@ -28,6 +28,7 @@ export default function Board() {
   const [personId, setPersonId] = useState('');
   const [label, setLabel] = useState('');
   const [onlyLate, setOnlyLate] = useState(false);
+  const [onlyNoFinance, setOnlyNoFinance] = useState(false);
   const [mine, setMine] = useState(() => localStorage.getItem('quadro.meus') === '1');
   const [toast, setToast] = useState<Toast | null>(null);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
@@ -48,11 +49,13 @@ export default function Board() {
         if (c.sellerId !== me && c.designerId !== me && !c.memberIds.includes(me) && !owner) return false;
       }
       if (onlyLate && dueState(c.dueDate, doneCols.has(c.columnId)) !== 'late') return false;
+      if (onlyNoFinance && !c.financeMissing) return false;
       return true;
     });
-  }, [data, q, personId, label, onlyLate, doneCols, mine]);
+  }, [data, q, personId, label, onlyLate, onlyNoFinance, doneCols, mine]);
 
   const lateCount = (data?.cards ?? []).filter((c) => dueState(c.dueDate, doneCols.has(c.columnId)) === 'late').length;
+  const noFinanceCount = (data?.cards ?? []).filter((c) => c.financeMissing).length;
 
   async function move(card: CardSummary, columnId: string, beforeId: string | null) {
     if (!data || (card.columnId === columnId && beforeId === card.id)) return;
@@ -102,6 +105,7 @@ export default function Board() {
         </div>
         <div className="row">
           <Link className="btn" to="/quadro/concluidos">Concluídos por mês</Link>
+          <Link className="btn" to="/quadro/arquivados">Projetos arquivados</Link>
           {can('board.setup') && <Link className="btn" to="/quadro/configurar">Colunas e equipe</Link>}
         </div>
       </div>
@@ -131,22 +135,27 @@ export default function Board() {
             </select>
             {data.meMemberId && (
               <label className="row small" style={{ alignItems: 'center', gap: 6 }}>
-                <input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); localStorage.setItem('quadro.meus', e.target.checked ? '1' : '0'); }} /> meus cartões
+                <input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); localStorage.setItem('quadro.meus', e.target.checked ? '1' : '0'); }} /> meus projetos
               </label>
             )}
             <label className="row small" style={{ alignItems: 'center', gap: 6 }}>
               <input type="checkbox" checked={onlyLate} onChange={(e) => setOnlyLate(e.target.checked)} /> só atrasados {lateCount > 0 && <span className="badge err">{lateCount}</span>}
             </label>
+            {noFinanceCount > 0 && (
+              <label className="row small" style={{ alignItems: 'center', gap: 6 }} title="Projetos vendidos sem valor do contrato ou sem pagamentos lançados">
+                <input type="checkbox" checked={onlyNoFinance} onChange={(e) => setOnlyNoFinance(e.target.checked)} /> sem informações financeiras <span className="badge err">{noFinanceCount}</span>
+              </label>
+            )}
             {view === 'colunas' && (
               <select value="" onChange={(e) => { const v = e.target.value; setJumpTo(null); setTimeout(() => setJumpTo(v), 0); }} title="Ir direto para uma etapa" style={{ maxWidth: 240 }}>
                 <option value="">Ir para a etapa…</option>
                 {data.columns.map((c) => <option key={c.id} value={c.id}>{c.name} ({cards.filter((x) => x.columnId === c.id).length})</option>)}
               </select>
             )}
-            <span className="muted small">{cards.length} cartões · arraste o fundo ou use a roda do mouse para andar para os lados</span>
+            <span className="muted small">{cards.length} projetos · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || mine)} jumpTo={jumpTo}
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
               onReady={ready} onShowDone={setShowDone} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
@@ -245,7 +254,7 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
               <button className="queue-done-tab" onClick={() => onShowDone(col)} title="Cartões que já ficaram prontos nesta fila">
                 ✓ Prontos <span>{doneCount}</span>
               </button>
-            ) : manage && <button className="col-add" onClick={() => onAdd(col)}>+ Novo cartão</button>}
+            ) : manage && <button className="col-add" onClick={() => onAdd(col)}>+ Novo projeto</button>}
           </section>
         );
       })}
@@ -276,6 +285,7 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
           {c.labels.map((l) => <LabelChip key={l} name={l} />)}
         </div>
       )}
+      {c.financeMissing && <div className="tile-alert" title={`Falta: ${c.financeMissing.join(' e ')}`}>⚠ SEM INFORMAÇÕES FINANCEIRAS</div>}
       <div className="tile-title">{c.title}</div>
       {(c.clientName || c.city || c.environments.length > 0) && (
         <div className="tile-sub">{[c.clientName, c.city].filter(Boolean).join(' · ')}{c.environments.length > 0 && <>{(c.clientName || c.city) && ' · '}{c.environments.join(', ')}</>}</div>
@@ -373,7 +383,7 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
     }
   }
   return (
-    <Modal title={`Novo cartão em "${column.name}"`} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !f.title.trim()} onClick={save}>Criar cartão</button></>}>
+    <Modal title={`Novo projeto em "${column.name}"`} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !f.title.trim()} onClick={save}>Criar projeto</button></>}>
       <ErrorBox error={err} />
       <div className="form-grid two">
         <label className="f" style={{ gridColumn: '1 / -1' }}>Nome do cartão (cliente / projeto)<input autoFocus value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ex.: Cozinha e painel da sala - Carla" /></label>

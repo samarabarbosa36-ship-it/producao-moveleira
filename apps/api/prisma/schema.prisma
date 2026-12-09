@@ -38,30 +38,32 @@ model User {
   auditLogs          AuditLog[]
   imports            Import[]
   lotEvents          LotEvent[]
-  cutPlansCreated    CutPlan[]           @relation("CutPlanCreatedBy")
-  cutPlansApproved   CutPlan[]           @relation("CutPlanApprovedBy")
-  offcutsCreated     Offcut[]            @relation("OffcutCreatedBy")
+  cutPlansCreated    CutPlan[]              @relation("CutPlanCreatedBy")
+  cutPlansApproved   CutPlan[]              @relation("CutPlanApprovedBy")
+  offcutsCreated     Offcut[]               @relation("OffcutCreatedBy")
   damagesReported    Damage[]
-  ticketsRequested   Ticket[]            @relation("TicketRequestedBy")
-  ticketsAssigned    Ticket[]            @relation("TicketAssignee")
+  ticketsRequested   Ticket[]               @relation("TicketRequestedBy")
+  ticketsAssigned    Ticket[]               @relation("TicketAssignee")
   ticketFiles        TicketAttachment[]
   boardComments      BoardComment[]
   boardFiles         BoardAttachment[]
   teamMember         TeamMember?
-  clientInteractions ClientInteraction[] @relation("ClientInteractionUser")
+  clientInteractions ClientInteraction[]    @relation("ClientInteractionUser")
   ticketComments     TicketComment[]
-  secondSidesSent    SecondSide[]        @relation("SecondSideCreatedBy")
-  secondSidesDone    SecondSide[]        @relation("SecondSideDoneBy")
+  secondSidesSent    SecondSide[]           @relation("SecondSideCreatedBy")
+  secondSidesDone    SecondSide[]           @relation("SecondSideDoneBy")
   dinaboxImports     DinaboxImport[]
   stockMovements     StockMovement[]
   pieceScans         PieceScan[]
-  volumesCreated     PackVolume[]        @relation("VolumeCreatedBy")
-  volumesClosed      PackVolume[]        @relation("VolumeClosedBy")
-  volumesShipped     PackVolume[]        @relation("VolumeShippedBy")
+  volumesCreated     PackVolume[]           @relation("VolumeCreatedBy")
+  volumesClosed      PackVolume[]           @relation("VolumeClosedBy")
+  volumesShipped     PackVolume[]           @relation("VolumeShippedBy")
   packItems          PackItem[]
-  approvalsRequested ProjectApproval[]   @relation("ApprovalRequestedBy")
-  approvalsDecided   ProjectApproval[]   @relation("ApprovalDecidedBy")
-  cutSheets          CutPlanSheet[]      @relation("CutSheetBy")
+  approvalsRequested ProjectApproval[]      @relation("ApprovalRequestedBy")
+  approvalsDecided   ProjectApproval[]      @relation("ApprovalDecidedBy")
+  cutSheets          CutPlanSheet[]         @relation("CutSheetBy")
+  cancelRequested    ProjectCancelRequest[] @relation("CancelRequestedBy")
+  cancelDecided      ProjectCancelRequest[] @relation("CancelDecidedBy")
 }
 
 model AuditLog {
@@ -169,6 +171,7 @@ model Project {
   lots           Lot[]
   dinaboxImports DinaboxImport[]
   approvals      ProjectApproval[]
+  cancelRequests ProjectCancelRequest[]
   volumes        PackVolume[]
   schedules      ScheduleEvent[]
   serviceCases   ServiceCase[]
@@ -1095,6 +1098,8 @@ model BoardCard {
   queueCopies  BoardCard[]  @relation("CardQueueCopy")
   queueDoneAt  DateTime?
   archived     Boolean      @default(false)
+  // Arquivado sozinho depois de 30 dias nos concluídos (ou à mão): continua no banco, na tela "Projetos arquivados".
+  archivedAt   DateTime?
   trelloId     String?      @unique
   trelloUrl    String?
   // Lista do Trello e campos do cartão na última sincronização: só o que mudar no Trello depois disso é trazido.
@@ -1111,12 +1116,14 @@ model BoardCard {
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  checklists    BoardChecklist[]
-  comments      BoardComment[]
-  attachments   BoardAttachment[]
-  notifications BoardNotification[]
-  schedules     ScheduleEvent[]
-  serviceCases  ServiceCase[]
+  checklists     BoardChecklist[]
+  comments       BoardComment[]
+  attachments    BoardAttachment[]
+  notifications  BoardNotification[]
+  schedules      ScheduleEvent[]
+  serviceCases   ServiceCase[]
+  payments       CardPayment[]
+  cancelRequests ProjectCancelRequest[]
 
   @@index([columnId, position])
   @@index([completedAt])
@@ -1390,4 +1397,59 @@ model ServiceFile {
   createdAt   DateTime    @default(now())
 
   @@index([caseId])
+}
+
+/**
+ * Pagamento do projeto (aba Financeiro do cartão). Previsto até alguém marcar como recebido.
+ */
+model CardPayment {
+  id          String    @id @default(uuid())
+  cardId      String
+  card        BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  description String
+  amount      Decimal   @db.Decimal(14, 2)
+  date        DateTime  @db.Date
+  // Só quando alguém marcou que o dinheiro entrou (nunca é presumido).
+  receivedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([cardId, date])
+}
+
+/**
+ * Pedido de cancelamento de projeto: só vale depois que um chefe aprova.
+ */
+model ProjectCancelRequest {
+  id            String     @id @default(uuid())
+  cardId        String?
+  card          BoardCard? @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  projectId     String?
+  project       Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  reason        String
+  returnStock   Boolean    @default(true)
+  // PENDENTE, APROVADO, REJEITADO, RETIRADO (quem pediu desistiu)
+  status        String     @default("PENDENTE")
+  requestedById String
+  requestedBy   User       @relation("CancelRequestedBy", fields: [requestedById], references: [id])
+  requestedAt   DateTime   @default(now())
+  decidedById   String?
+  decidedBy     User?      @relation("CancelDecidedBy", fields: [decidedById], references: [id])
+  decidedAt     DateTime?
+  decisionNote  String?
+  // O que o cancelamento desfez (lotes, agenda, estoque...), gravado na aprovação.
+  result        String[]   @default([])
+
+  @@index([status])
+  @@index([cardId])
+}
+
+/**
+ * Ajustes gerais do sistema (chave -> valor).
+ */
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
 }

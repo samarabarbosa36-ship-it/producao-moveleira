@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { CardPriority, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
+import { BoardFinanceService } from './finance.service';
 import { ProgressService } from '../projects/progress.service';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AUTO_STAGES, BoardEventsService } from './board-events.service';
@@ -106,7 +107,7 @@ function shapeSummary(c: Summary, values: boolean) {
 }
 
 /** Quantos dias o cartão concluído continua aparecendo na coluna de concluídos do quadro. */
-const DONE_DAYS_ON_BOARD = 45;
+const DONE_DAYS_ON_BOARD = 30;
 
 @Injectable()
 export class BoardService {
@@ -116,6 +117,7 @@ export class BoardService {
     private readonly progress: ProgressService,
     private readonly events: BoardEventsService,
     private readonly approvals: ApprovalsService,
+    private readonly finance: BoardFinanceService,
   ) {}
 
   private actor(userId: string) {
@@ -159,8 +161,9 @@ export class BoardService {
     const doneCols = new Set(columns.filter((c) => c.done).map((c) => c.id));
     const production = await this.productionByCode(cards.filter((c) => !doneCols.has(c.columnId)).map((c) => c.dinaboxCode ?? ''));
     const me = opts.userId ? team.find((t) => t.userId === opts.userId) : null;
+    const fin = await this.finance.missingMap(cards);
     return {
-      columns, cards: cards.map((c) => shapeSummary(c, values)), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
+      columns, cards: cards.map((c) => ({ ...shapeSummary(c, values), financeMissing: fin.get(c.id)?.why ?? null })), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
       production, meMemberId: me?.id ?? null, autoStages: AUTO_STAGES, requiredFields: REQUIRED_FIELDS, queueDone,
     };
   }
@@ -197,10 +200,13 @@ export class BoardService {
         approval = a ? { ...a, price: values && a.price != null ? Number(a.price) : null, canSend: !!p.dinaboxImports.length } : { status: null, canSend: !!p.dinaboxImports.length };
       }
     }
+    const fin = await this.finance.missingMap([c]);
     return {
       ...c,
       projectId,
       approval,
+      financeMissing: fin.get(c.id)?.why ?? null,
+      finance: values && !c.sourceCardId ? await this.finance.list(c.id) : null,
       saleValue: values && c.saleValue != null ? Number(c.saleValue) : null,
       paidValue: values && c.paidValue != null ? Number(c.paidValue) : null,
       soldAt: values ? c.soldAt : null,
@@ -278,15 +284,6 @@ export class BoardService {
           data.saleValue = new Prisma.Decimal(n.toFixed(2));
         }
       }
-      if ('paidValue' in (body ?? {})) {
-        const v = body.paidValue;
-        if (v === null || v === '') data.paidValue = null;
-        else {
-          const n = typeof v === 'number' ? v : Number(String(v).replace(/\./g, '').replace(',', '.'));
-          if (!Number.isFinite(n) || n < 0) throw new BadRequestException('Valor recebido inválido.');
-          data.paidValue = new Prisma.Decimal(n.toFixed(2));
-        }
-      }
       if ('soldAt' in (body ?? {})) {
         const v = body.soldAt;
         if (v === null || v === '') data.soldAt = null;
@@ -322,14 +319,23 @@ export class BoardService {
     await this.audit.log({ userId, action: 'criar-cartao', entity: 'board-card', entityId: card.id, details: { titulo: card.title } });
     const actor = await this.actor(userId);
     const assigned = [card.sellerId, card.designerId].filter((x): x is string => !!x);
-    const notify = assigned.length ? await this.events.notify(card.id, 'atribuido', `Novo cartão "${card.title}" em "${column.name}" com você.`, actor, assigned) : [];
+    const notify = assigned.length ? await this.events.notify(card.id, 'atribuido', `Novo projeto "${card.title}" em "${column.name}" com você.`, actor, assigned) : [];
     return { ...(await this.card(card.id, values)), notify, notifyText: `Novo projeto "${card.title}" em "${column.name}".` };
   }
 
   async updateCard(id: string, body: any, values: boolean, userId: string) {
     const before = await this.mustCard(id);
     const data = await this.fields(body, values, true);
-    if ('archived' in (body ?? {})) data.archived = !!body.archived;
+    if ('archived' in (body ?? {})) {
+      data.archived = !!body.archived;
+      if (body.archived && !before.archived) data.archivedAt = new Date();
+      // Restaurado: sai dos arquivados; se está nos concluídos, a contagem dos 30 dias recomeça.
+      if (!body.archived && before.archived) {
+        data.archivedAt = null;
+        const col = await this.prisma.boardColumn.findUnique({ where: { id: before.columnId }, select: { done: true } });
+        if (col?.done) data.completedAt = new Date();
+      }
+    }
     await this.prisma.boardCard.update({ where: { id }, data });
     // Avisos: quem passou a ser vendedor/projetista, e mudança da data de entrega.
     const actor = await this.actor(userId);
@@ -351,7 +357,7 @@ export class BoardService {
       msgs.push(txt);
     }
     if ('archived' in (body ?? {})) {
-      await this.prisma.boardComment.create({ data: { cardId: id, userId, type: 'movido', text: body.archived ? 'Cartão arquivado.' : 'Cartão restaurado.' } });
+      await this.prisma.boardComment.create({ data: { cardId: id, userId, type: 'movido', text: body.archived ? 'Projeto arquivado.' : 'Projeto restaurado dos arquivados.' } });
     }
     return { ...(await this.card(id, values)), notify: [...notify.values()], notifyText: msgs.join(' ') };
   }

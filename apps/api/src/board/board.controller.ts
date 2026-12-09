@@ -5,6 +5,8 @@ import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { bool, str } from '../common/http';
 import { BoardService } from './board.service';
+import { BoardFinanceService } from './finance.service';
+import { BoardArchiveService } from './archive.service';
 import { TrelloFilesService } from './trello-files.service';
 import { TrelloSyncService } from './trello-sync.service';
 
@@ -15,7 +17,13 @@ const fileName = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin
 
 @Controller('board')
 export class BoardController {
-  constructor(private readonly svc: BoardService, private readonly trello: TrelloFilesService, private readonly sync: TrelloSyncService) {}
+  constructor(
+    private readonly svc: BoardService,
+    private readonly trello: TrelloFilesService,
+    private readonly sync: TrelloSyncService,
+    private readonly finance: BoardFinanceService,
+    private readonly archive: BoardArchiveService,
+  ) {}
 
   @Get()
   @RequirePermissions('board.view')
@@ -115,6 +123,40 @@ export class BoardController {
   @RequirePermissions('board.manage')
   update(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
     return this.svc.updateCard(id, body, values(me), me.id);
+  }
+
+  // ---------- Financeiro (pagamentos do projeto) ----------
+
+  @Get('cards/:id/pagamentos')
+  @RequirePermissions('board.values')
+  payments(@Param('id') id: string) {
+    return this.finance.list(id);
+  }
+
+  @Post('cards/:id/pagamentos')
+  @RequirePermissions('board.values', 'board.manage')
+  addPayment(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
+    return this.finance.add(id, b, me.id);
+  }
+
+  @Patch('cards/:id/pagamentos/:pid')
+  @RequirePermissions('board.values', 'board.manage')
+  updatePayment(@Param('id') id: string, @Param('pid') pid: string, @Body() b: any, @CurrentUser() me: AuthUser) {
+    return this.finance.update(id, pid, b, me.id);
+  }
+
+  @Delete('cards/:id/pagamentos/:pid')
+  @RequirePermissions('board.values', 'board.manage')
+  removePayment(@Param('id') id: string, @Param('pid') pid: string, @CurrentUser() me: AuthUser) {
+    return this.finance.remove(id, pid, me.id);
+  }
+
+  // ---------- Projetos arquivados ----------
+
+  @Get('arquivados')
+  @RequirePermissions('board.view')
+  archived(@Query() q: any, @CurrentUser() me: AuthUser) {
+    return this.archive.list(q, values(me));
   }
 
   @Post('cards/:id/move')

@@ -8,7 +8,7 @@ export type CardSummary = {
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null; handles: string | null;
   dinaboxCode: string | null; saleValue: number | null; dueDate: string | null; priority: Priority; labels: string[];
   completedAt: string | null; archived: boolean; updatedAt: string; enteredAt: string;
-  sourceCardId: string | null; queueDoneAt: string | null; cancelledAt?: string | null;
+  sourceCardId: string | null; queueDoneAt: string | null; cancelledAt?: string | null; financeMissing?: string[] | null;
   seller: { id: string; name: string } | null; designer: { id: string; name: string } | null;
   checkDone: number; checkTotal: number; _count: { comments: number; attachments: number };
 };

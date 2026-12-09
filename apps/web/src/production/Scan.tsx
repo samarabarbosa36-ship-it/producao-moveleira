@@ -4,6 +4,7 @@ import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { ErrorBox } from '../ui';
 import { StageBars } from './StageProgress';
+import CutSheets from './CutSheets';
 
 const STAGES = ['Corte', 'Duplagem', 'Fitagem'];
 const KEY = 'scan.stage';
@@ -41,13 +42,16 @@ export default function Scan() {
   const [progress, setProgress] = useState<any | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  // Corte: marcar a chapa cortada (padrão, pedido do Michael 09/12) ou bipar peça por peça.
+  const [cutMode, setCutMode] = useState<'chapas' | 'bipar'>(() => (localStorage.getItem('scan.corte') === 'bipar' ? 'bipar' : 'chapas'));
+  const setCutModeSaved = (m: 'chapas' | 'bipar') => { setCutMode(m); localStorage.setItem('scan.corte', m); };
 
   const loadRecent = () => api.get<any[]>(`/scans/recent?stage=${encodeURIComponent(stage)}`).then(setRecent).catch(() => undefined);
   useEffect(() => { loadRecent(); localStorage.setItem(KEY, stage); input.current?.focus(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [stage]);
   useEffect(() => { if (lotId) api.get(`/scans/lots/${lotId}`).then(setProgress).catch(() => undefined); }, [lotId, recent]);
   // O leitor "digita" o código e aperta Enter: o campo precisa estar sempre com o foco.
   useEffect(() => {
-    const t = window.setInterval(() => { if (document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'BUTTON') input.current?.focus(); }, 1500);
+    const t = window.setInterval(() => { if (input.current && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'BUTTON') input.current?.focus(); }, 1500);
     return () => window.clearInterval(t);
   }, []);
 
@@ -102,14 +106,27 @@ export default function Scan() {
     input.current?.focus();
   };
 
-  return (
-    <>
-      <div className="spread">
-        <h1>Apontamento</h1>
+  const header = (
+    <div className="spread">
+      <h1>Apontamento</h1>
+      <div className="row">
+        {stage === 'Corte' && (
+          <div className="seg mini" title="No Corte, a CNC marca a chapa inteira; bipar peça por peça continua possível">
+            <button type="button" className={cutMode === 'chapas' ? 'on' : ''} onClick={() => setCutModeSaved('chapas')}>Por chapa</button>
+            <button type="button" className={cutMode === 'bipar' ? 'on' : ''} onClick={() => setCutModeSaved('bipar')}>Bipar peças</button>
+          </div>
+        )}
         <div className="scan-stages" role="group" aria-label="Etapa">
           {STAGES.map((s) => <button key={s} type="button" className={stage === s ? 'on' : ''} onClick={() => setStage(s)}>{s}</button>)}
         </div>
       </div>
+    </div>
+  );
+  if (stage === 'Corte' && cutMode === 'chapas') return <>{header}<CutSheets /></>;
+
+  return (
+    <>
+      {header}
       <div className="panel scan-panel">
         <form onSubmit={(e) => { e.preventDefault(); send(code); }}>
           <label className="f">Bipe a etiqueta da peça ({stage})

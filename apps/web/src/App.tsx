@@ -169,7 +169,7 @@ export default function App() {
     ]],
     ['Produção', 'lotes', [
       ['/lotes', 'Lotes', 'lotes', can('lots.view')],
-      ['/apontamento', 'Apontamento (bipar)', 'apontamento', can('production.scan')],
+      ['/apontamento', 'Apontamento', 'apontamento', can('production.scan')],
       ['/embalagem', 'Embalagem e carregamento', 'embalagem', can('lots.view')],
       ['/outro-lado', 'Usinar outro lado', 'outrolado', can('lots.view')],
       ['/avarias', 'Avarias', 'avarias', can('lots.view')],

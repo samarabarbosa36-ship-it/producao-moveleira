@@ -78,20 +78,98 @@ export class ScansService {
       return { result: 'ok' as const, scan };
     });
     const progress = await this.lotProgress(piece.lot.id);
-    // Última peça do lote bipada no Corte: avisa o quadro (lote de avaria não conta).
-    if (out.result === 'ok' && stage === 'Corte' && !piece.lot.sourceLotId) {
-      const cut = progress.stages.find((s) => s.stage === 'Corte');
-      if (cut && cut.expected > 0 && cut.scanned >= cut.expected) {
-        const lot = await this.prisma.lot.findUnique({ where: { id: piece.lot.id }, select: { projectId: true, code: true } });
-        if (lot) await this.board.projectEvent(lot.projectId, `Corte do lote ${lot.code} terminado: todas as peças bipadas.`, await this.board.actor(userId), 'CORTE');
-      }
-    }
+    if (out.result === 'ok' && stage === 'Corte') await this.cutFinished(piece.lot.id, !!piece.lot.sourceLotId, progress, userId);
     return {
       ...out,
       piece: { ...piece, expected: expectsStage(stage, piece) },
       stage,
       progress: progress.stages.find((s) => s.stage === stage),
     };
+  }
+
+  /** Última peça do lote cortada: avisa o quadro (lote de avaria não conta). */
+  private async cutFinished(lotId: string, replacement: boolean, progress: Awaited<ReturnType<ScansService['lotProgress']>>, userId: string) {
+    if (replacement) return;
+    const cut = progress.stages.find((s) => s.stage === 'Corte');
+    if (cut && cut.expected > 0 && cut.scanned >= cut.expected) {
+      const lot = await this.prisma.lot.findUnique({ where: { id: lotId }, select: { projectId: true, code: true } });
+      if (lot) await this.board.projectEvent(lot.projectId, `Corte do lote ${lot.code} terminado: todas as peças cortadas.`, await this.board.actor(userId), 'CORTE');
+    }
+  }
+
+  // ---------- Corte por chapa (Michael 09/12: o pessoal da CNC marca a chapa cortada em vez de bipar peça por peça) ----------
+
+  /** Lotes liberados/em produção com o plano aprovado: chapas para marcar como cortadas, com o desenho das peças. */
+  async cutSheets(lotId?: string) {
+    const plans = await this.prisma.cutPlan.findMany({
+      where: { status: 'APROVADO', lot: { status: { in: SCANNABLE }, ...(lotId ? { id: lotId } : {}) } },
+      orderBy: { lot: { code: 'asc' } },
+      select: {
+        id: true, version: true,
+        lot: { select: { id: true, code: true, status: true, sourceLotId: true, project: { select: { code: true, name: true, client: true } } } },
+        sheets: {
+          orderBy: { index: 'asc' },
+          select: {
+            id: true, index: true, lengthMm: true, widthMm: true, cutAt: true, offcutId: true,
+            cutBy: { select: { name: true } }, material: { select: { name: true, code: true } },
+            placements: { select: { xMm: true, yMm: true, lengthMm: true, widthMm: true, piece: { select: { externalId: true, name: true } } } },
+          },
+        },
+      },
+    });
+    return plans.map((p) => ({
+      planId: p.id, version: p.version, lot: p.lot,
+      cut: p.sheets.filter((s) => s.cutAt).length,
+      sheets: p.sheets.map((s) => ({
+        id: s.id, index: s.index, lengthMm: Number(s.lengthMm), widthMm: Number(s.widthMm), cutAt: s.cutAt, cutBy: s.cutBy?.name ?? null,
+        offcut: !!s.offcutId, material: s.material, pieces: s.placements.length,
+        placements: s.placements.map((x) => ({ x: Number(x.xMm), y: Number(x.yMm), l: Number(x.lengthMm), w: Number(x.widthMm), code: x.piece.externalId, name: x.piece.name })),
+      })),
+    }));
+  }
+
+  /**
+   * Marca a chapa como cortada: todas as peças dela ganham o Corte (como se tivessem sido bipadas).
+   * Desmarcar tira o Corte dessas peças: quem marcou desfaz em até 1 hora; o gestor (lots.status) a qualquer hora.
+   */
+  async markSheet(sheetId: string, done: boolean, user: { id: string; permissions: string[] }) {
+    const sheet = await this.prisma.cutPlanSheet.findUnique({
+      where: { id: sheetId },
+      include: { plan: { select: { status: true, lot: { select: { id: true, code: true, status: true, sourceLotId: true } } } }, placements: { select: { pieceId: true } } },
+    });
+    if (!sheet) throw new NotFoundException('Chapa não encontrada.');
+    const lot = sheet.plan.lot;
+    if (sheet.plan.status !== 'APROVADO') throw new BadRequestException('Este plano não é o aprovado do lote.');
+    if (!SCANNABLE.includes(lot.status)) throw new BadRequestException(`O lote ${lot.code} não está liberado para produção.`);
+    const pieceIds = [...new Set(sheet.placements.map((p) => p.pieceId))];
+    if (done) {
+      if (sheet.cutAt) return this.cutSheets(lot.id).then((r) => r[0]);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.cutPlanSheet.update({ where: { id: sheetId }, data: { cutAt: new Date(), cutById: user.id } });
+        await tx.pieceScan.createMany({ data: pieceIds.map((pieceId) => ({ pieceId, lotId: lot.id, stage: 'Corte', userId: user.id })), skipDuplicates: true });
+        if (lot.status === 'LIBERADO') {
+          await tx.lot.update({ where: { id: lot.id }, data: { status: 'EM_PRODUCAO' } });
+          await tx.lotEvent.create({ data: { lotId: lot.id, userId: user.id, type: 'status', fromStatus: 'LIBERADO', toStatus: 'EM_PRODUCAO', note: `Primeira chapa cortada (chapa ${sheet.index})` } });
+        }
+      });
+      await this.audit.log({ userId: user.id, action: 'chapa-cortada', entity: 'lot', entityId: lot.id, details: { chapa: sheet.index, pecas: pieceIds.length } });
+      await this.cutFinished(lot.id, !!lot.sourceLotId, await this.lotProgress(lot.id), user.id);
+    } else {
+      if (!sheet.cutAt) return this.cutSheets(lot.id).then((r) => r[0]);
+      const own = sheet.cutById === user.id && Date.now() - sheet.cutAt.getTime() < 3600_000;
+      if (!own && !user.permissions.includes('lots.status')) throw new ForbiddenException('Só quem marcou (na mesma hora) ou o gestor pode desmarcar a chapa.');
+      // Peça com quantidade > 1 pode estar em outra chapa já cortada: essa continua com o Corte.
+      const elsewhere = await this.prisma.cutPlanPlacement.findMany({
+        where: { pieceId: { in: pieceIds }, sheet: { planId: sheet.planId, id: { not: sheetId }, cutAt: { not: null } } }, select: { pieceId: true },
+      });
+      const keep = new Set(elsewhere.map((e) => e.pieceId));
+      await this.prisma.$transaction([
+        this.prisma.cutPlanSheet.update({ where: { id: sheetId }, data: { cutAt: null, cutById: null } }),
+        this.prisma.pieceScan.deleteMany({ where: { pieceId: { in: pieceIds.filter((id) => !keep.has(id)) }, stage: 'Corte' } }),
+      ]);
+      await this.audit.log({ userId: user.id, action: 'chapa-desmarcada', entity: 'lot', entityId: lot.id, details: { chapa: sheet.index, pecas: pieceIds.length } });
+    }
+    return (await this.cutSheets(lot.id))[0];
   }
 
   /** Desfaz uma bipagem (bipou errado). Quem bipou desfaz em até 1 hora; gestor (lots.status) a qualquer hora. */

@@ -890,3 +890,5 @@ tr.sel td { background: var(--accent-soft) !important; }
 }
 .danger-text { color: var(--err) !important; }
 .cancel-list { margin: 0 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+button.danger-solid { background: var(--err); border-color: var(--err); color: #fff; font-weight: 600; }
+button.danger-solid:hover { filter: brightness(.92); }

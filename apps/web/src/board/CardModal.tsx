@@ -172,6 +172,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                   </select>
                 )}
                 {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
+                {manage && !c.cancelledAt && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
                 <button onClick={close} aria-label="Fechar">✕</button>
               </div>
             </div>
@@ -250,7 +251,6 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
                   {manage && (
                     <div style={{ marginTop: 8 }}>
                       <button className="link" onClick={() => act(() => api.patch(`/board/cards/${id}`, { archived: !c.archived }))}>{c.archived ? 'Restaurar cartão' : 'Arquivar cartão'}</button>
-                      {!c.cancelledAt && <> · <CancelProjectButton cardId={c.id} onDone={() => { reload(); onChanged?.(); }} /></>}
                     </div>
                   )}
                 </section>

@@ -1169,3 +1169,10 @@ button.ok-solid:hover { background: #17834a; }
 .modal.card-modal { min-height: min(90vh, 780px); }
 .cm-main > * + * { margin-top: 18px; }
 .cm-prod-mini { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; font-size: 13px; }
+
+/* ---------- Tela do lote ---------- */
+.lot-head { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px 0; margin-bottom: 16px; box-shadow: var(--shadow); }
+.lot-facts { margin: 0 0 12px; }
+.lot-tabs { margin: 0 -18px; padding: 0 12px; border-top: 1px solid var(--border); border-bottom: 0; border-radius: 0 0 10px 10px; }
+.lot-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .lot-two { grid-template-columns: 1fr; } }

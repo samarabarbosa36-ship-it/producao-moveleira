@@ -24,6 +24,7 @@ export default function LotDetail() {
   const [material, setMaterial] = useState('');
   const [page, setPage] = useState(0);
   const [piece, setPiece] = useState<string | null>(null);
+  const [tab, setTab] = useState<'producao' | 'pecas' | 'origem'>('producao');
 
   const lot = data as any;
   const pieces = useMemo(() => {
@@ -40,6 +41,9 @@ export default function LotDetail() {
 
   const next: string[] = statuses.data?.find((s) => s.key === lot.status)?.next ?? [];
   const materials = [...new Set<string>(lot.pieces.map((p: any) => p.materialRaw))].sort();
+  const totalQty = lot.pieces.reduce((n: number, p: any) => n + (Number(p.quantity) || 1), 0);
+  const areaM2 = lot.pieces.reduce((n: number, p: any) => n + (Number(p.lengthMm) * Number(p.widthMm) * (Number(p.quantity) || 1)) / 1e6, 0);
+  const withMachining = lot.pieces.filter((p: any) => p.machiningCount > 0).length;
   // Próxima fase da linha de produção, quando a transição é permitida.
   const advance = PHASES.map(([k]) => k).slice(phaseIndex(lot.status, lot.events) + 1).find((k) => next.includes(k) && lot.status !== 'COM_PENDENCIAS');
   const changeStatus = async (target: string) => {
@@ -56,19 +60,33 @@ export default function LotDetail() {
 
   return (
     <>
-      <div className="spread">
-        <div>
-          <h1 style={{ marginBottom: 4 }}>Lote {lot.code} <LotKindBadge lot={lot} short /> <StatusBadge status={lot.status} /></h1>
-          <div className="muted">
-            Projeto <Link to={`/projetos/${lot.project.id}`}>{lot.project.code}</Link> · {lot.project.name}{lot.client ? ` · ${lot.client}` : ''}
+      <div className="lot-head">
+        <div className="page-head" style={{ marginBottom: 10 }}>
+          <div>
+            <h1>Lote {lot.code} <LotKindBadge lot={lot} short /> <StatusBadge status={lot.status} /></h1>
+            <div className="muted">
+              Projeto <Link to={`/projetos/${lot.project.id}`}>{lot.project.code}</Link> · {lot.project.name}{lot.client ? ` · ${lot.client}` : ''}
+            </div>
+          </div>
+          <div className="row">
+            <Link className="button primary" to={`/lotes/${id}/plano`}>✂ Plano de corte</Link>
+            <button onClick={() => api.download(`/lots/${id}/original`, lot.import.file.fileName).catch((e) => setActionError(e.message))}>⬇ CSV original</button>
           </div>
         </div>
-        <div className="row">
-          <Link className="button primary" to={`/lotes/${id}/plano`}>Plano de corte</Link>
-          <button onClick={() => api.download(`/lots/${id}/original`, lot.import.file.fileName).catch((e) => setActionError(e.message))}>
-            Baixar CSV original
-          </button>
-        </div>
+        <dl className="cm-facts lot-facts">
+          <div><dt>Peças</dt><dd>{totalQty}</dd></div>
+          <div><dt>Linhas</dt><dd>{lot.pieces.length}</dd></div>
+          <div><dt>Materiais</dt><dd>{materials.length}</dd></div>
+          <div><dt>Área</dt><dd>{areaM2.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²</dd></div>
+          <div><dt>Com usinagem</dt><dd>{withMachining}</dd></div>
+          <div><dt>Criado</dt><dd>{fmtDate(lot.createdAt)}</dd></div>
+          <div><dt>Importado por</dt><dd>{lot.import.createdBy.name}</dd></div>
+        </dl>
+        <nav className="cm-tabs lot-tabs" aria-label="Partes do lote">
+          <button type="button" className={tab === 'producao' ? 'on' : ''} onClick={() => setTab('producao')}>Produção</button>
+          <button type="button" className={tab === 'pecas' ? 'on' : ''} onClick={() => setTab('pecas')}>Peças <span className="cm-tab-n">{lot.pieces.length}</span></button>
+          <button type="button" className={tab === 'origem' ? 'on' : ''} onClick={() => setTab('origem')}>Origem e histórico <span className="cm-tab-n">{lot.events.length}</span></button>
+        </nav>
       </div>
       <ErrorBox error={actionError} />
       {lot.sourceLot && <div className="alert avaria"><b>Lote de avaria.</b> Repõe peças avariadas do lote <Link to={`/lotes/${lot.sourceLot.id}`}>{lot.sourceLot.code}</Link>.</div>}
@@ -79,6 +97,7 @@ export default function LotDetail() {
         </div>
       )}
 
+      {tab === 'producao' && (<>
       <div className="panel">
         <h2>Linha de produção</h2>
         <ProductionLine status={lot.status} events={lot.events} createdAt={lot.createdAt} />
@@ -103,33 +122,38 @@ export default function LotDetail() {
             </details>
           </div>
         )}
-        <details style={{ marginTop: 12 }}>
-          <summary className="muted small">Histórico detalhado ({lot.events.length})</summary>
-          <ul className="timeline">
-            {[...lot.events].reverse().map((e: any) => (
-              <li key={e.id}>
-                <b>{e.toStatus ? STATUS_LABEL[e.toStatus] : e.type}</b> <span className="muted small">{fmtDate(e.at)} · {e.user?.name ?? 'sistema'}</span>
-                {e.note && <div className="small">{e.note}</div>}
-              </li>
-            ))}
-          </ul>
-        </details>
       </div>
 
       {['LIBERADO', 'EM_PRODUCAO', 'COM_PENDENCIAS', 'FINALIZADO'].includes(lot.status) && <LotStages lotId={lot.id} />}
+      </>)}
 
-      <details className="panel">
-        <summary><b>Origem do lote</b> <span className="muted small">· {lot.import.file.fileName} · importado por {lot.import.createdBy.name}</span></summary>
-        <dl className="kv" style={{ marginTop: 10 }}>
-          <dt>Arquivo</dt><dd><Link to={`/importacoes/${lot.import.id}`}>{lot.import.file.fileName}</Link></dd>
-          <dt>Peças</dt><dd>{lot.pieces.length}</dd>
-          <dt>Importado por</dt><dd>{lot.import.createdBy.name} em {fmtDate(lot.import.confirmedAt)}</dd>
-          <dt>Formato</dt><dd>delimitador "{lot.import.delimiter === '\t' ? 'tab' : lot.import.delimiter}", {lot.import.encoding}</dd>
-          <dt>SHA-256</dt><dd className="mono">{lot.import.file.sha256}</dd>
-        </dl>
-      </details>
+      {tab === 'origem' && (
+        <div className="lot-two">
+          <div className="panel">
+            <h2>Origem do lote</h2>
+            <dl className="kv">
+              <dt>Arquivo</dt><dd><Link to={`/importacoes/${lot.import.id}`}>{lot.import.file.fileName}</Link></dd>
+              <dt>Peças</dt><dd>{lot.pieces.length}</dd>
+              <dt>Importado por</dt><dd>{lot.import.createdBy.name} em {fmtDate(lot.import.confirmedAt)}</dd>
+              <dt>Formato</dt><dd>delimitador "{lot.import.delimiter === '\t' ? 'tab' : lot.import.delimiter}", {lot.import.encoding}</dd>
+              <dt>SHA-256</dt><dd className="mono">{lot.import.file.sha256}</dd>
+            </dl>
+          </div>
+          <div className="panel">
+            <h2>Histórico ({lot.events.length})</h2>
+            <ul className="timeline">
+              {[...lot.events].reverse().map((e: any) => (
+                <li key={e.id}>
+                  <b>{e.toStatus ? STATUS_LABEL[e.toStatus] : e.type}</b> <span className="muted small">{fmtDate(e.at)} · {e.user?.name ?? 'sistema'}</span>
+                  {e.note && <div className="small">{e.note}</div>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
-      <div className="panel">
+      {tab === 'pecas' && <div className="panel">
         <div className="spread">
           <h2 style={{ margin: 0 }}>Peças ({pieces.length})</h2>
           <div className="row">
@@ -165,7 +189,7 @@ export default function LotDetail() {
           </table>
         </div>
         <Pager page={page} total={pieces.length} size={PAGE} onPage={setPage} />
-      </div>
+      </div>}
       {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} onChanged={reload} />}
     </>
   );

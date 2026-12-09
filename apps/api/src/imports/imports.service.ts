@@ -19,7 +19,7 @@ export class ImportsService {
   /** Lê o arquivo, guarda o original e cria a importação em modo de prévia. */
   async createPreview(
     file: { originalname: string; buffer: Buffer },
-    opts: { templateId?: string | null; delimiter?: string | null; encoding?: string | null },
+    opts: { templateId?: string | null; delimiter?: string | null; encoding?: string | null; origin?: 'DINABOX' | 'MANUAL' | null },
     userId: string,
   ) {
     if (!file?.buffer?.length) throw new BadRequestException('Envie um arquivo CSV.');
@@ -67,6 +67,7 @@ export class ImportsService {
             headers: csv.headers,
             mapping: mapping as Prisma.InputJsonValue,
             createdById: userId,
+            origin: opts.origin ?? null,
           },
         });
         await tx.importRow.createMany({
@@ -274,6 +275,7 @@ export class ImportsService {
             client: summary.clients.join(', ') || null,
             importId,
             status: 'IMPORTADO',
+            origin: imp.origin,
           },
         });
 

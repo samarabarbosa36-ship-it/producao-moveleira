@@ -42,6 +42,8 @@ import ApprovalDetail from './approvals/ApprovalDetail';
 import Board from './board/Board';
 import BoardDone from './board/BoardDone';
 import Archived from './board/Archived';
+import ManualLot from './lots/ManualLot';
+import Presets from './lots/Presets';
 import CancelRequests from './projects/CancelRequests';
 import SalesPanel from './board/Sales';
 import Profile from './pages/Profile';
@@ -183,6 +185,8 @@ export default function App() {
     ]],
     ['Produção', 'lotes', [
       ['/lotes', 'Lotes', 'lotes', can('lots.view')],
+      ['/lotes/manual', 'Criar lote manual', 'importar', can('lots.manual')],
+      ['/usinagens-padrao', 'Usinagens padrão', 'maquina', can('lots.view')],
       ['/apontamento', 'Apontamento', 'apontamento', can('production.scan')],
       ['/embalagem', 'Embalagem e carregamento', 'embalagem', can('lots.view')],
       ['/outro-lado', 'Usinar outro lado', 'outrolado', can('lots.view')],
@@ -207,7 +211,7 @@ export default function App() {
     ]],
   ];
   const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : to === '/cancelamentos' ? cancelPending : 0);
-  const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' || to === '/agenda' || to === '/assistencia' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
+  const isActive = (to: string) => (to === '/lotes' ? loc.pathname.startsWith('/lotes') && loc.pathname !== '/lotes/manual' : to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' || to === '/agenda' || to === '/assistencia' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   const toggleGroup = (g: string) => {
     const next = openGroups.includes(g) ? openGroups.filter((x) => x !== g) : [...openGroups, g];
     setOpenGroups(next);
@@ -236,7 +240,7 @@ export default function App() {
                 {open && (
                   <div className="nav-items">
                     {ok.map(([to, label]) => (
-                      <NavLink key={to} to={to} end={to === '/configuracoes' || to === '/quadro' || to === '/crm' || to === '/agenda' || to === '/assistencia'}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
+                      <NavLink key={to} to={to} end={to === '/lotes' || to === '/configuracoes' || to === '/quadro' || to === '/crm' || to === '/agenda' || to === '/assistencia'}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
                     ))}
                   </div>
                 )}
@@ -260,6 +264,8 @@ export default function App() {
           <Route path="/importacoes" element={<Imports />} />
           <Route path="/importacoes/:id" element={<ImportPreview />} />
           <Route path="/lotes" element={<Lots />} />
+          <Route path="/lotes/manual" element={<ManualLot />} />
+          <Route path="/usinagens-padrao" element={<Presets />} />
           <Route path="/lotes/:id" element={<LotDetail />} />
           <Route path="/lotes/:id/plano" element={<CutPlan />} />
           <Route path="/projetos" element={<Projects />} />

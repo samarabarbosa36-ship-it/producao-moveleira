@@ -39,6 +39,8 @@ import { ProgressService } from './projects/progress.service';
 import { BoardController } from './board/board.controller';
 import { BoardService } from './board/board.service';
 import { BoardFinanceService } from './board/finance.service';
+import { ManualLotService } from './lots/manual-lot.service';
+import { ManualLotController } from './lots/manual-lot.controller';
 import { BoardArchiveService } from './board/archive.service';
 import { BoardEventsService } from './board/board-events.service';
 import { TrelloFilesService } from './board/trello-files.service';
@@ -61,8 +63,8 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
     AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, CutPlansController,
     OffcutsController, LabelsController, MachinesController, DamagesController, TicketsController, OtherSideController,
-    CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, AgendaController, ProjectCancelController, ServiceCaseController,
+    CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, AgendaController, ProjectCancelController, ServiceCaseController, ManualLotController,
   ],
-  providers: [PrismaService, AuditService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, AgendaService, ProjectCancelService, ServiceCaseService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [PrismaService, AuditService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, ManualLotService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, AgendaService, ProjectCancelService, ServiceCaseService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

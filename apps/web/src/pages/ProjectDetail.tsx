@@ -26,7 +26,7 @@ export default function ProjectDetail() {
         <div className="row">
           <ProjectCardLink projectId={p.id} />
           {can('projects.manage') && <button onClick={() => setEditing(true)}>Editar</button>}
-          {!p.cancelledAt && <CancelProjectButton projectId={p.id} className="danger" onDone={() => { reload(); prog.reload(); }} />}
+          {!p.cancelledAt && <CancelProjectButton projectId={p.id} className="danger-solid" onDone={() => { reload(); prog.reload(); }} />}
         </div>
       </div>
       {p.cancelledAt && <CancelledBanner reason={p.cancelReason} projectId={p.id} onChanged={() => { reload(); prog.reload(); }} />}

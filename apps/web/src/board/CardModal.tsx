@@ -13,6 +13,8 @@ import { CancelledBanner, CancelProjectButton, CancelRequestBanner } from '../pr
 import { ErrorBox, Loading } from '../ui';
 import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
+const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+type Tab = 'dados' | 'financeiro' | 'producao' | 'checklists' | 'conversa';
 type Item = { id: string; text: string; done: boolean };
 type Approval = {
   id?: string; status: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'ESTORNADO' | null; requestedAt?: string; decidedAt?: string | null;
@@ -91,6 +93,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
   const [dirty, setDirty] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [tab, setTab] = useState<Tab>('dados');
   const [wa, setWa] = useState<{ people: NotifyTarget[]; text: string } | null>(null);
   const showWa = (r: any) => { if (r?.notify?.length) setWa({ people: r.notify, text: r.notifyText }); };
   const dbx = useLoad<{ id: string; code: string; name: string; client: string | null }[]>(() => api.get('/board/projetos-dinabox'), []);
@@ -149,6 +152,16 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
   }
 
   const team = board.team.filter((p) => p.active);
+  const checkDone = c ? c.checklists.reduce((n, cl) => n + cl.items.filter((i) => i.done).length, 0) : 0;
+  const checkAll = c ? c.checklists.reduce((n, cl) => n + cl.items.length, 0) : 0;
+  const showFin = !!c && board.canValues && !c.sourceCardId;
+  const tabs: [Tab, string, React.ReactNode][] = c ? [
+    ['dados', 'Dados do projeto', null],
+    ...(showFin ? [['financeiro', 'Financeiro', c.financeMissing && !c.cancelledAt ? <span className="cm-tab-alert" title="Faltam informações financeiras">!</span> : null] as [Tab, string, React.ReactNode]] : []),
+    ['producao', 'Produção e entrega', null],
+    ['checklists', 'Checklists', checkAll ? <span className="cm-tab-n">{checkDone}/{checkAll}</span> : null],
+    ['conversa', 'Conversa e arquivos', <span className="cm-tab-n">{c.comments.length + c.attachments.length}</span>],
+  ] : [];
   const people = new Map(board.team.map((p) => [p.id, p]));
 
   return (
@@ -180,6 +193,16 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                 {c.cancelledAt && <CancelledBanner reason={c.cancelReason} cardId={c.id} onChanged={() => { reload(); onChanged?.(); }} />}
                 {!c.cancelledAt && !c.sourceCardId && c.labels.includes(CANCEL_PENDING) && <CancelRequestBanner cardId={c.id} onChanged={() => { reload(); onChanged?.(); }} />}
                 {c.financeMissing && board.canValues && !c.cancelledAt && <FinanceMissing why={c.financeMissing} />}
+                <dl className="cm-facts">
+                  <div><dt>Etapa</dt><dd>{c.column.name}</dd></div>
+                  <div><dt>Cliente</dt><dd>{c.clientName || '—'}</dd></div>
+                  <div><dt>Vendedor</dt><dd>{(c.sellerId && people.get(c.sellerId)?.name) || '—'}</dd></div>
+                  <div><dt>Projetista</dt><dd>{(c.designerId && people.get(c.designerId)?.name) || '—'}</dd></div>
+                  <div><dt>Entrega</dt><dd>{c.dueDate ? fmtDate(c.dueDate) : '—'}</dd></div>
+                  {showFin && <div><dt>Contrato</dt><dd>{c.saleValue != null ? brl(c.saleValue) : '—'}</dd></div>}
+                  {showFin && <div><dt>Recebido</dt><dd>{c.finance ? brl(c.finance.received) : '—'}</dd></div>}
+                  {c.dinaboxCode && <div><dt>Dinabox</dt><dd>{c.dinaboxCode}</dd></div>}
+                </dl>
               </div>
               <div className="row" style={{ alignItems: 'center' }}>
                 {manage && c.sourceCardId && (
@@ -199,9 +222,15 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
             </div>
             <ErrorBox error={err} />
             {wa && <div style={{ padding: '10px 20px 0' }}><WhatsAppNotify people={wa.people} text={wa.text} cardId={id} onClose={() => setWa(null)} /></div>}
-            <div className="cm-body">
-              <div className="cm-main">
-                <fieldset disabled={!manage} className="cm-fields">
+            <nav className="cm-tabs" aria-label="Partes do cartão">
+              {tabs.map(([k, label, extra]) => (
+                <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined}>{label}{extra}</button>
+              ))}
+            </nav>
+            {tab === 'dados' && (
+              <div className="cm-body">
+                <div className="cm-main">
+                  <fieldset disabled={!manage} className="cm-fields">
                   <h3>Cliente e projeto</h3>
                   {can('crm.view') && <CrmLink c={c} manage={can('crm.manage') && manage} reload={reload} />}
                   <div className="form-grid">
@@ -232,9 +261,30 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                     <label className="f">Etiquetas<LabelsEditor labels={f.labels} all={board.labels} onChange={(v) => set('labels', v)} /></label>
                   </div>
 
-                  {board.canValues && !c.sourceCardId && (
-                    <>
-                      <h3>Financeiro <span className="muted small">(só chefes e vendedores veem)</span></h3>
+                  <h3>Detalhes e observações</h3>
+                  <textarea className="cm-desc" rows={5} value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="Particularidades do projeto, medidas, combinados com o cliente…" />
+                  </fieldset>
+                </div>
+                <aside className="cm-side">
+                  {!c.sourceCardId && <ApprovalBox c={c} manage={manage} dirty={dirty} act={act} />}
+                <section>
+                  <h3>Produção</h3>
+                  {c.production ? (
+                    <div className="cm-prod-mini">
+                      <div>Etapa atual: <b>{c.production.current}</b></div>
+                      <div className="overall"><div style={{ width: `${c.production.overall}%` }} /><span>{c.production.overall}%</span></div>
+                      {c.production.openDamages > 0 && <span className="badge err">{c.production.openDamages} avaria(s) aberta(s)</span>}
+                    </div>
+                  ) : <p className="muted small">{c.dinaboxCode ? `O projeto ${c.dinaboxCode} ainda não foi buscado do Dinabox no sistema.` : 'Preencha o nº do Dinabox para acompanhar o corte, a montagem e a entrega.'}</p>}
+                  <button type="button" className="link" onClick={() => setTab('producao')}>Ver produção e entrega →</button>
+                </section>
+                </aside>
+              </div>
+            )}
+            {tab === 'financeiro' && (
+              <div className="cm-body one">
+                <fieldset disabled={!manage} className="cm-fields">
+                      <h3>Contrato <span className="muted small">(só chefes e vendedores veem)</span></h3>
                       <div className="form-grid two">
                         <label className="f">Valor do contrato (R$)<input value={f.saleValue} onChange={(e) => set('saleValue', e.target.value)} placeholder="0,00" inputMode="decimal" /></label>
                         <label className="f">Data da venda<input type="date" value={f.soldAt} onChange={(e) => set('soldAt', e.target.value)} title="Preenchida sozinha quando o cartão entra na coluna de venda fechada" /></label>
@@ -242,20 +292,19 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                       </div>
                       <h4 className="fin-title">Pagamentos</h4>
                       {c.finance && <FinanceBox cardId={c.id} data={c.finance} saleValue={c.saleValue} manage={manage} onChanged={(d) => { setData({ ...c, finance: d }); reload(); onChanged(); }} />}
-                    </>
-                  )}
-
-                  <h3>Detalhes e observações</h3>
-                  <textarea className="cm-desc" rows={5} value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="Particularidades do projeto, medidas, combinados com o cliente…" />
                 </fieldset>
-
-                {c.dinaboxCode && <DinaboxPreview cardId={c.id} code={c.dinaboxCode} />}
-                <Checklists c={c} manage={manage} act={act} />
               </div>
-
-              <aside className="cm-side">
-                {!c.sourceCardId && <ApprovalBox c={c} manage={manage} dirty={dirty} act={act} />}
-                {!c.sourceCardId && <QueuesBox c={c} board={board} manage={manage} act={act} onOpen={onOpen} />}
+            )}
+            {tab === 'producao' && (
+              <div className="cm-body">
+                <div className="cm-main">
+                  {c.dinaboxCode ? <DinaboxPreview cardId={c.id} code={c.dinaboxCode} /> : <p className="muted">Preencha o nº do Dinabox em "Dados do projeto" para ver aqui os módulos e materiais.</p>}
+                  {can('agenda.view') && !c.sourceCardId && <CardAgenda key={c.cancelledAt ?? 'ativo'} card={c} reloadCard={reload} />}
+                  {can('service.view') && !c.sourceCardId && <ServiceBox cardId={c.id} label={`#${c.number} ${c.title}`} />}
+                </div>
+                <aside className="cm-side">
+                  {!c.sourceCardId && <ApprovalBox c={c} manage={manage} dirty={dirty} act={act} />}
+                  {!c.sourceCardId && <QueuesBox c={c} board={board} manage={manage} act={act} onOpen={onOpen} />}
                 <section>
                   <h3>Produção</h3>
                   {c.production ? (
@@ -267,10 +316,20 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                     <p className="muted small">{c.dinaboxCode ? `O projeto ${c.dinaboxCode} ainda não foi buscado do Dinabox no sistema.` : 'Preencha o nº do Dinabox para acompanhar aqui o corte, a montagem e a entrega.'}</p>
                   )}
                 </section>
-                {can('agenda.view') && !c.sourceCardId && <CardAgenda key={c.cancelledAt ?? 'ativo'} card={c} reloadCard={reload} />}
-                {can('service.view') && !c.sourceCardId && <ServiceBox cardId={c.id} label={`#${c.number} ${c.title}`} />}
-                <Attachments c={c} manage={manage} act={act} />
-                <Comments c={c} act={act} />
+                </aside>
+              </div>
+            )}
+            {tab === 'checklists' && (
+              <div className="cm-body one">
+                <Checklists c={c} manage={manage} act={act} />
+                {!c.checklists.length && <p className="muted">Este projeto não tem checklist.</p>}
+              </div>
+            )}
+            {tab === 'conversa' && (
+              <div className="cm-body">
+                <div className="cm-main"><Comments c={c} act={act} /></div>
+                <aside className="cm-side">
+                  <Attachments c={c} manage={manage} act={act} />
                 <section className="small muted">
                   Criado em {fmtDate(c.createdAt)}{c.trelloUrl && <> · <a href={c.trelloUrl} target="_blank" rel="noreferrer">ver no Trello</a></>}
                   {manage && (
@@ -279,8 +338,9 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                     </div>
                   )}
                 </section>
-              </aside>
-            </div>
+                </aside>
+              </div>
+            )}
           </>
         )}
       </div>

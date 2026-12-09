@@ -888,3 +888,5 @@ tr.sel td { background: var(--accent-soft) !important; }
   .ag-week { grid-template-columns: 1fr; }
   .ag-day { min-height: 0; }
 }
+.danger-text { color: var(--err) !important; }
+.cancel-list { margin: 0 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }

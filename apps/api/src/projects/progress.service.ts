@@ -31,6 +31,7 @@ export class ProgressService {
   async list() {
     const projects = await this.prisma.project.findMany({
       where: {
+        cancelledAt: null,
         OR: [
           { approvals: { some: { status: { in: ['PENDENTE', 'APROVADO'] } } } },
           { lots: { some: { status: { notIn: ['CANCELADO'] } } } },

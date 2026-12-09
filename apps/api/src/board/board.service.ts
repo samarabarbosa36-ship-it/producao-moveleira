@@ -90,7 +90,7 @@ const person = { select: { id: true, name: true } } as const;
 const cardSummary = {
   id: true, number: true, columnId: true, position: true, title: true, clientName: true, city: true, environments: true,
   sellerId: true, designerId: true, memberIds: true, materials: true, handles: true, dinaboxCode: true, saleValue: true,
-  dueDate: true, priority: true, labels: true, completedAt: true, enteredAt: true, archived: true, updatedAt: true,
+  dueDate: true, priority: true, labels: true, completedAt: true, enteredAt: true, cancelledAt: true, archived: true, updatedAt: true,
   seller: person, designer: person,
   checklists: { select: { items: { select: { done: true } } } },
   _count: { select: { comments: true, attachments: true } },

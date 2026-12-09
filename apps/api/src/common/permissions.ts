@@ -30,6 +30,7 @@ export const PERMISSIONS = {
   'stock.move': 'Dar entrada, saída, reservar e ajustar (contagem) o estoque',
   'stock.manage': 'Importar saldos do Speedy e alterar local, mínimo, grupo e custo dos produtos',
   'projects.approve': 'Aprovar projetos (chefes): libera para produzir e dá baixa no estoque',
+  'projects.cancel': 'Cancelar projeto (cliente desistiu): desfaz aprovação, cancela lotes e agenda, cartão vai para os perdidos',
   'production.scan': 'Bipar peças nas etapas (Corte, Duplagem, Fitagem)',
   'production.pack': 'Embalar (montar e fechar volumes) e conferir o carregamento',
   'board.view': 'Ver o quadro de projetos (comercial e projetistas)',

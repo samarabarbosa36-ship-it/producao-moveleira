@@ -133,14 +133,18 @@ model MaterialAlias {
 }
 
 model Project {
-  id        String   @id @default(uuid())
+  id            String    @id @default(uuid())
   // Código único do projeto, respeitando o identificador original (Dinabox/Speedy).
-  code      String   @unique
-  name      String
-  client    String?
-  notes     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  code          String    @unique
+  name          String
+  client        String?
+  notes         String?
+  // Projeto cancelado (cliente desistiu): não pede aprovação nem cria lote até ser reativado.
+  cancelledAt   DateTime?
+  cancelReason  String?
+  cancelledById String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   lots           Lot[]
   dinaboxImports DinaboxImport[]
@@ -1064,6 +1068,9 @@ model BoardCard {
   client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
   dealId       String?      @unique
   deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  // Projeto cancelado pelo cliente (vai para a coluna de perdidos).
+  cancelledAt  DateTime?
+  cancelReason String?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 

@@ -1,3 +1,4 @@
+import { MaterialInfoService } from './materials/material-info.service';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
@@ -60,6 +61,6 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
     OffcutsController, LabelsController, MachinesController, DamagesController, TicketsController, OtherSideController,
     CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, AgendaController, ProjectCancelController, ServiceCaseController,
   ],
-  providers: [PrismaService, AuditService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, AgendaService, ProjectCancelService, ServiceCaseService, { provide: APP_GUARD, useClass: AuthGuard }],
+  providers: [PrismaService, AuditService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, AgendaService, ProjectCancelService, ServiceCaseService, { provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

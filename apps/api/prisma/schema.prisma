@@ -88,6 +88,12 @@ model Material {
   code           String         @unique
   name           String
   manufacturer   String?
+  // Linha / coleção do fabricante (no Dinabox: material_collection).
+  line           String?
+  // Id do material no Dinabox: liga a foto e o fabricante que vêm dos projetos.
+  dinaboxId      String?
+  // Quando a foto da chapa mudou (null = sem foto). A foto fica em MaterialImage: GET /materials/:id/image.
+  imageAt        DateTime?
   supplier       String?
   color          String?
   pattern        String?
@@ -109,6 +115,19 @@ model Material {
   pieces        Piece[]
   cutPlanSheets CutPlanSheet[]
   offcuts       Offcut[]
+  image         MaterialImage?
+}
+
+// Foto da chapa: enviada no cadastro ou baixada do Dinabox (material_thumbnail). Separada para não pesar nas listas.
+model MaterialImage {
+  materialId String   @id
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  mimeType   String
+  content    Bytes
+  // "dinabox" ou "enviada": a foto enviada à mão nunca é trocada pela do Dinabox.
+  source     String
+  sourceUrl  String?
+  updatedAt  DateTime @updatedAt
 }
 
 // Dimensões comerciais de chapa disponíveis para um material.

@@ -18,7 +18,7 @@ export const canRecordHere = () =>
   typeof window !== 'undefined' && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 
 /** Baixa o anexo com o login do usuário e devolve um endereço local para <img>/<audio>. */
-function useBlobUrl(url: string | null) {
+export function useBlobUrl(url: string | null) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     if (!url) return;

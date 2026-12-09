@@ -1,3 +1,4 @@
+import { ServiceBox } from '../service/CardService';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -113,6 +114,7 @@ export default function ClientDetail() {
               </li>
             ))}
           </ul>
+          {can('service.view') && <div style={{ marginTop: 12 }}><ServiceBox clientId={c.id} label={c.name} /></div>}
         </div>
 
         <div>

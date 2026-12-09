@@ -18,6 +18,8 @@ export type Ev = {
   card: { id: string; number: number; title: string; dinaboxCode: string | null; column: { name: string } } | null;
   project: { id: string; code: string; name: string } | null;
   client: { id: string; number: number; name: string } | null;
+  serviceCaseId?: string | null;
+  serviceCase?: { id: string; number: number; title: string; status: string } | null;
   members: { id: string; name: string; phone: string | null }[];
   conflicts: { eventId: string; number: number; title: string; member: string }[];
   volumes: { total: number; closed: number; shipped: number } | null;
@@ -133,7 +135,7 @@ export function EventModal({ meta, ev, preset, onClose, onSaved }: {
   }
   const save = () => run(async () => {
     const body = { ...f, endDate: f.endDate || null, time: f.time || null };
-    const r = cur ? await api.patch<Ev>(`/agenda/${cur.id}`, body) : await api.post<Ev>('/agenda', { ...body, cardId: preset?.cardId ?? null, clientId: preset?.clientId ?? null });
+    const r = cur ? await api.patch<Ev>(`/agenda/${cur.id}`, body) : await api.post<Ev>('/agenda', { ...body, cardId: preset?.cardId ?? null, clientId: preset?.clientId ?? null, serviceCaseId: preset?.serviceCaseId ?? null });
     setEditing(false);
     return r;
   });
@@ -154,6 +156,8 @@ export function EventModal({ meta, ev, preset, onClose, onSaved }: {
   return (
     <Modal title={title} onClose={onClose} wide>
       <ErrorBox error={err} />
+      {cur?.serviceCase && <p className="small" style={{ marginTop: 0 }}>Chamado de assistência: <Link to={`/assistencia/${cur.serviceCase.id}`}>#{cur.serviceCase.number} {cur.serviceCase.title}</Link></p>}
+      {!cur && preset?.serviceCaseId && <p className="muted small" style={{ marginTop: 0 }}>Visita do chamado de assistência: cliente, telefone e endereço em branco vêm do chamado. Concluir a visita resolve o chamado.</p>}
       {card && <p className="small" style={{ marginTop: 0 }}>Cartão do quadro: <Link to={`/quadro?cartao=${card.id}`}>#{card.number} {card.title}</Link> <span className="muted">({card.column.name})</span></p>}
 
       {editing ? (

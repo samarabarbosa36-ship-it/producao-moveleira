@@ -99,6 +99,24 @@ export class BoardEventsService {
       where: { id: cardId },
       data: { columnId, position: (last?.position ?? 0) + 1024, enteredAt: new Date(), completedAt: done ? new Date() : null, ...(sold ? { soldAt: new Date() } : {}) },
     });
+    await this.syncDeal(cardId);
+  }
+
+  /** Cartão que veio de um atendimento do CRM: venda fechada = atendimento ganho; coluna de perdidos = atendimento perdido. */
+  async syncDeal(cardId: string) {
+    const c = await this.prisma.boardCard.findUnique({ where: { id: cardId }, select: { dealId: true, soldAt: true, number: true, column: { select: { name: true, lost: true } } } });
+    if (!c?.dealId) return;
+    const d = await this.prisma.deal.findUnique({ where: { id: c.dealId } });
+    if (!d) return;
+    let stage: string | null = null;
+    let reason: string | null = null;
+    if (c.column.lost && d.stage !== 'PERDIDO') { stage = 'PERDIDO'; reason = `Cartão #${c.number} foi para "${c.column.name}"`; }
+    else if (!c.column.lost && c.soldAt && d.stage !== 'GANHO') stage = 'GANHO';
+    if (!stage) return;
+    await this.prisma.deal.update({ where: { id: d.id }, data: { stage, stageAt: new Date(), closedAt: new Date(), lostReason: reason, nextAt: null } });
+    await this.prisma.clientInteraction.create({
+      data: { clientId: d.clientId, dealId: d.id, type: 'SISTEMA', text: stage === 'GANHO' ? `Venda fechada: cartão #${c.number} entrou em "${c.column.name}".` : `Atendimento perdido: ${reason}.` },
+    });
   }
 
   /** O cartão entrando nesta coluna fecha a venda agora? (Coluna de venda ou depois dela, ainda sem data da venda.) */

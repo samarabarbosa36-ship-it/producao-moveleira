@@ -43,6 +43,10 @@ import Board from './board/Board';
 import BoardDone from './board/BoardDone';
 import SalesPanel from './board/Sales';
 import Profile from './pages/Profile';
+import Funnel from './crm/Funnel';
+import Clients from './crm/Clients';
+import ClientDetail from './crm/ClientDetail';
+import FollowUps from './crm/FollowUps';
 import BoardSetup from './board/BoardSetup';
 import BoardNotifications from './board/Notifications';
 
@@ -57,6 +61,7 @@ export default function App() {
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
   const [boardUnread, setBoardUnread] = useState(0);
+  const [crmDue, setCrmDue] = useState(0);
   const [openGroups, setOpenGroups] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('menu.open') ?? '[]'); } catch { return []; } });
   const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
@@ -87,6 +92,15 @@ export default function App() {
     return () => { window.clearInterval(t); window.removeEventListener('pm-board-read', load); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, loc.pathname, loc.search]);
+  // Retornos do CRM para hoje (ou atrasados) do vendedor logado.
+  useEffect(() => {
+    if (!me || !can('crm.view')) return;
+    const load = () => api.get<{ due: number }>('/crm/retornos/contagem').then((r) => setCrmDue(r.due)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, loc.pathname]);
   // Projetos aguardando aprovação: contador para os chefes.
   useEffect(() => {
     if (!me || !can('projects.approve')) return;
@@ -109,6 +123,11 @@ export default function App() {
       ['/quadro/vendas', 'Painel de vendas', 'painel', can('board.values')],
       ['/quadro/concluidos', 'Concluídos por mês', 'aprovacoes', can('board.view')],
       ['/quadro/configurar', 'Colunas e equipe', 'usuarios', can('board.setup')],
+    ]],
+    ['CRM', 'usuarios', [
+      ['/crm', 'Funil de atendimento', 'quadro', can('crm.view')],
+      ['/crm/retornos', 'Meus retornos', 'chamados', can('crm.view')],
+      ['/crm/clientes', 'Clientes', 'usuarios', can('crm.view')],
     ]],
     ['Projetos', 'projetos', [
       ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
@@ -142,7 +161,7 @@ export default function App() {
       ['/auditoria', 'Auditoria', 'auditoria', can('audit.view')],
     ]],
   ];
-  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : 0);
+  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : 0);
   const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   const toggleGroup = (g: string) => {
     const next = openGroups.includes(g) ? openGroups.filter((x) => x !== g) : [...openGroups, g];
@@ -172,7 +191,7 @@ export default function App() {
                 {open && (
                   <div className="nav-items">
                     {ok.map(([to, label]) => (
-                      <NavLink key={to} to={to} end={to === '/configuracoes'}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
+                      <NavLink key={to} to={to} end={to === '/configuracoes' || to === '/quadro' || to === '/crm'}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
                     ))}
                   </div>
                 )}
@@ -224,6 +243,10 @@ export default function App() {
           <Route path="/quadro/concluidos" element={<BoardDone />} />
           <Route path="/quadro/vendas" element={<SalesPanel />} />
           <Route path="/perfil" element={<Profile />} />
+          <Route path="/crm" element={<Funnel />} />
+          <Route path="/crm/clientes" element={<Clients />} />
+          <Route path="/crm/clientes/:id" element={<ClientDetail />} />
+          <Route path="/crm/retornos" element={<FollowUps />} />
           <Route path="/quadro/avisos" element={<BoardNotifications />} />
           <Route path="/quadro/configurar" element={<BoardSetup />} />
           <Route path="/embalagem/:id" element={<PackingProject />} />

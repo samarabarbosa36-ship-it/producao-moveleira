@@ -168,6 +168,8 @@ export class BoardService {
         seller: person, designer: person,
         checklists: { orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' } } } },
         comments: { orderBy: { createdAt: 'desc' }, include: { user: person } },
+        client: { select: { id: true, number: true, name: true } },
+        deal: { select: { id: true, number: true, stage: true } },
         attachments: { orderBy: { createdAt: 'desc' }, select: { id: true, fileName: true, mimeType: true, sizeBytes: true, url: true, sourceUrl: true, createdAt: true, createdBy: person } },
       },
     });
@@ -380,6 +382,7 @@ export class BoardService {
         ...(changed && (await this.events.soldNow(card.soldAt, column)) ? { soldAt: new Date() } : {}),
       },
     });
+    if (changed) await this.events.syncDeal(id);
     let notify: { id: string; name: string; phone: string | null; role: string }[] = [];
     const notifyText = `"${card.title}" passou de "${card.column.name}" para "${column.name}".`;
     if (changed) {

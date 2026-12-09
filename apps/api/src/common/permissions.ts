@@ -36,6 +36,8 @@ export const PERMISSIONS = {
   'board.manage': 'Criar, editar e mover cartões do quadro de projetos',
   'board.values': 'Ver e alterar valor e forma de pagamento dos cartões (chefes e vendedores)',
   'board.setup': 'Configurar colunas e equipe do quadro e importar do Trello',
+  'crm.view': 'Ver o CRM (clientes, atendimentos e histórico de contatos)',
+  'crm.manage': 'Cadastrar clientes, atendimentos e contatos no CRM',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -47,7 +49,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create', 'production.scan', 'production.pack', 'board.view'],
   ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage', 'board.view'],
   GESTOR: ['materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage'],
-  VENDEDOR: ['projects.view', 'tickets.create', 'board.view', 'board.manage', 'board.values'],
+  VENDEDOR: ['projects.view', 'tickets.create', 'board.view', 'board.manage', 'board.values', 'crm.view', 'crm.manage'],
 };
 
 export const ROLE_LABELS: Record<Role, string> = {

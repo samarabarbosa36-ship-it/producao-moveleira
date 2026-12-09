@@ -8,15 +8,16 @@ import { norm } from '../board/trello';
 /** Etapas do atendimento, na ordem do funil. GANHO e PERDIDO encerram. */
 export const STAGES: Record<string, string> = {
   NOVO: 'Novo contato',
-  CONTATO: 'Em conversa',
-  VISITA: 'Visita / medição',
-  PROJETO: 'Projeto em andamento',
-  PROPOSTA: 'Proposta enviada',
-  NEGOCIACAO: 'Negociação',
+  CONTATO: 'Em atendimento',
+  VISITA: 'Visita medição agendada',
+  PROJETO: 'Projeto de venda',
+  PROPOSTA: 'Proposta enviada (em negociação)',
   GANHO: 'Fechado (ganho)',
   PERDIDO: 'Perdido',
 };
-export const OPEN_STAGES = ['NOVO', 'CONTATO', 'VISITA', 'PROJETO', 'PROPOSTA', 'NEGOCIACAO'];
+export const OPEN_STAGES = ['NOVO', 'CONTATO', 'VISITA', 'PROJETO', 'PROPOSTA'];
+/** Etapas antigas que foram juntadas com outra (o que chegar com o nome antigo vai para a nova). */
+export const OLD_STAGES: Record<string, string> = { NEGOCIACAO: 'PROPOSTA' };
 export const SOURCES = ['Instagram', 'Facebook', 'WhatsApp', 'Indicação', 'Arquiteto / designer', 'Loja (visitou)', 'Site / Google', 'Cliente antigo', 'Empresa / licitação', 'Outro'];
 export const INTERACTION_TYPES: Record<string, string> = {
   LIGACAO: 'Ligação', WHATSAPP: 'WhatsApp', VISITA: 'Visita', EMAIL: 'E-mail', ANOTACAO: 'Anotação', SISTEMA: 'Sistema',
@@ -253,7 +254,8 @@ export class CrmService {
     } else await this.mustClient(clientId);
     const title = txt(b?.title, 200);
     if (!title) throw new BadRequestException('Diga o que o cliente quer (ex.: cozinha e closet).');
-    const stage = b?.stage && STAGES[b.stage] && OPEN_STAGES.includes(b.stage) ? b.stage : 'NOVO';
+    const wanted = OLD_STAGES[b?.stage] ?? b?.stage;
+    const stage = wanted && STAGES[wanted] && OPEN_STAGES.includes(wanted) ? wanted : 'NOVO';
     const me = await this.me(userId);
     const d = await this.prisma.deal.create({
       data: {
@@ -291,6 +293,7 @@ export class CrmService {
     const nt = txt(b?.nextText, 300);
     if (nt !== undefined) data.nextText = nt;
     if (typeof b?.position === 'number') data.position = b.position;
+    if (b?.stage !== undefined && OLD_STAGES[b.stage]) b = { ...b, stage: OLD_STAGES[b.stage] };
     if (b?.stage !== undefined && b.stage !== d.stage) {
       if (!STAGES[b.stage]) throw new BadRequestException('Etapa inválida.');
       data.stage = b.stage;

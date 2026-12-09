@@ -213,7 +213,36 @@ describe('Quadro de projetos (banco real)', () => {
     const c = await mk('Quarto Caio', ini.id, '10.000,00');
     // Andar para a coluna de venda (ou depois dela) fecha a venda.
     await api().post(`/api/board/cards/${c.id}/move`).set(as('vend')).send({ columnId: prod.id }).expect(201);
-    await api().patch(`/api/board/cards/${c.id}`).set(as('vend')).send({ paidValue: '4.000,00' }).expect(200);
+    // Financeiro: sem pagamento lançado, o projeto vendido fica com o alerta.
+    let card = (await api().get(`/api/board/cards/${c.id}`).set(as('vend')).expect(200)).body;
+    expect(card.financeMissing).toEqual(['pagamentos']);
+    expect(card.finance).toMatchObject({ payments: [], total: 0 });
+    await api().post(`/api/board/cards/${c.id}/pagamentos`).set(as('vend')).send({ description: '', amount: '10', date: '2026-12-10' }).expect(400);
+    await api().post(`/api/board/cards/${c.id}/pagamentos`).set(as('vend')).send({ description: 'Entrada', amount: '0', date: '2026-12-10' }).expect(400);
+    await api().post(`/api/board/cards/${c.id}/pagamentos`).set(as('vend')).send({ description: 'Entrada', amount: '10', date: '10/12/2026' }).expect(400);
+    await api().post(`/api/board/cards/${c.id}/pagamentos`).set(as('proj')).send({ description: 'Entrada', amount: '10', date: '2026-12-10' }).expect(403);
+    // Lançar não é receber: o pagamento fica "a receber" até alguém marcar.
+    await api().post(`/api/board/cards/${c.id}/pagamentos`).set(as('vend')).send({ description: 'Saldo final', amount: '2.000,00', date: '2027-01-30' }).expect(201);
+    let fin = (await api().post(`/api/board/cards/${c.id}/pagamentos`).set(as('vend')).send({ description: 'Entrada', amount: '4.000,00', date: '2026-12-10' }).expect(201)).body;
+    expect(fin).toMatchObject({ total: 6000, received: 0, pending: 6000 });
+    fin = (await api().post(`/api/board/cards/${c.id}/pagamentos`).set(as('vend')).send({ description: '2ª parcela', amount: '4000', date: '2026-12-20' }).expect(201)).body;
+    expect(fin.payments.map((x: any) => x.description)).toEqual(['Entrada', '2ª parcela', 'Saldo final']); // por data
+    const entrada = fin.payments[0];
+    fin = (await api().patch(`/api/board/cards/${c.id}/pagamentos/${entrada.id}`).set(as('vend')).send({ received: true }).expect(200)).body;
+    expect(fin).toMatchObject({ total: 10000, received: 4000, pending: 6000 });
+    // Editar e excluir ficam no histórico do cartão.
+    const saldo = fin.payments[2];
+    fin = (await api().patch(`/api/board/cards/${c.id}/pagamentos/${saldo.id}`).set(as('vend')).send({ amount: '2.500,00' }).expect(200)).body;
+    fin = (await api().delete(`/api/board/cards/${c.id}/pagamentos/${saldo.id}`).set(as('vend')).expect(200)).body;
+    expect(fin.total).toBe(8000);
+    const hist = (await prisma.boardComment.findMany({ where: { cardId: c.id, type: 'financeiro' }, orderBy: { createdAt: 'asc' } })).map((x) => x.text);
+    expect(hist).toEqual(expect.arrayContaining([expect.stringContaining('marcado como RECEBIDO'), expect.stringContaining('R$ 2.000,00 → R$ 2.500,00'), expect.stringContaining('Pagamento excluído: Saldo final')]));
+    card = (await api().get(`/api/board/cards/${c.id}`).set(as('vend')).expect(200)).body;
+    expect(card.financeMissing).toBeNull();
+    expect(card.paidValue).toBe(4000);
+    // Projetista não vê valores nem pagamentos.
+    expect((await api().get(`/api/board/cards/${c.id}`).set(as('proj')).expect(200)).body.finance).toBeNull();
+    await api().get(`/api/board/cards/${c.id}/pagamentos`).set(as('proj')).expect(403);
     const mes = new Date().toISOString().slice(0, 7);
     const s = (await api().get(`/api/board/vendas?mes=${mes}`).set(as('vend')).expect(200)).body;
     expect(s.saleColumn.id).toBe(venda.id);
@@ -346,6 +375,51 @@ describe('Quadro de projetos (banco real)', () => {
       delete process.env.TRELLO_API_URL;
     }
   });
+  it('arquiva sozinho 30 dias depois de concluído, sem apagar nada', async () => {
+    const { BoardArchiveService } = await import('../src/board/archive.service');
+    const arch = app.get(BoardArchiveService);
+    const work = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Montagem' }).expect(201)).body;
+    const done = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Concluído', done: true }).expect(201)).body;
+    const mk = async (title: string) => (await api().post('/api/board/cards').set(as('vend')).send({ columnId: work.id, title, clientName: `Cliente ${title}` }).expect(201)).body;
+    const old = await mk('Closet Antigo');
+    const recent = await mk('Cozinha Recente');
+    const back = await mk('Sala Voltou');
+    for (const c of [old, recent, back]) await api().post(`/api/board/cards/${c.id}/move`).set(as('vend')).send({ columnId: done.id }).expect(201);
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86400000);
+    await prisma.boardCard.update({ where: { id: old.id }, data: { completedAt: daysAgo(31) } });
+    await prisma.boardCard.update({ where: { id: recent.id }, data: { completedAt: daysAgo(29) } });
+    await prisma.boardCard.update({ where: { id: back.id }, data: { completedAt: daysAgo(40) } });
+    // Saiu dos concluídos antes de arquivar: a contagem para.
+    await api().post(`/api/board/cards/${back.id}/move`).set(as('vend')).send({ columnId: work.id }).expect(201);
+    await prisma.cardPayment.create({ data: { cardId: old.id, description: 'Entrada', amount: 100, date: new Date('2026-11-01') } });
+
+    expect(await arch.run()).toBe(1);
+    expect(await arch.run()).toBe(0); // uma vez só
+    const o = await prisma.boardCard.findUniqueOrThrow({ where: { id: old.id }, include: { payments: true } });
+    expect(o).toMatchObject({ archived: true, columnId: done.id });
+    expect(o.archivedAt).not.toBeNull();
+    expect(o.payments).toHaveLength(1);
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: recent.id } })).archived).toBe(false);
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: back.id } })).archived).toBe(false);
+    const b = (await api().get('/api/board').set(as('adm')).expect(200)).body;
+    expect(b.cards.map((c: any) => c.id)).not.toContain(old.id);
+
+    // Área de arquivados: busca por nome, cliente, número e data.
+    const find = async (qs: string) => (await api().get(`/api/board/arquivados?${qs}`).set(as('proj')).expect(200)).body;
+    expect((await find('q=antigo')).rows.map((r: any) => r.id)).toEqual([old.id]);
+    expect((await find('q=cliente%20closet')).rows.map((r: any) => r.id)).toEqual([old.id]);
+    expect((await find(`q=%23${old.number}`)).rows.map((r: any) => r.id)).toEqual([old.id]);
+    expect((await find('q=cozinha')).total).toBe(0);
+    const d = daysAgo(31).toISOString().slice(0, 10);
+    expect((await find(`de=${d}&ate=${d}`)).rows.map((r: any) => r.id)).toContain(old.id);
+    expect((await find(`q=antigo`)).rows[0]._count).toMatchObject({ payments: 1 });
+
+    // Restaurar: volta ao quadro e a contagem recomeça (não é arquivado de novo na hora).
+    await api().patch(`/api/board/cards/${old.id}`).set(as('vend')).send({ archived: false }).expect(200);
+    expect(await arch.run()).toBe(0);
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: old.id } })).archived).toBe(false);
+  });
+
   it('meu perfil: cada um troca nome, WhatsApp e senha', async () => {
     await api().patch('/api/auth/perfil').set(as('proj')).send({ currentPassword: 'errada', newPassword: 'nova-senha-123' }).expect(400);
     await api().patch('/api/auth/perfil').set(as('proj')).send({ currentPassword: 'senha-forte-1', newPassword: 'curta' }).expect(400);

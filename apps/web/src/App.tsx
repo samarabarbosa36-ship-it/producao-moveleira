@@ -41,6 +41,8 @@ import ProgressList from './projects/Progress';
 import ApprovalDetail from './approvals/ApprovalDetail';
 import Board from './board/Board';
 import BoardDone from './board/BoardDone';
+import Archived from './board/Archived';
+import CancelRequests from './projects/CancelRequests';
 import SalesPanel from './board/Sales';
 import Profile from './pages/Profile';
 import Funnel from './crm/Funnel';
@@ -67,6 +69,7 @@ export default function App() {
   const [crmDue, setCrmDue] = useState(0);
   const [agendaToday, setAgendaToday] = useState(0);
   const [serviceOpen, setServiceOpen] = useState(0);
+  const [cancelPending, setCancelPending] = useState(0);
   const [openGroups, setOpenGroups] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('menu.open') ?? '[]'); } catch { return []; } });
   const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
@@ -124,6 +127,15 @@ export default function App() {
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, loc.pathname]);
+  // Pedidos de cancelamento aguardando um chefe.
+  useEffect(() => {
+    if (!me || !can('projects.cancel')) return;
+    const load = () => api.get<{ pending: number }>('/cancelamento/pedidos/contagem').then((r) => setCancelPending(r.pending)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, loc.pathname]);
   // Projetos aguardando aprovação: contador para os chefes.
   useEffect(() => {
     if (!me || !can('projects.approve')) return;
@@ -145,6 +157,7 @@ export default function App() {
       ['/quadro/avisos', 'Meus avisos', 'chamados', can('board.view')],
       ['/quadro/vendas', 'Painel de vendas', 'painel', can('board.values')],
       ['/quadro/concluidos', 'Concluídos por mês', 'aprovacoes', can('board.view')],
+      ['/quadro/arquivados', 'Projetos arquivados', 'importacoes', can('board.view')],
       ['/quadro/configurar', 'Colunas e equipe', 'usuarios', can('board.setup')],
     ]],
     ['CRM', 'usuarios', [
@@ -164,6 +177,7 @@ export default function App() {
       ['/dinabox', 'Projetos Dinabox', 'dinabox', can('dinabox.import')],
       ['/aprovacoes', 'Aprovação de projetos', 'aprovacoes', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
       ['/acompanhamento', 'Acompanhamento', 'projetos', can('projects.view')],
+      ['/cancelamentos', 'Cancelamentos', 'avarias', can('projects.cancel.request')],
       ['/projetos', 'Todos os projetos', 'projetos', can('projects.view')],
       ['/chamados', 'Chamados', 'chamados', seeTickets],
     ]],
@@ -192,7 +206,7 @@ export default function App() {
       ['/auditoria', 'Auditoria', 'auditoria', can('audit.view')],
     ]],
   ];
-  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : 0);
+  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : to === '/cancelamentos' ? cancelPending : 0);
   const isActive = (to: string) => (to === '/' ? loc.pathname === '/' : to === '/configuracoes' || to === '/quadro' || to === '/agenda' || to === '/assistencia' ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   const toggleGroup = (g: string) => {
     const next = openGroups.includes(g) ? openGroups.filter((x) => x !== g) : [...openGroups, g];
@@ -272,6 +286,8 @@ export default function App() {
           <Route path="/acompanhamento" element={<ProgressList />} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
+          <Route path="/quadro/arquivados" element={<Archived />} />
+          <Route path="/cancelamentos" element={<CancelRequests />} />
           <Route path="/quadro/vendas" element={<SalesPanel />} />
           <Route path="/perfil" element={<Profile />} />
           <Route path="/crm" element={<Funnel />} />

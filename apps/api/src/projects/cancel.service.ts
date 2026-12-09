@@ -1,9 +1,14 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { LotStatus } from '@prisma/client';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { LotStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { BoardEventsService } from '../board/board-events.service';
+import { effectivePermissions } from '../common/permissions';
+
+/** Etiqueta do cartão enquanto o pedido de cancelamento espera um chefe. */
+export const PENDING_LABEL = 'AGUARDANDO CANCELAMENTO';
+const SELF_KEY = 'cancel.selfApprove';
 
 /** Lotes que ainda não começaram a ser cortados: são cancelados junto com o projeto. */
 const NOT_STARTED: LotStatus[] = ['AGUARDANDO_IMPORTACAO', 'IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'AGUARDANDO_LIBERACAO', 'LIBERADO', 'COM_PENDENCIAS'];
@@ -55,7 +60,9 @@ export class ProjectCancelService {
       where: { status: { in: ['AGENDADO', 'EM_ANDAMENTO'] }, OR: [{ cardId: { in: cardIds } }, ...(project ? [{ projectId: project.id }] : [])] },
     });
     const deals = cards.filter((c) => c.dealId).length;
+    const request = await this.pendingFor(cards.map((c) => c.id), project?.id ?? null);
     return {
+      request: request ? this.shapeRequest(request) : null,
       cancelled: !!(project?.cancelledAt ?? cards.find((c) => c.cancelledAt)?.cancelledAt),
       cancelReason: project?.cancelReason ?? cards.find((c) => c.cancelReason)?.cancelReason ?? null,
       cards: cards.map((c) => ({ id: c.id, number: c.number, title: c.title, column: c.column.name })),
@@ -70,7 +77,8 @@ export class ProjectCancelService {
     };
   }
 
-  async cancel(t: Target, b: { reason?: string; returnStock?: boolean }, userId: string) {
+  /** Cancela de verdade. Só é chamado na aprovação do pedido (decide). */
+  private async execute(t: Target, b: { reason?: string; returnStock?: boolean }, userId: string) {
     const reason = String(b?.reason ?? '').trim().slice(0, 500);
     if (!reason) throw new BadRequestException('Escreva o motivo do cancelamento.');
     const { cards, project } = await this.resolve(t);
@@ -155,4 +163,150 @@ export class ProjectCancelService {
     await this.audit.log({ userId, action: 'reativar-projeto', entity: project ? 'project' : 'boardCard', entityId: project?.id ?? cards[0].id, details: {} });
     return this.preview(t);
   }
+
+  // ---------- Pedido de cancelamento (dupla confirmação) ----------
+
+  private pendingFor(cardIds: string[], projectId: string | null) {
+    return this.prisma.projectCancelRequest.findFirst({
+      where: { status: 'PENDENTE', OR: [{ cardId: { in: cardIds } }, ...(projectId ? [{ projectId }] : [])] },
+      include: reqInclude,
+      orderBy: { requestedAt: 'desc' },
+    });
+  }
+
+  private shapeRequest(r: ReqRow) {
+    return {
+      id: r.id, status: r.status, reason: r.reason, returnStock: r.returnStock, requestedAt: r.requestedAt, decidedAt: r.decidedAt, decisionNote: r.decisionNote,
+      requestedBy: r.requestedBy, decidedBy: r.decidedBy, result: r.result,
+      card: r.card ? { id: r.card.id, number: r.card.number, title: r.card.title, column: r.card.column.name } : null,
+      project: r.project ? { id: r.project.id, code: r.project.code, name: r.project.name } : null,
+    };
+  }
+
+  async selfApprove() {
+    const s = await this.prisma.appSetting.findUnique({ where: { key: SELF_KEY } });
+    return s?.value === true;
+  }
+
+  async setSelfApprove(on: boolean, userId: string) {
+    await this.prisma.appSetting.upsert({ where: { key: SELF_KEY }, create: { key: SELF_KEY, value: on }, update: { value: on } });
+    await this.audit.log({ userId, action: 'cancelamento-regra', entity: 'setting', entityId: SELF_KEY, details: { quemPediuPodeAprovar: on } });
+    return { selfApprove: on };
+  }
+
+  /** Pessoas da equipe (com login) que podem aprovar: têm a permissão projects.cancel. */
+  private async approverMembers(exceptUserId?: string) {
+    const users = await this.prisma.user.findMany({ where: { active: true }, select: { id: true, role: true, extraPermissions: true, revokedPermissions: true } });
+    const ok = users.filter((u) => u.id !== exceptUserId && effectivePermissions(u).includes('projects.cancel')).map((u) => u.id);
+    const members = await this.prisma.teamMember.findMany({ where: { userId: { in: ok }, active: true }, select: { id: true } });
+    return members.map((m) => m.id);
+  }
+
+  private async setPendingLabel(cardIds: string[], on: boolean) {
+    for (const id of cardIds) {
+      const c = await this.prisma.boardCard.findUnique({ where: { id }, select: { labels: true } });
+      if (!c) continue;
+      const labels = on ? [...new Set([...c.labels, PENDING_LABEL])] : c.labels.filter((l) => l !== PENDING_LABEL);
+      if (labels.length !== c.labels.length) await this.prisma.boardCard.update({ where: { id }, data: { labels } });
+    }
+  }
+
+  /** Passo 1: qualquer pessoa com projects.cancel.request pede, com o motivo. O projeto continua no quadro. */
+  async request(t: Target, b: { reason?: string; returnStock?: boolean }, userId: string) {
+    const reason = String(b?.reason ?? '').trim().slice(0, 500);
+    if (!reason) throw new BadRequestException('Escreva o motivo do cancelamento.');
+    const { cards, project } = await this.resolve(t);
+    if (project?.cancelledAt || cards.some((c) => c.cancelledAt)) throw new BadRequestException('Este projeto já está cancelado.');
+    if (await this.pendingFor(cards.map((c) => c.id), project?.id ?? null)) throw new BadRequestException('Já existe um pedido de cancelamento aguardando aprovação para este projeto.');
+    const r = await this.prisma.projectCancelRequest.create({
+      data: { cardId: cards[0]?.id ?? null, projectId: project?.id ?? null, reason, returnStock: b?.returnStock !== false, requestedById: userId },
+      include: reqInclude,
+    });
+    await this.setPendingLabel(cards.map((c) => c.id), true);
+    const actor = await this.events.actor(userId);
+    for (const c of cards) {
+      await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'producao', text: `PEDIDO DE CANCELAMENTO enviado para aprovação dos chefes. Motivo: ${reason}` } });
+    }
+    const approvers = await this.approverMembers(userId);
+    const notify = cards.length && approvers.length
+      ? await this.events.notify(cards[0].id, 'cancelamento', `Pedido de cancelamento para aprovar: "${cards[0].title}". Motivo: ${reason}`, actor, approvers)
+      : [];
+    await this.audit.log({ userId, action: 'pedir-cancelamento', entity: 'cancel-request', entityId: r.id, details: { motivo: reason, cartoes: cards.map((c) => c.number), projeto: project?.code ?? null } });
+    return { request: this.shapeRequest(r), notify, notifyText: `Pedido de cancelamento para aprovar no sistema: "${cards[0]?.title ?? project?.name}". Motivo: ${reason}` };
+  }
+
+  /** Passo 2: um chefe (projects.cancel) aprova (aí sim cancela) ou rejeita. Quem pediu não aprova o próprio pedido, salvo regra ligada. */
+  async decide(id: string, approve: boolean, note: string | undefined, userId: string) {
+    const r = await this.prisma.projectCancelRequest.findUnique({ where: { id }, include: reqInclude });
+    if (!r) throw new NotFoundException('Pedido de cancelamento não encontrado.');
+    if (r.status !== 'PENDENTE') throw new BadRequestException('Este pedido já foi decidido.');
+    if (r.requestedById === userId && !(await this.selfApprove())) {
+      throw new ForbiddenException('Quem pediu o cancelamento não pode aprovar ou rejeitar o próprio pedido. Peça para outro chefe.');
+    }
+    const decisionNote = note ? String(note).trim().slice(0, 500) || null : null;
+    if (!approve && !decisionNote) throw new BadRequestException('Escreva por que o cancelamento foi rejeitado.');
+    const target: Target = { cardId: r.cardId, projectId: r.projectId };
+    // Marca como decidido antes (se dois chefes clicarem juntos, só um passa).
+    const lock = await this.prisma.projectCancelRequest.updateMany({
+      where: { id, status: 'PENDENTE' },
+      data: { status: approve ? 'APROVADO' : 'REJEITADO', decidedById: userId, decidedAt: new Date(), decisionNote },
+    });
+    if (!lock.count) throw new BadRequestException('Este pedido já foi decidido.');
+    const { cards } = await this.resolve(target).catch(() => ({ cards: [] as any[] }));
+    await this.setPendingLabel(cards.map((c: any) => c.id), false);
+    const actor = await this.events.actor(userId);
+    if (approve) {
+      try {
+        const res = await this.execute(target, { reason: r.reason, returnStock: r.returnStock }, userId);
+        await this.prisma.projectCancelRequest.update({ where: { id }, data: { result: res.done } });
+        await this.audit.log({ userId, action: 'aprovar-cancelamento', entity: 'cancel-request', entityId: id, details: { pediuPor: r.requestedBy.name, feito: res.done } });
+        return { ...res, request: this.shapeRequest((await this.prisma.projectCancelRequest.findUnique({ where: { id }, include: reqInclude }))!) };
+      } catch (e) {
+        // Não cancelou: o pedido volta a aguardar.
+        await this.prisma.projectCancelRequest.update({ where: { id }, data: { status: 'PENDENTE', decidedById: null, decidedAt: null, decisionNote: null } });
+        await this.setPendingLabel(cards.map((c: any) => c.id), true);
+        throw e;
+      }
+    }
+    for (const c of cards) {
+      await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'producao', text: `Pedido de cancelamento REJEITADO por ${actor?.name ?? 'chefe'}: ${decisionNote}. O projeto segue normal.` } });
+    }
+    const req = await this.prisma.teamMember.findFirst({ where: { userId: r.requestedById }, select: { id: true } });
+    const notify = cards.length && req ? await this.events.notify(cards[0].id, 'cancelamento', `Seu pedido de cancelamento de "${cards[0].title}" foi rejeitado: ${decisionNote}`, actor, [req.id]) : [];
+    await this.audit.log({ userId, action: 'rejeitar-cancelamento', entity: 'cancel-request', entityId: id, details: { pediuPor: r.requestedBy.name, motivo: decisionNote } });
+    return { ok: true, done: [], notify, request: this.shapeRequest((await this.prisma.projectCancelRequest.findUnique({ where: { id }, include: reqInclude }))!) };
+  }
+
+  /** Quem pediu (ou um chefe) retira o pedido enquanto ainda aguarda. */
+  async withdraw(id: string, userId: string, canApprove: boolean) {
+    const r = await this.prisma.projectCancelRequest.findUnique({ where: { id } });
+    if (!r) throw new NotFoundException('Pedido de cancelamento não encontrado.');
+    if (r.status !== 'PENDENTE') throw new BadRequestException('Este pedido já foi decidido.');
+    if (r.requestedById !== userId && !canApprove) throw new ForbiddenException('Só quem pediu ou um chefe pode retirar o pedido.');
+    await this.prisma.projectCancelRequest.update({ where: { id }, data: { status: 'RETIRADO', decidedById: userId, decidedAt: new Date() } });
+    const { cards } = await this.resolve({ cardId: r.cardId, projectId: r.projectId }).catch(() => ({ cards: [] as any[] }));
+    await this.setPendingLabel(cards.map((c: any) => c.id), false);
+    for (const c of cards) await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'producao', text: 'Pedido de cancelamento retirado. O projeto segue normal.' } });
+    await this.audit.log({ userId, action: 'retirar-cancelamento', entity: 'cancel-request', entityId: id, details: {} });
+    return { ok: true };
+  }
+
+  /** Tela "Cancelamentos": aguardando aprovação e o histórico. */
+  async list(status?: string) {
+    const where = status && ['PENDENTE', 'APROVADO', 'REJEITADO', 'RETIRADO'].includes(status) ? { status } : {};
+    const rows = await this.prisma.projectCancelRequest.findMany({ where, include: reqInclude, orderBy: { requestedAt: 'desc' }, take: 200 });
+    return { rows: rows.map((r) => this.shapeRequest(r)), selfApprove: await this.selfApprove(), pending: await this.prisma.projectCancelRequest.count({ where: { status: 'PENDENTE' } }) };
+  }
+
+  async pendingCount() {
+    return { pending: await this.prisma.projectCancelRequest.count({ where: { status: 'PENDENTE' } }) };
+  }
 }
+
+const reqInclude = {
+  requestedBy: { select: { id: true, name: true } },
+  decidedBy: { select: { id: true, name: true } },
+  card: { select: { id: true, number: true, title: true, column: { select: { name: true } } } },
+  project: { select: { id: true, code: true, name: true } },
+} as const;
+type ReqRow = Prisma.ProjectCancelRequestGetPayload<{ include: typeof reqInclude }>;

@@ -7,7 +7,7 @@ import { ErrorBox, isAvariaLot, Loading, LotKindBadge, StatusBadge } from '../ui
 import { ProjectForm } from './Projects';
 import { Progress, ProjectSteps } from '../projects/Progress';
 import ProjectCardLink from '../board/ProjectCardLink';
-import { CancelledBanner, CancelProjectButton } from '../projects/CancelProject';
+import { CancelledBanner, CancelProjectButton, CancelRequestBanner } from '../projects/CancelProject';
 
 export default function ProjectDetail() {
   const { id } = useParams();
@@ -30,6 +30,7 @@ export default function ProjectDetail() {
         </div>
       </div>
       {p.cancelledAt && <CancelledBanner reason={p.cancelReason} projectId={p.id} onChanged={() => { reload(); prog.reload(); }} />}
+      {!p.cancelledAt && <CancelRequestBanner projectId={p.id} onChanged={() => { reload(); prog.reload(); }} />}
       {prog.data && <ProjectSteps p={prog.data} />}
       {p.notes && <div className="panel">{p.notes}</div>}
       <div className="panel">

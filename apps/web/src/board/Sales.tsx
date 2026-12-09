@@ -134,7 +134,7 @@ export default function SalesPanel() {
                 {tab === 'sold' ? `Vendas de ${monthName(month)}` : tab === 'negotiating' ? 'Em negociação' : 'A receber'}
                 {seller && <span className="muted small"> · {data.sellers.find((s) => (s.id ?? '-') === seller)?.name} <button className="link" onClick={() => setSeller('')}>ver todos</button></span>}
               </h2>
-              {tab === 'receivable' && <span className="muted small">Abra o cartão e preencha “Já recebido” para baixar o que falta.</span>}
+              {tab === 'receivable' && <span className="muted small">Abra o projeto e marque os pagamentos recebidos na seção Financeiro para baixar o que falta.</span>}
             </div>
             <table className="tbl">
               <thead>

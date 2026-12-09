@@ -8,12 +8,46 @@ import { ErrorBox, Loading } from '../ui';
 import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
 type Item = { id: string; text: string; done: boolean };
+type Approval = {
+  id?: string; status: 'PENDENTE' | 'APROVADO' | 'RECUSADO' | 'ESTORNADO' | null; requestedAt?: string; decidedAt?: string | null;
+  decisionNote?: string | null; price?: number | null; deliveryDate?: string | null;
+  decidedBy?: { name: string } | null; requestedBy?: { name: string } | null; canSend: boolean;
+};
+const APPROVAL_LABEL = { PENDENTE: ['Aguardando os chefes', 'warn'], APROVADO: ['Aprovado', 'ok'], RECUSADO: ['Recusado', 'err'], ESTORNADO: ['Aprovação desfeita', ''] } as const;
+
+function ApprovalBox({ c, manage, dirty, act }: { c: Full; manage: boolean; dirty: boolean; act: (fn: () => Promise<unknown>) => void }) {
+  const a = c.approval;
+  if (!a) return null;
+  const [label, tone] = a.status ? APPROVAL_LABEL[a.status] : ['Ainda não enviado', ''];
+  const canSend = manage && a.canSend && a.status !== 'PENDENTE' && a.status !== 'APROVADO';
+  return (
+    <section>
+      <h3>Aprovação dos chefes</h3>
+      <p className="small" style={{ margin: '0 0 6px' }}>
+        <span className={`badge ${tone}`}>{label}</span>
+        {a.status && a.requestedAt && <span className="muted"> · enviado {fmtDate(a.requestedAt)}{a.requestedBy ? ` por ${a.requestedBy.name}` : ''}</span>}
+        {a.decidedAt && <span className="muted"> · {a.status === 'RECUSADO' ? 'recusado' : 'decidido'} {fmtDate(a.decidedAt)}{a.decidedBy ? ` por ${a.decidedBy.name}` : ''}</span>}
+      </p>
+      {a.decisionNote && <p className="small" style={{ margin: '0 0 6px' }}>“{a.decisionNote}”</p>}
+      {!a.canSend && <p className="muted small">Busque o projeto no Dinabox (Projetos Dinabox) para poder mandar para aprovação.</p>}
+      {canSend && (
+        <button className="primary" disabled={dirty} title={dirty ? 'Salve o cartão antes' : 'Vai com o valor e a data de entrega do cartão'}
+          onClick={() => window.confirm('Mandar este projeto para a aprovação dos chefes, com o valor e a entrega do cartão?') && act(() => api.post(`/board/cards/${c.id}/aprovacao`, {}))}>
+          {a.status === 'RECUSADO' || a.status === 'ESTORNADO' ? 'Mandar de novo para aprovação' : 'Enviar para aprovação'}
+        </button>
+      )}
+      {a.id && <div><Link to={`/aprovacoes/${a.id}`} className="small">Ver a aprovação (estoque, falta) →</Link></div>}
+    </section>
+  );
+}
+
 type Full = {
   id: string; number: number; columnId: string; title: string; clientName: string | null; phone: string | null; city: string | null;
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null;
   handles: string | null; hardware: string | null; description: string | null; dinaboxCode: string | null; saleValue: number | null;
   paymentTerms: string | null; dueDate: string | null; priority: Priority; labels: string[]; archived: boolean; trelloUrl: string | null;
-  createdAt: string; completedAt: string | null;
+  createdAt: string; completedAt: string | null; projectId: string | null;
+  approval: Approval | null;
   column: { id: string; name: string; done: boolean };
   checklists: { id: string; name: string; items: Item[] }[];
   comments: { id: string; type: string; text: string; createdAt: string; authorName: string | null; user: { name: string } | null }[];
@@ -182,6 +216,7 @@ export default function CardModal({ id, board, onClose, onChanged }: { id: strin
               </div>
 
               <aside className="cm-side">
+                <ApprovalBox c={c} manage={manage} dirty={dirty} act={act} />
                 <section>
                   <h3>Produção</h3>
                   {c.production ? (

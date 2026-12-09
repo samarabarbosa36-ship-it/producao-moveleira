@@ -720,6 +720,7 @@ a.step:hover { text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .tile.prio-urgente { border-left-color: var(--err); }
 .tile.prio-alta { border-left-color: #f59e0b; }
 .tile.prio-baixa { border-left-color: #86efac; }
+.tile.stuck { background: #fff7f5; }
 .tile-col { font-size: 11px; color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
 .tile-labels { display: flex; flex-wrap: wrap; gap: 4px; }
 .tile-title { font-weight: 600; line-height: 1.3; }

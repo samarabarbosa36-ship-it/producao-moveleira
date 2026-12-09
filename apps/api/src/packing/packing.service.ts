@@ -219,7 +219,7 @@ export class PackingService {
     await this.project(projectId);
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.prisma.$transaction(async (tx) => {
+        const vol = await this.prisma.$transaction(async (tx) => {
           const last = await tx.packVolume.aggregate({ where: { projectId }, _max: { number: true } });
           const [{ v }] = await tx.$queryRaw<{ v: bigint }[]>`SELECT nextval('volume_code_seq') AS v`;
           const vol = await tx.packVolume.create({
@@ -228,6 +228,9 @@ export class PackingService {
           await this.audit.log({ userId, action: 'criar-volume', entity: 'project', entityId: projectId, details: { volume: vol.number, codigo: vol.code } }, tx);
           return vol;
         });
+        // Primeiro volume do projeto: começou a embalagem (o cartão do quadro anda sozinho).
+        if (vol.number === 1) await this.board.projectEvent(projectId, 'Começou a embalagem: primeiro volume criado.', await this.board.actor(userId), 'EMBALAGEM');
+        return vol;
       } catch (e) {
         // Dois acessos criando volume ao mesmo tempo: tenta de novo com o próximo número.
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && attempt < 3) continue;
@@ -436,7 +439,7 @@ export class PackingService {
     const left = await this.prisma.packVolume.count({ where: { projectId: v.projectId, status: { not: 'EXPEDIDO' } } });
     if (!left) {
       const n = await this.prisma.packVolume.count({ where: { projectId: v.projectId } });
-      await this.board.projectEvent(v.projectId, `Carregamento completo: ${n} volume(s) carregado(s), saiu para a entrega.`, await this.board.actor(userId));
+      await this.board.projectEvent(v.projectId, `Carregamento completo: ${n} volume(s) carregado(s), saiu para a entrega.`, await this.board.actor(userId), 'CARREGADO');
     }
     return { result: 'ok' as const, volume: { ...v, status: 'EXPEDIDO' } };
   }

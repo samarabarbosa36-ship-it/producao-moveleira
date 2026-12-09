@@ -717,6 +717,14 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
         }
         const cTool = chosen ?? contourTool;
         if (!cTool) continue;
+        // Trava (09/12, lote 87): a fresa padrão de contorno estava como o Bit V 50,8 mm e o recorte da caixa de tomada
+        // saiu passante com o V. O Speedy manda o diâmetro da fresa do contorno (d, em cm; 0,6 = 6 mm). Se a ferramenta
+        // padrão for bem maior, não gera o arquivo. Escolhida à mão no editor de usinagens, vale a escolha.
+        const projD = r1((Number(op.d) || 0) * CM);
+        if (!chosen && projD > 0 && cTool.diameterMm > projD + 2) {
+          errors.push(`A fresa padrão de Contorno é "${cTool.name}" (${cTool.diameterMm} mm, T${cTool.number}), mas os contornos do projeto pedem fresa de ${projD} mm. Em Máquina e ferramentas, marque a fresa certa como padrão para Contorno.`);
+          continue;
+        }
         const toolR = cTool.diameterMm / 2;
         // Recorte que atravessa a borda (muxarabi: quadrado de 34 mm metade para fora) o Lacut faz; aqui também,
         // desde que a fresa não chegue na peça vizinha nem saia da mesa.

@@ -106,27 +106,39 @@ export default function Scan() {
     input.current?.focus();
   };
 
+  const HELP: Record<string, string> = {
+    Corte: cutMode === 'chapas' ? 'A CNC marca a chapa inteira como cortada: todas as peças dela ganham o Corte.' : 'Bipe cada peça que saiu da CNC.',
+    Duplagem: 'Bipe as peças que passaram pela duplagem/engrossamento.',
+    Fitagem: 'Bipe as peças que saíram da coladeira de fita.',
+  };
   const header = (
-    <div className="spread">
-      <h1>Apontamento</h1>
-      <div className="row">
+    <div className="lot-head">
+      <div className="page-head" style={{ marginBottom: 10 }}>
+        <div>
+          <h1>Apontamento</h1>
+          <p className="muted">{HELP[stage] ?? 'Escolha a etapa e bipe a etiqueta da peça.'}</p>
+        </div>
         {stage === 'Corte' && (
           <div className="seg mini" title="No Corte, a CNC marca a chapa inteira; bipar peça por peça continua possível">
             <button type="button" className={cutMode === 'chapas' ? 'on' : ''} onClick={() => setCutModeSaved('chapas')}>Por chapa</button>
             <button type="button" className={cutMode === 'bipar' ? 'on' : ''} onClick={() => setCutModeSaved('bipar')}>Bipar peças</button>
           </div>
         )}
-        <div className="scan-stages" role="group" aria-label="Etapa">
-          {STAGES.map((s) => <button key={s} type="button" className={stage === s ? 'on' : ''} onClick={() => setStage(s)}>{s}</button>)}
-        </div>
       </div>
+      <nav className="cm-tabs lot-tabs scan-tabs" aria-label="Etapa">
+        {STAGES.map((s) => <button key={s} type="button" className={stage === s ? 'on' : ''} onClick={() => setStage(s)}>{s}</button>)}
+      </nav>
     </div>
   );
+  const todayKey = new Date().toDateString();
+  const mineToday = recent.filter((s) => s.user.name === me?.name && new Date(s.createdAt).toDateString() === todayKey).length;
   if (stage === 'Corte' && cutMode === 'chapas') return <>{header}<CutSheets /></>;
 
   return (
     <>
       {header}
+      <div className="lot-two scan-two">
+      <div>
       <div className="panel scan-panel">
         <form onSubmit={(e) => { e.preventDefault(); send(code); }}>
           <label className="f">Bipe a etiqueta da peça ({stage})
@@ -147,14 +159,18 @@ export default function Scan() {
         <p className="muted small">Leitor de código de barras: o código entra no campo e o Enter bipa sozinho. Verde = ok; amarelo = já bipada ou fora do esperado; vermelho = não bipou.</p>
       </div>
       {progress && (
-        <div className="panel">
+        <div className="panel" style={{ marginTop: 16 }}>
           <div className="spread"><h2 style={{ margin: 0 }}>Lote {progress.lot.code}</h2><Link to={`/lotes/${progress.lot.id}`}>abrir o lote</Link></div>
           <StageBars progress={progress} />
         </div>
       )}
-      <ErrorBox error={err} />
+      </div>
       <div className="panel">
-        <h2>Últimas bipagens · {stage}</h2>
+        <ErrorBox error={err} />
+        <div className="spread" style={{ marginBottom: 8 }}>
+          <h2 style={{ margin: 0 }}>Últimas bipagens · {stage}</h2>
+          {recent.length > 0 && <span className="small muted">{mineToday} suas hoje, das últimas {recent.length}</span>}
+        </div>
         <div className="table-wrap">
           <table>
             <thead><tr><th>Hora</th><th>Peça</th><th>Medidas</th><th>Lote</th><th>Quem</th><th></th></tr></thead>
@@ -173,6 +189,7 @@ export default function Scan() {
             </tbody>
           </table>
         </div>
+      </div>
       </div>
     </>
   );

@@ -60,6 +60,15 @@ const GCODE: [string, string, number][] = [
   ['optimizeOrder', 'Ordem de corte otimizada, menos deslocamento no ar (1 = sim, 0 = não). Ligue só depois de conferir a simulação e o Simulate', 0],
   ['secondSideX0', 'Usinar do outro lado: canto da peça em X (mm a partir do zero)', 20],
   ['secondSideY0', 'Usinar do outro lado: canto da peça em Y (mm a partir do zero)', 20],
+  ['cavaEdgeMm', 'Puxador cava: centro da cava até a borda (mm, Aspire: 45)', 45],
+  ['cavaEndOffsetMm', 'Puxador cava: somar à distância da ponta para achar o começo da linha de centro (mm)', 0],
+  ['cavaDepthMm', 'Puxador cava: fundo abaixo do topo (mm, Aspire: 9,8)', 9.8],
+  ['cavaRoughTool', 'Puxador cava: posição (T) da fresa de desbaste 8 mm', 16],
+  ['cavaFinishTool', 'Puxador cava: posição (T) da ferramenta de cava', 5],
+  ['cavaFinishOffsetMm', 'Puxador cava: acabamento a ± mm da linha de centro (Aspire: 20,1)', 20.1],
+  ['cavaPlungeFeed', 'Puxador cava: avanço do mergulho e da rampa', 2500],
+  ['cavaRoughFeed', 'Puxador cava: avanço do desbaste', 8500],
+  ['cavaFinishFeed', 'Puxador cava: avanço do acabamento', 5000],
 ];
 
 export default function MachineSettings() {

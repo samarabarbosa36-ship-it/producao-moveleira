@@ -1441,3 +1441,10 @@ a.m-btn:hover { text-decoration: none; }
 .m-vols li.v-expedido em { color: var(--ok); }
 .m-vols li.v-aberto em { color: var(--warn); }
 .m-body .page-head { flex-direction: column; align-items: flex-start; }
+/* Puxador cava (desenho da peça e do plano) */
+.machining-svg rect.op-cava, rect.mop.cava { fill: rgba(217, 119, 6, .25); stroke: #b45309; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.cava-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+.cava-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.cava-row select, .cava-row input { width: auto; }
+.cava-door { width: 90px; height: 150px; }
+.cava-door rect.door { fill: #f8fafc; stroke: #64748b; stroke-width: 2; vector-effect: non-scaling-stroke; }

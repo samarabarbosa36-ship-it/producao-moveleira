@@ -39,10 +39,11 @@ import { placedParts } from './optimizer';
 import { commonGroups, coverPaths } from './common-cut';
 import { splitLeftovers } from './optimizer';
 import { sameCuts, simulateGcode } from './gcode-sim';
+import { CAVA_DEFAULTS, CavaSettings, cavaPaths, cavasOf, rampPoints } from './cava';
 
 export type Pt = [number, number];
 
-export interface GcodeSettings {
+export interface GcodeSettings extends CavaSettings {
   safeZ: number; // altura segura (Lacut: "Z Seguro" 50)
   approachAboveMm: number; // aproximação acima da chapa (Lacut: "Z Rápido" 1, Z = espessura + 1)
   cutZ: number; // Z do corte passante (Lacut: -0.2)
@@ -101,6 +102,7 @@ export const LACUT_DEFAULTS: GcodeSettings = {
   commonCut: 1,
   optimizeOrder: 0,
   leftoverCut: 1,
+  ...CAVA_DEFAULTS,
 };
 
 /** Junta o que estiver salvo em machine.machining.gcode com os padrões do Lacut. */
@@ -161,7 +163,7 @@ export interface GcodeResult {
   lines: string[];
   errors: string[]; // impedem o arquivo
   warnings: string[]; // o arquivo sai, mas falta algo
-  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; leftovers: number; commonLines: number; commonPieces: number };
+  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; leftovers: number; commonLines: number; commonPieces: number; cavas: number };
 }
 
 const CM = 10;
@@ -514,7 +516,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
 function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, leftovers: 0, commonLines: 0, commonPieces: 0 };
+  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, leftovers: 0, commonLines: 0, commonPieces: 0, cavas: 0 };
   const router = machine.router;
   if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
   const r = router ? router.diameterMm / 2 : 3;
@@ -535,6 +537,7 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
   const rects: Rect[] = [];
   const lines: Contour[] = [];
   const plunges: Hole[] = [];
+  const cavaJobs: { label: string; rough: Pt[]; finish: Pt[]; zBottom: number; zTop: number }[] = [];
   const contourTool = machine.contourTool ?? router;
   const skip = (label: string, why: string) => {
     stats.skipped++;
@@ -756,6 +759,35 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       }
     }
     for (const [t, n] of contours) skip(pl.label, `${n} contorno(s) ${t}; não foi feito, confira no Speedy.`);
+
+    // Puxador cava (escolhido na peça): caminho do Aspire esticado para a porta.
+    for (const c of cavasOf(pl.machining)) {
+      const where = `cava (${c.side})`;
+      if (flipped) {
+        skip(pl.label, `${where} está na face de cima, mas esta peça sai com a face B para cima; não foi feita.`);
+        continue;
+      }
+      const depth = s.cavaDepthMm;
+      if (!(depth > 0 && depth < T)) {
+        skip(pl.label, `${where}: fundo de ${depth} mm não cabe na peça de ${T} mm; não foi feita.`);
+        continue;
+      }
+      const g = cavaPaths(c, W, L, s);
+      if (!g.ok) {
+        skip(pl.label, `${where}: as distâncias das pontas (${c.start} e ${c.end} mm) não deixam espaço para a cava; não foi feita.`);
+        continue;
+      }
+      const finishTool = (machine.tools ?? []).find((t) => t.number === s.cavaFinishTool);
+      const reach = Math.max(s.cavaFinishOffsetMm + (finishTool ? finishTool.diameterMm / 2 : 0), 30);
+      const rough = g.rough.map(([lx, ly]) => map(lx, ly));
+      const finish = g.finish.map(([lx, ly]) => map(lx, ly));
+      // A ferramenta da cava não pode chegar na peça vizinha nem sair da mesa (cava rente sai pela ponta).
+      if (!clearOfOthers(finish, reach - s.cavaFinishOffsetMm, self) || !clearOfOthers(rough, 4, self)) {
+        skip(pl.label, `${where}: a ferramenta passaria da peça e chegaria na vizinha ou sairia da chapa; não foi feita. Afaste a peça das outras no plano.`);
+        continue;
+      }
+      cavaJobs.push({ label: pl.label, rough, finish, zBottom: T - depth, zTop: T + 0.2 });
+    }
   }
 
   if (sideHoles) warnings.push(`${sideHoles} furo(s) de lateral (faces C a F) não são feitos na CNC, como no Lacut.`);
@@ -850,6 +882,49 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
     });
     runJobs(jobs, w, !!s.optimizeOrder);
   }
+  // 3b) Puxador cava: desbaste (T16) de todas as cavas, depois acabamento (T5), antes de soltar as peças.
+  if (cavaJobs.length) {
+    const rt = (machine.tools ?? []).find((t) => t.number === s.cavaRoughTool);
+    const ft = (machine.tools ?? []).find((t) => t.number === s.cavaFinishTool);
+    if (!rt) errors.push(`Cava: a ferramenta T${s.cavaRoughTool} (desbaste) não está cadastrada com essa posição em Máquina e ferramentas.`);
+    if (!ft) errors.push(`Cava: a ferramenta T${s.cavaFinishTool} (acabamento) não está cadastrada com essa posição em Máquina e ferramentas.`);
+    if (rt && Math.abs(rt.diameterMm - 8) > 0.01) errors.push(`Cava: o desbaste foi copiado do Aspire para fresa de 8 mm, mas a T${rt.number} cadastrada tem ${rt.diameterMm} mm.`);
+    for (const t of [rt, ft]) if (t && !t.rpm) errors.push(`A ferramenta "${t.name}" (T${t.number}) está sem rotação (RPM) cadastrada.`);
+    if (rt && ft) {
+      w.raw('(#### Cava desbaste ####)');
+      useTool(rt, true, false);
+      for (const j of orderItems(cavaJobs, (x) => x.rough[0], (x) => x.rough[x.rough.length - 1], w.pos(), !!s.optimizeOrder)) {
+        w.move(0, { x: j.rough[0][0], y: j.rough[0][1], z: s.safeZ });
+        w.move(0, { z: zApproachAll });
+        w.move(1, { z: j.zBottom }, s.cavaPlungeFeed);
+        for (const p of j.rough.slice(1)) w.move(1, { x: p[0], y: p[1] }, s.cavaRoughFeed);
+        w.move(0, { z: s.safeZ });
+      }
+      w.raw('(#### Cava acabamento ####)');
+      useTool(ft, true, false);
+      for (const j of orderItems(cavaJobs, (x) => x.finish[0], (x) => x.finish[0], w.pos(), !!s.optimizeOrder)) {
+        const f = j.finish;
+        const ramp = rampPoints(f, j.zTop, j.zBottom);
+        w.move(0, { x: f[0][0], y: f[0][1], z: s.safeZ });
+        w.move(0, { z: zApproachAll });
+        w.move(1, { z: j.zTop }, s.cavaPlungeFeed);
+        for (const r of ramp) w.move(1, { x: r.p[0], y: r.p[1], z: r.z }, s.cavaPlungeFeed);
+        // Volta inteira a partir do fim da rampa e repasse do trecho da rampa (como o Aspire).
+        const end = ramp[ramp.length - 1].p;
+        let seg = 1;
+        for (let d = 0, acc = 0; seg < f.length; seg++) {
+          d = Math.hypot(f[seg][0] - f[seg - 1][0], f[seg][1] - f[seg - 1][1]);
+          if (acc + d >= 50 - 1e-6) break;
+          acc += d;
+        }
+        const rest = [...f.slice(seg), ...f.slice(1, seg), end];
+        for (const p of rest) w.move(1, { x: p[0], y: p[1] }, s.cavaFinishFeed);
+        w.move(0, { z: s.safeZ });
+        stats.cavas++;
+      }
+    }
+  }
+
   if (router) {
     // 4) Peças pequenas: 1ª passada deixando pele, depois acabamento.
     const smalls = rects.filter((x) => x.small);

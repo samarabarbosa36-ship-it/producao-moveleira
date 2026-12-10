@@ -75,6 +75,7 @@ export default function ClientDetail() {
           <div className="row" style={{ gap: 8 }}>
             {c.phone && <a className="btn" href={waUrl(c.phone, `Olá ${c.name.split(' ')[0]}, tudo bem? Aqui é ${me?.name.split(' ')[0] ?? ''} da Paracatu Madeiras.`)} target="_blank" rel="noreferrer">WhatsApp</a>}
             <Link className="btn" to="/crm">Funil</Link>
+            {manage && can('board.values') && <Link className="btn" to={`/orcamentos?cliente=${c.id}`}>Fazer orçamento</Link>}
             {manage && <button className="primary" onClick={() => setNewDeal(true)}>+ Atendimento</button>}
           </div>
         </div>

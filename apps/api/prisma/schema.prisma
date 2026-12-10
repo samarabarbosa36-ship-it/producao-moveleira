@@ -67,6 +67,7 @@ model User {
   purchaseOrders     PurchaseOrder[]        @relation("PurchaseCreatedBy")
   payablesCreated    Payable[]              @relation("PayableCreatedBy")
   payablesPaid       Payable[]              @relation("PayablePaidBy")
+  quotesCreated      Quote[]                @relation("QuoteCreatedBy")
 }
 
 model AuditLog {
@@ -1028,6 +1029,7 @@ model TeamMember {
   cardsDesigned BoardCard[]         @relation("CardDesigner")
   clients       Client[]            @relation("ClientSeller")
   serviceCases  ServiceCase[]       @relation("ServiceResponsible")
+  quotes        Quote[]             @relation("QuoteSeller")
   deals         Deal[]              @relation("DealSeller")
 }
 
@@ -1134,6 +1136,7 @@ model BoardCard {
   schedules      ScheduleEvent[]
   serviceCases   ServiceCase[]
   payments       CardPayment[]
+  quotes         Quote[]
   cancelRequests ProjectCancelRequest[]
 
   @@index([columnId, position])
@@ -1241,6 +1244,7 @@ model Client {
   updatedAt   DateTime    @updatedAt
 
   deals        Deal[]
+  quotes       Quote[]
   interactions ClientInteraction[]
   cards        BoardCard[]
   schedules    ScheduleEvent[]
@@ -1273,6 +1277,7 @@ model Deal {
   updatedAt   DateTime    @updatedAt
 
   card         BoardCard?
+  quotes       Quote[]
   interactions ClientInteraction[]
 
   @@index([stage])
@@ -1581,4 +1586,64 @@ model Payable {
   @@index([dueDate])
   @@index([paidAt])
   @@index([groupId])
+}
+
+// ---------- Orçamentos (proposta para o cliente) ----------
+
+enum QuoteStatus {
+  RASCUNHO
+  ENVIADO // proposta mandada ao cliente
+  APROVADO // cliente fechou
+  RECUSADO
+}
+
+// Orçamento/proposta. Os valores são sempre digitados pelo vendedor (o preço das tabelas do Dinabox aparece só como referência).
+model Quote {
+  id           String      @id @default(uuid())
+  number       Int         @unique @default(autoincrement())
+  status       QuoteStatus @default(RASCUNHO)
+  clientId     String?
+  client       Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  dealId       String?
+  deal         Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  cardId       String?
+  card         BoardCard?  @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  clientName   String
+  phone        String?
+  email        String?
+  city         String?
+  address      String?
+  sellerId     String?
+  seller       TeamMember? @relation("QuoteSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  dinaboxCodes String[]    @default([])
+  validUntil   DateTime?   @db.Date
+  deliveryDays Int? // prazo de entrega em dias úteis depois da aprovação
+  paymentTerms String?
+  discount     Decimal     @default(0) @db.Decimal(14, 2)
+  notes        String? // aparece na proposta
+  internalNote String? // só no sistema
+  createdById  String
+  createdBy    User        @relation("QuoteCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  sentAt       DateTime?
+  decidedAt    DateTime?
+  decisionNote String?
+  items        QuoteItem[]
+
+  @@index([status])
+  @@index([clientId])
+}
+
+model QuoteItem {
+  id          String  @id @default(uuid())
+  quoteId     String
+  quote       Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  position    Int
+  title       String // ambiente ou móvel (Cozinha, Guarda-roupa casal...)
+  description String? // módulos, materiais, acabamentos, ferragens
+  quantity    Decimal @default(1) @db.Decimal(10, 2)
+  unitPrice   Decimal @db.Decimal(14, 2)
+
+  @@index([quoteId])
 }

@@ -1224,7 +1224,7 @@ a.btn.primary:hover { background: #c9561f; }
 @media print {
   .print-sheet .cp-boxes { font-size: 13px; }
   .print-sheet .cp-boxes h4 { font-size: 14px; }
-  .print-work { grid-template-columns: 78mm minmax(0, 1fr); border: 1.5px solid #000; }
+  .print-work { grid-template-columns: 70mm minmax(0, 1fr); border: 1.5px solid #000; }
   .print-work .cp-ptable { font-size: 10.5px; color: #000; }
   .print-work .cp-ptable th, .print-work .cp-ptable td { border-bottom: 1px solid #555; padding: 2px 3px; }
   .print-head { border-bottom: 1.5px solid #000; }
@@ -1243,4 +1243,11 @@ a.btn.primary:hover { background: #c9561f; }
 @media print {
   .topbar, .crumbs, .side-title { display: none !important; }
   .layout { display: block !important; min-height: 0 !important; }
+}
+@media print {
+  @page { size: A4 portrait; margin: 8mm; }
+  .print-sheet { break-inside: avoid; page-break-inside: avoid; }
+  .print-work { break-inside: avoid; page-break-inside: avoid; }
+  .print-draw .sheet-svg { width: 100% !important; height: auto !important; max-height: 200mm; }
+  .print-draw .hole-legend { margin-top: 1mm; }
 }

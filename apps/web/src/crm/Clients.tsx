@@ -43,7 +43,7 @@ export default function Clients() {
   return (
     <div>
       <div className="page-head">
-        <div><h1>Clientes</h1><p className="muted">{data ? `${data.total} cliente(s)` : ''}</p></div>
+        <div><h1>Clientes</h1><p className="muted">Todos os clientes, com o vendedor, os atendimentos e os projetos de cada um. Clique na linha para abrir a ficha.</p></div>
         <div className="row" style={{ gap: 8 }}>
           <Link className="btn" to="/crm">Funil</Link>
           {can('crm.manage') && <button onClick={() => fromBoard()}>Trazer clientes dos cartões</button>}
@@ -52,7 +52,8 @@ export default function Clients() {
       </div>
       {msg && <div className="alert ok">{msg}{rest > 0 && <> <button className="link" onClick={() => fromBoard(true)}>Usar o começo do título desses cartões</button></>}</div>}
       <ErrorBox error={error ?? err} />
-      <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+      <div className="panel">
+      <div className="row" style={{ gap: 8, marginBottom: 12, alignItems: 'center' }}>
         <form onSubmit={(e) => { e.preventDefault(); setQuery(q); }} className="row" style={{ gap: 6, flex: 1 }}>
           <input style={{ flex: 1, maxWidth: 420 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nome, telefone, cidade ou nº" />
           <button type="submit">Buscar</button>
@@ -64,10 +65,11 @@ export default function Clients() {
             <option value="-">Sem vendedor</option>
           </select>
         )}
+        {data && <span className="small muted" style={{ marginLeft: 'auto' }}>{data.total} cliente(s)</span>}
       </div>
       <Loading show={loading && !data} />
       {data && (
-        <div className="panel" style={{ padding: 0 }}>
+        <div className="table-wrap">
           <table className="tbl">
             <thead><tr><th>Nº</th><th>Cliente</th><th>WhatsApp</th><th>Cidade</th><th>Vendedor</th><th>Origem</th><th className="num">Atendimentos</th><th className="num">Projetos</th><th>Último contato</th></tr></thead>
             <tbody>
@@ -89,6 +91,7 @@ export default function Clients() {
           </table>
         </div>
       )}
+      </div>
       {adding && meta.data && <NewClient meta={meta.data} onClose={() => setAdding(false)} onDone={(id) => nav(`/crm/clientes/${id}`)} />}
     </div>
   );

@@ -17,6 +17,7 @@ type Vendas = {
   saleColumn: { name: string } | null;
 };
 type Financeiro = {
+  payables: { paid: number; paidCount: number; toPay: number; overdue: number; dueTotal: number; balance: number } | null;
   totals: { expected: number; received: number; toReceive: number; overdue: number; count: number; openTotal: number; overdueTotal: number; unscheduledCount: number; unscheduledTotal: number };
   payments: { id: string; date: string; description: string; amount: number; receivedAt: string | null; status: 'RECEBIDO' | 'A_RECEBER' | 'ATRASADO'; card: CardRef & { seller: string | null; cancelled: boolean } }[];
   unscheduled: (CardRef & { seller: string | null; saleValue: number; launched: number; missing: number })[];
@@ -180,6 +181,13 @@ function FinanceReport({ d, month, onCard }: { d: Financeiro; month: string; onC
         <Kpi v={fmtMoney(t.overdueTotal)} l="Atrasado hoje (todos os meses)" tone={t.overdueTotal ? 'err' : 'ok'} />
         <Kpi v={fmtMoney(t.unscheduledTotal)} l="Vendido sem parcela lançada" h={`${t.unscheduledCount} projeto(s): contrato maior que os pagamentos`} tone={t.unscheduledCount ? 'warn' : 'ok'} />
       </div>
+      {d.payables && (
+        <div className="ov-kpis stock-kpi-row">
+          <Kpi v={fmtMoney(d.payables.paid)} l="Pago no mês (contas a pagar)" h={`${d.payables.paidCount} conta(s) paga(s) no mês`} />
+          <Kpi v={fmtMoney(d.payables.balance)} l="Saldo do mês" h="recebido − pago" tone={d.payables.balance < 0 ? 'err' : 'ok'} />
+          <Kpi v={fmtMoney(d.payables.toPay + d.payables.overdue)} l="Contas do mês ainda não pagas" h={d.payables.overdue ? `${fmtMoney(d.payables.overdue)} vencidas` : <Link to="/contas-pagar">abrir Contas a pagar</Link>} tone={d.payables.overdue ? 'err' : undefined} />
+        </div>
+      )}
       <div className="panel" style={{ padding: 0 }}>
         <h2 style={{ margin: 0, padding: '12px 16px 4px' }}>
           Pagamentos com data em {monthName(month).toLowerCase()}{filter && <span className="muted small"> · {PAY[filter][0]} <button className="link" onClick={() => setFilter('')}>ver todos</button></span>}

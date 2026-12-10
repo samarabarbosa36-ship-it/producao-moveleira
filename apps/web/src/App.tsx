@@ -61,6 +61,7 @@ import Reports from './gestao/Reports';
 import Purchases from './purchases/Purchases';
 import PurchaseOrderPage from './purchases/PurchaseOrder';
 import Suppliers from './purchases/Suppliers';
+import Payables from './payables/Payables';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor',
@@ -164,6 +165,7 @@ export default function App() {
       ['/quadro', 'Quadro de projetos', can('board.view')],
       ['/quadro/avisos', 'Meus avisos', can('board.view')],
       ['/quadro/vendas', 'Painel de vendas', can('board.values')],
+      ['/contas-pagar', 'Contas a pagar', can('payables.view')],
       ['/relatorios', 'Relatórios do mês', can('board.values') || can('lots.view')],
       ['/agenda', 'Entregas e montagens', can('agenda.view')],
       ['/agenda/minha', 'Minha agenda', can('agenda.view')],
@@ -300,6 +302,7 @@ export default function App() {
           <Route path="/compras" element={<Purchases />} />
           <Route path="/compras/:id" element={<PurchaseOrderPage />} />
           <Route path="/fornecedores" element={<Suppliers />} />
+          <Route path="/contas-pagar" element={<Payables />} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
           <Route path="/quadro/arquivados" element={<Archived />} />

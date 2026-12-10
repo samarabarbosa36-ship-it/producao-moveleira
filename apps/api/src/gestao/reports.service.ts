@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { PrismaService } from '../common/prisma.service';
 import { BoardService } from '../board/board.service';
 import { STAGES } from '../production/scans.service';
+import { PayablesService } from '../payables/payables.service';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -20,7 +21,7 @@ const NEED: Record<ReportSection, string> = { vendas: 'board.values', financeiro
  */
 @Injectable()
 export class ReportsService {
-  constructor(private readonly prisma: PrismaService, private readonly board: BoardService) {}
+  constructor(private readonly prisma: PrismaService, private readonly board: BoardService, private readonly payables: PayablesService) {}
 
   private range(month: string) {
     if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Mês inválido (AAAA-MM).');
@@ -34,7 +35,7 @@ export class ReportsService {
     const can = (s: ReportSection) => perms.includes(NEED[s]);
     const out: Record<string, unknown> = { month, sections: SECTIONS.filter(can) };
     if (can('vendas')) out.vendas = await this.vendas(month);
-    if (can('financeiro')) out.financeiro = await this.financeiro(month);
+    if (can('financeiro')) out.financeiro = await this.financeiro(month, perms.includes('payables.view'));
     if (can('producao')) out.producao = await this.producao(month, perms.includes('agenda.view'));
     if (can('avarias')) out.avarias = await this.avarias(month);
     return out;
@@ -45,7 +46,7 @@ export class ReportsService {
     return { totals: s.totals, sellers: s.sellers, months: s.months, sold: s.sold, saleColumn: s.saleColumn };
   }
 
-  async financeiro(month: string) {
+  async financeiro(month: string, withPayables = false) {
     const { dFrom, dTo } = this.range(month);
     const today = isoDay(new Date());
     const card = { select: { id: true, number: true, title: true, clientName: true, cancelledAt: true, seller: { select: { name: true } } } } as const;
@@ -85,7 +86,10 @@ export class ReportsService {
       .filter((c) => c.missing > 0.009)
       .sort((a, b) => b.missing - a.missing);
 
+    // Saídas (contas a pagar): só para quem vê as contas a pagar.
+    const out = withPayables ? await this.payables.monthSummary(month) : null;
     return {
+      payables: out && { paid: out.paid, paidCount: out.paidCount, toPay: out.toPay, overdue: out.overdue, dueTotal: out.dueTotal, balance: r2(sum('RECEBIDO') - out.paid), paidList: out.paidList },
       totals: {
         expected: sum(), received: sum('RECEBIDO'), toReceive: sum('A_RECEBER'), overdue: sum('ATRASADO'),
         count: payments.length, openTotal, overdueTotal,
@@ -224,12 +228,17 @@ export class ReportsService {
       lines.push([], ['VENDEDOR', 'VENDIDOS NO MES', 'TOTAL VENDIDO', 'EM NEGOCIACAO', 'VALOR EM NEGOCIACAO', 'A RECEBER']);
       for (const x of r.sellers) lines.push([c(x.name), String(x.soldCount), n(x.soldTotal), String(x.negCount), n(x.negTotal), n(x.receivable)]);
     } else if (s === 'financeiro') {
-      const r = await this.financeiro(month);
+      const r = await this.financeiro(month, perms.includes('payables.view'));
       const st: Record<string, string> = { RECEBIDO: 'Recebido', A_RECEBER: 'A receber', ATRASADO: 'Atrasado' };
       lines.push(['DATA', 'NUMERO', 'PROJETO', 'CLIENTE', 'VENDEDOR', 'DESCRICAO', 'VALOR', 'SITUACAO', 'MARCADO COMO RECEBIDO EM']);
       for (const x of r.payments) lines.push([d(x.date), c(x.card.number), c(x.card.title), c(x.card.clientName), c(x.card.seller), c(x.description), n(x.amount), st[x.status] + (x.card.cancelled ? ' (projeto cancelado)' : ''), d(x.receivedAt)]);
       lines.push([], ['VENDIDOS SEM TODAS AS PARCELAS LANCADAS'], ['NUMERO', 'PROJETO', 'CLIENTE', 'VENDEDOR', 'VALOR DO CONTRATO', 'LANCADO', 'FALTA LANCAR']);
       for (const x of r.unscheduled) lines.push([c(x.number), c(x.title), c(x.clientName), c(x.seller), n(x.saleValue), n(x.launched), n(x.missing)]);
+      if (r.payables) {
+        lines.push([], ['CONTAS PAGAS NO MES'], ['PAGO EM', 'VENCIMENTO', 'DESCRICAO', 'CATEGORIA', 'FORNECEDOR / FAVORECIDO', 'PARCELA', 'VALOR PAGO', 'FORMA']);
+        for (const x of r.payables.paidList) lines.push([d(x.paidAt), d(x.dueDate), c(x.description), c(x.category), c(x.supplier?.name ?? x.payee), x.installment ? `${x.installment}/${x.installments}` : '', n(x.paidAmount ?? x.amount), c(x.method)]);
+        lines.push([], ['RECEBIDO NO MES', n(r.totals.received)], ['PAGO NO MES', n(r.payables.paid)], ['SALDO', n(r.payables.balance)]);
+      }
     } else if (s === 'producao') {
       const r = await this.producao(month);
       lines.push(['MATERIAL', 'CHAPAS CORTADAS', 'RETALHOS USADOS', 'AREA (M2)', 'AREA DAS PECAS (M2)', 'APROVEITAMENTO (%)']);

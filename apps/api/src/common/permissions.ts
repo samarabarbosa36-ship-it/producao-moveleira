@@ -47,6 +47,8 @@ export const PERMISSIONS = {
   'service.manage': 'Abrir, resolver e cancelar chamados de assistência e pedir peça para a fábrica',
   'purchases.view': 'Ver compras: o que comprar, pedidos de compra e fornecedores',
   'purchases.manage': 'Cadastrar fornecedores, fazer, enviar, receber e cancelar pedidos de compra',
+  'payables.view': 'Ver contas a pagar e o que saiu no relatório financeiro (só Administrador por padrão)',
+  'payables.manage': 'Lançar, pagar, alterar e cancelar contas a pagar',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;

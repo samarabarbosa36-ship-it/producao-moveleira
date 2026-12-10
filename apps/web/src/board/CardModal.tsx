@@ -290,6 +290,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                         <label className="f">Data da venda<input type="date" value={f.soldAt} onChange={(e) => set('soldAt', e.target.value)} title="Preenchida sozinha quando o cartão entra na coluna de venda fechada" /></label>
                         <label className="f span2">Forma de pagamento<textarea rows={2} value={f.paymentTerms} onChange={(e) => set('paymentTerms', e.target.value)} placeholder="Entrada + 5x no boleto…" /></label>
                       </div>
+                      {can('crm.manage') && <p className="small" style={{ margin: '6px 0 0' }}><Link to={`/orcamentos?cartao=${c.id}`}>Fazer orçamento para o cliente deste projeto</Link></p>}
                       <h4 className="fin-title">Pagamentos</h4>
                       {c.finance && <FinanceBox cardId={c.id} data={c.finance} saleValue={c.saleValue} manage={manage} onChanged={(d) => { setData({ ...c, finance: d }); reload(); onChanged(); }} />}
                 </fieldset>

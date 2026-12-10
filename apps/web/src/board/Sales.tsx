@@ -19,17 +19,17 @@ type Sales = {
   sold: Row[]; negotiating: Row[]; receivable: Row[];
 };
 
-const localMonth = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-const shift = (m: string, n: number) => {
+export const localMonth = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+export const shift = (m: string, n: number) => {
   const [y, mm] = m.split('-').map(Number);
   return localMonth(new Date(y, mm - 1 + n, 1));
 };
-const monthName = (m: string, short = false) => {
+export const monthName = (m: string, short = false) => {
   const [y, mm] = m.split('-').map(Number);
   const s = new Date(y, mm - 1, 15).toLocaleDateString('pt-BR', short ? { month: 'short' } : { month: 'long', year: 'numeric' });
   return (s.charAt(0).toUpperCase() + s.slice(1)).replace('.', '');
 };
-const compact = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi` : v >= 1000 ? `${Math.round(v / 1000)} mil` : String(Math.round(v)));
+export const compact = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi` : v >= 1000 ? `${Math.round(v / 1000)} mil` : String(Math.round(v)));
 
 /** Painel de vendas: vendido no mês, por vendedor, em negociação e a receber. Só chefes e vendedores (board.values). */
 export default function SalesPanel() {
@@ -170,7 +170,7 @@ export default function SalesPanel() {
 }
 
 /** Barras simples (uma série): o mês escolhido fica em destaque; passar o mouse mostra o valor. */
-function MonthBars({ months, selected, onPick }: { months: Sales['months']; selected: string; onPick: (m: string) => void }) {
+export function MonthBars({ months, selected, onPick }: { months: Sales['months']; selected: string; onPick: (m: string) => void }) {
   const max = Math.max(1, ...months.map((m) => m.total));
   const [hover, setHover] = useState<string | null>(null);
   return (

@@ -57,6 +57,7 @@ import ServiceDetail from './service/ServiceDetail';
 import BoardSetup from './board/BoardSetup';
 import BoardNotifications from './board/Notifications';
 import Overview from './gestao/Overview';
+import Reports from './gestao/Reports';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor',
@@ -160,6 +161,7 @@ export default function App() {
       ['/quadro', 'Quadro de projetos', can('board.view')],
       ['/quadro/avisos', 'Meus avisos', can('board.view')],
       ['/quadro/vendas', 'Painel de vendas', can('board.values')],
+      ['/relatorios', 'Relatórios do mês', can('board.values') || can('lots.view')],
       ['/agenda', 'Entregas e montagens', can('agenda.view')],
       ['/agenda/minha', 'Minha agenda', can('agenda.view')],
       ['/quadro/concluidos', 'Concluídos por mês', can('board.view')],
@@ -289,6 +291,7 @@ export default function App() {
           <Route path="/embalagem" element={<Packing />} />
           <Route path="/acompanhamento" element={<ProgressList />} />
           <Route path="/gestao" element={<Overview />} />
+          <Route path="/relatorios" element={<Reports />} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
           <Route path="/quadro/arquivados" element={<Archived />} />

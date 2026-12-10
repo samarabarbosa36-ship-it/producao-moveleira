@@ -1251,3 +1251,18 @@ a.btn.primary:hover { background: #c9561f; }
   .print-draw .sheet-svg { width: 100% !important; height: auto !important; max-height: 200mm; }
   .print-draw .hole-legend { margin-top: 1mm; }
 }
+
+/* Relatórios do mês */
+.reports .lot-two { margin-bottom: 0; }
+.reports .stock-kpi-row + .stock-kpi-row { margin-top: -4px; }
+.rep-bar { grid-template-columns: minmax(0, 220px) 1fr 118px; }
+.rep-bar .dash-bar-v { white-space: nowrap; }
+.day-bars { display: grid; gap: 1px; height: 180px; }
+.day-bar { position: relative; display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
+.day-bar .mbar-fill { max-width: 14px; background: var(--accent); }
+.day-bar .mbar-lbl { font-size: 10px; }
+.day-bar.zero .mbar-lbl { opacity: 0.6; }
+@media print {
+  .reports .ov-kpi { break-inside: avoid; }
+  .reports .panel { break-inside: avoid; }
+}

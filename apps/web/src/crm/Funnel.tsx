@@ -42,16 +42,18 @@ export default function Funnel() {
   const stages = [...m.openStages, 'GANHO', 'PERDIDO'];
   const open = (data?.deals ?? []).filter((d) => m.openStages.includes(d.stage));
   const openValue = open.reduce((s, d) => s + (d.value ?? 0), 0);
+  const now = new Date();
+  const todayKey = now.toDateString();
+  const late = open.filter((d) => d.nextAt && new Date(d.nextAt) < now && new Date(d.nextAt).toDateString() !== todayKey).length;
+  const today = open.filter((d) => d.nextAt && new Date(d.nextAt).toDateString() === todayKey).length;
+  const noNext = open.filter((d) => !d.nextAt).length;
 
   return (
     <div className="board-page">
       <div className="page-head">
         <div>
           <h1>Funil de atendimento</h1>
-          <p className="muted">
-            {open.length} atendimento(s) em aberto{can('board.values') && openValue ? ` · ${fmtMoney(openValue)} estimados` : ''}
-            {data?.conversion.rate != null && <> · fechamento nos últimos 90 dias: <strong>{data.conversion.rate}%</strong> ({data.conversion.won} ganhos, {data.conversion.lost} perdidos)</>}
-          </p>
+          <p className="muted">Cada atendimento anda pelas etapas, do primeiro contato até fechado ou perdido. Arraste o cartão para mudar de etapa.</p>
         </div>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <select value={seller} onChange={(e) => pickSeller(e.target.value)}>
@@ -64,6 +66,15 @@ export default function Funnel() {
           {manage && <button className="primary" onClick={() => setAdding(true)}>+ Novo atendimento</button>}
         </div>
       </div>
+      {data && (
+        <div className="ov-kpis funnel-kpis">
+          <div className="ov-kpi"><span className="ov-kpi-v">{open.length}</span><span className="ov-kpi-l">Em aberto</span><span className="ov-kpi-h">{can('board.values') && openValue ? `${fmtMoney(openValue)} estimados` : 'atendimentos'}</span></div>
+          <Link className={`ov-kpi ${late ? 'err' : 'ok'}`} to="/crm/retornos"><span className="ov-kpi-v">{late}</span><span className="ov-kpi-l">Retornos atrasados</span><span className="ov-kpi-h">ver meus retornos</span></Link>
+          <Link className={`ov-kpi ${today ? 'warn' : 'ok'}`} to="/crm/retornos"><span className="ov-kpi-v">{today}</span><span className="ov-kpi-l">Retornos para hoje</span><span className="ov-kpi-h">ligar ou mandar mensagem</span></Link>
+          <div className={`ov-kpi ${noNext ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{noNext}</span><span className="ov-kpi-l">Sem próximo retorno</span><span className="ov-kpi-h">marque quando falar de novo</span></div>
+          <div className="ov-kpi"><span className="ov-kpi-v">{data.conversion.rate != null ? `${data.conversion.rate}%` : '—'}</span><span className="ov-kpi-l">Fechamento em 90 dias</span><span className="ov-kpi-h">{data.conversion.won} ganhos, {data.conversion.lost} perdidos</span></div>
+        </div>
+      )}
       <ErrorBox error={error ?? err} />
       <Loading show={loading && !data} />
       {data && (

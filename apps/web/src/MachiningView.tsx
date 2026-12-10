@@ -1,6 +1,7 @@
 import { faceUp } from './faceUp';
 import { useState } from 'react';
 import { fmtMm } from './api';
+import { cavaBox, cavasOf } from './cava';
 
 /**
  * Desenho das usinagens das faces A (de cima) e B (de baixo).
@@ -64,9 +65,15 @@ const HOLE_SCALE = { small: 1, medium: 1.9, large: 3 };
 
 export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0, sized }: { machining: any; face: 'A' | 'B'; L: number; W: number; strokeMm: number; minR?: number; sized?: boolean }) {
   const ops = machining && typeof machining === 'object' && Array.isArray(machining[face]) ? machining[face] : [];
-  if (!ops.length) return null;
+  const cavas = face === 'A' ? cavasOf(machining) : [];
+  if (!ops.length && !cavas.length) return null;
   return (
     <>
+      {cavas.map((c, i) => {
+        const b = cavaBox(c, L, W);
+        // Desenho: X = comprimento (ly), Y = largura (lx).
+        return <rect key={`cava${i}`} x={b.y0} y={b.x0} width={b.y1 - b.y0} height={b.x1 - b.x0} className="mop cava" />;
+      })}
       {shapesFor(ops, L, W).map((sh, i) => {
         const cls = sh.out ? 'mop out' : `mop ${sh.kind}`;
         if (sh.kind === 'hole') {
@@ -83,7 +90,7 @@ export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0, siz
 
 export default function MachiningView({ piece }: { piece: any }) {
   const m = piece.machining && typeof piece.machining === 'object' ? piece.machining : {};
-  const [face, setFace] = useState<'A' | 'B'>(Array.isArray(m.A) && m.A.length ? 'A' : 'B');
+  const [face, setFace] = useState<'A' | 'B'>((Array.isArray(m.A) && m.A.length) || cavasOf(m).length ? 'A' : 'B');
   const L = Number(piece.lengthMm);
   const W = Number(piece.widthMm);
   const count = (f: string) => (Array.isArray(m[f]) ? m[f].length : 0);
@@ -123,6 +130,10 @@ export default function MachiningView({ piece }: { piece: any }) {
           if (s.kind === 'hole') return <circle key={i} cx={s.cx} cy={s.cy} r={s.r} className={cls}><title>{title}</title></circle>;
           if (s.kind === 'groove') return <line key={i} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} strokeWidth={s.w} className={cls}><title>{title}</title></line>;
           return <polyline key={i} points={s.points!.map((p) => p.join(',')).join(' ')} strokeWidth={s.w} className={cls}><title>{title}</title></polyline>;
+        })}
+        {face === 'A' && cavasOf(m).map((c, i) => {
+          const b = cavaBox(c, L, W);
+          return <rect key={`cava${i}`} x={b.y0} y={b.x0} width={b.y1 - b.y0} height={b.x1 - b.x0} className="op op-cava"><title>Puxador cava ({c.side})</title></rect>;
         })}
       </svg>
       <p className="muted small">

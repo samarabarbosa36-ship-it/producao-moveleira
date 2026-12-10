@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { CAVA_SIDES } from '../cutting/cava';
 
 /**
  * Usinagens editadas à mão (plano de corte / peça). Mesmo formato do Speedy/Dinabox, em cm:
@@ -48,5 +49,14 @@ export function validateMachining(input: unknown): Record<string, unknown> {
   }
   if (total > 2000) throw new BadRequestException('Usinagens demais na peça.');
   out.invert = !!src.invert;
+  // Puxador cava (mm): lado e distância de cada ponta (0 = rente). Ver cutting/cava.ts.
+  if (Array.isArray(src.cavas) && src.cavas.length) {
+    if (src.cavas.length > 4) throw new BadRequestException('No máximo 4 cavas por peça.');
+    out.cavas = src.cavas.map((c: any, i: number) => {
+      const where = `cava ${i + 1}`;
+      if (!c || !CAVA_SIDES.includes(c.side)) throw new BadRequestException(`Lado inválido na ${where}.`);
+      return { side: c.side, start: num(c.start, where, 0), end: num(c.end, where, 0) };
+    });
+  }
   return out;
 }

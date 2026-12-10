@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api';
 import { ErrorBox } from './ui';
 import MachiningView from './MachiningView';
+import { Cava, CAVA_SIDE_LABEL, CavaSide, cavaBox, cavasOf } from './cava';
 
 /**
  * Editar as usinagens da peça. O arquivo (Speedy/Dinabox) guarda em cm; aqui tudo aparece em mm.
@@ -29,8 +30,8 @@ function toOps(m: any): Op[] {
   return out;
 }
 
-function fromOps(ops: Op[], invert: boolean) {
-  const m: Record<string, any> = { A: null, B: null, C: null, D: null, E: null, F: null, invert };
+function fromOps(ops: Op[], invert: boolean, cavas: Cava[] = []) {
+  const m: Record<string, any> = { A: null, B: null, C: null, D: null, E: null, F: null, invert, ...(cavas.length ? { cavas } : {}) };
   for (const o of ops) {
     let v: any;
     if (o.t.startsWith('F')) v = { ...(o.raw ?? { r1: '', r2: '' }), t: o.t, x: cm(o.x), y: cm(o.y), z: cm(o.z), d: cm(o.d) };
@@ -61,7 +62,10 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
   const L = Number(piece.lengthMm);
   const W = Number(piece.widthMm);
   const T = Number(piece.thicknessMm);
-  const draft = fromOps(ops, invert);
+  const [cavas, setCavas] = useState<{ side: CavaSide; start: string; end: string }[]>(() => cavasOf(piece.machining).map((c) => ({ side: c.side, start: String(c.start), end: String(c.end) })));
+  const cavaNums = cavas.map((c) => ({ side: c.side, start: Number(c.start.replace(',', '.')) || 0, end: Number(c.end.replace(',', '.')) || 0 }));
+  const draft = fromOps(ops, invert, cavaNums);
+  const setCava = (i: number, patch: Partial<{ side: CavaSide; start: string; end: string }>) => { setCavas(cavas.map((c, k) => (k === i ? { ...c, ...patch } : c))); setDirty(true); setOk(false); };
 
   const set = (key: number, patch: Partial<Op>) => { setOps(ops.map((o) => (o.key === key ? { ...o, ...patch } : o))); setDirty(true); setOk(false); };
   const next = () => Math.max(0, ...ops.map((o) => o.key)) + 1;
@@ -110,7 +114,7 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
 
   return (
     <div>
-      {ops.length > 0 && <MachiningView piece={{ ...piece, machining: draft }} />}
+      {(ops.length > 0 || cavas.length > 0) && <MachiningView piece={{ ...piece, machining: draft }} />}
       <ErrorBox error={err} />
       {ok && <div className="alert ok small">Usinagens salvas. O G-code já sai com elas; se a peça mudou de formato, gere o plano de novo.</div>}
       <div className="table-wrap" style={{ maxHeight: 320 }}>
@@ -165,10 +169,45 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
             </select>
           )}
           <span style={{ flex: 1 }} />
-          {dirty && <button onClick={() => { setOps(toOps(piece.machining)); setDirty(false); }}>Desfazer</button>}
+          {dirty && <button onClick={() => { setOps(toOps(piece.machining)); setCavas(cavasOf(piece.machining).map((c) => ({ side: c.side, start: String(c.start), end: String(c.end) }))); setDirty(false); }}>Desfazer</button>}
           <button className="primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Salvando…' : 'Salvar usinagens'}</button>
         </div>
       )}
+      <div className="cava-box">
+        <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
+          <div style={{ flex: 1, minWidth: 260 }}>
+            <b>Puxador cava</b>
+            <p className="muted small" style={{ margin: '2px 0 8px' }}>
+              Mesmo caminho do Aspire: desbaste com a T16 (fresa 8 mm) e acabamento com a T5 (cava), fundo de 9,8 mm, centro a 45 mm da borda.
+              Porta vista em pé, face de cima, como no Aspire. Distância de cada ponta em mm (50, 100, 150, 200…); 0 = rente, a cava sai pela ponta.
+            </p>
+            {cavaNums.map((c, i) => (
+              <div key={i} className="cava-row">
+                <select value={c.side} disabled={!canEdit} onChange={(e) => setCava(i, { side: e.target.value as CavaSide })}>
+                  {(Object.keys(CAVA_SIDE_LABEL) as CavaSide[]).map((k) => <option key={k} value={k}>{CAVA_SIDE_LABEL[k]}</option>)}
+                </select>
+                <span className="small">{c.side === 'esquerda' || c.side === 'direita' ? 'da ponta de baixo' : 'do lado esquerdo'}</span>
+                <input value={cavas[i].start} disabled={!canEdit} inputMode="decimal" style={{ width: 70 }} onChange={(e) => setCava(i, { start: e.target.value })} />
+                <span className="small">{c.side === 'esquerda' || c.side === 'direita' ? 'da ponta de cima' : 'do lado direito'}</span>
+                <input value={cavas[i].end} disabled={!canEdit} inputMode="decimal" style={{ width: 70 }} onChange={(e) => setCava(i, { end: e.target.value })} />
+                <span className="small muted">mm</span>
+                {canEdit && <button className="link" onClick={() => { setCavas(cavas.filter((_, k) => k !== i)); setDirty(true); setOk(false); }}>tirar</button>}
+              </div>
+            ))}
+            {canEdit && cavas.length < 4 && <button onClick={() => { setCavas([...cavas, { side: 'direita', start: '50', end: '50' }]); setDirty(true); setOk(false); }}>+ Puxador cava</button>}
+          </div>
+          {cavaNums.length > 0 && W > 0 && L > 0 && (
+            <svg className="cava-door" viewBox={`-10 -10 ${W + 20} ${L + 20}`} preserveAspectRatio="xMidYMid meet" aria-label="Porta em pé com a cava">
+              <rect className="door" x={0} y={0} width={W} height={L} />
+              {cavaNums.map((c, i) => {
+                const b = cavaBox(c, L, W);
+                // Porta em pé: Y do Aspire para cima (no SVG, para baixo).
+                return <rect key={i} className="mop cava" x={b.x0} y={L - b.y1} width={b.x1 - b.x0} height={b.y1 - b.y0} />;
+              })}
+            </svg>
+          )}
+        </div>
+      </div>
       <p className="muted small">
         Furo: posição ao longo da largura e do comprimento, a partir do canto. Rasgo: de onde a onde no comprimento e a que distância na largura.
         Medidas em mm (o arquivo guarda em cm, como o Speedy). Ferramenta "Automática" = a que o G-code já usa (broca do diâmetro do furo, fresa de corte nos rasgos,

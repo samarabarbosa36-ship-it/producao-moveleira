@@ -53,14 +53,27 @@ export function shapesFor(ops: Op[], L: number, W: number): Shape[] {
 
 /** Formas de usinagem de uma face, em mm no sistema da peça (X = comprimento, Y = largura). Usado no desenho da chapa. */
 /** minR: raio mínimo do desenho do furo (no plano da chapa, furos de 3 mm ficariam invisíveis). */
-export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0 }: { machining: any; face: 'A' | 'B'; L: number; W: number; strokeMm: number; minR?: number }) {
+/**
+ * Tamanho do furo no desenho da chapa (pedido do Michael 10/12): três tamanhos bem diferentes, para ler no papel.
+ * Até 6 mm (furo de 3/5 mm): bolinha pequena; até 25 mm (furo de 8/15/20 mm): média; acima (dobradiça 35 mm): grande.
+ */
+export function holeSizeClass(dMm: number): 'small' | 'medium' | 'large' {
+  return dMm <= 6 ? 'small' : dMm < 25 ? 'medium' : 'large';
+}
+const HOLE_SCALE = { small: 1, medium: 1.9, large: 3 };
+
+export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0, sized }: { machining: any; face: 'A' | 'B'; L: number; W: number; strokeMm: number; minR?: number; sized?: boolean }) {
   const ops = machining && typeof machining === 'object' && Array.isArray(machining[face]) ? machining[face] : [];
   if (!ops.length) return null;
   return (
     <>
       {shapesFor(ops, L, W).map((sh, i) => {
         const cls = sh.out ? 'mop out' : `mop ${sh.kind}`;
-        if (sh.kind === 'hole') return <circle key={i} cx={sh.cx} cy={sh.cy} r={Math.max(sh.r!, minR)} className={cls} />;
+        if (sh.kind === 'hole') {
+          if (!sized) return <circle key={i} cx={sh.cx} cy={sh.cy} r={Math.max(sh.r!, minR)} className={cls} />;
+          const size = holeSizeClass((sh.op.d ?? 0) * CM);
+          return <circle key={i} cx={sh.cx} cy={sh.cy} r={Math.max(((sh.op.d ?? 0) * CM) / 2, minR * HOLE_SCALE[size])} className={`${cls} h-${size}`} />;
+        }
         if (sh.kind === 'groove') return <line key={i} x1={sh.x1} y1={sh.y1} x2={sh.x2} y2={sh.y2} strokeWidth={Math.max(sh.w!, strokeMm)} className={cls} />;
         return <polyline key={i} points={sh.points!.map((p) => p.join(',')).join(' ')} strokeWidth={strokeMm} className={cls} />;
       })}

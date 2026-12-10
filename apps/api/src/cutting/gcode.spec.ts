@@ -291,7 +291,7 @@ describe('G-code no padrão do Lacut', () => {
     expect(r.errors.join(' ')).toMatch(/menor que a fresa/);
   });
 
-  it('corta os retalhos do plano no tamanho, por último, com a fresa por fora', () => {
+  it('corta os retalhos do plano no tamanho, com a fresa por fora, junto do corte único (linha comum cortada uma vez)', () => {
     const pl = piece({ pieceLengthMm: 1200, pieceWidthMm: 1820, xMm: 10, yMm: 10 });
     const offcuts = layoutOffcuts([{ x: 10, y: 10, length: 1200, width: 1820 }], { length: 2750, width: 1840, margin: 10, kerf: 6 }, { minOffcutLength: 500, minOffcutWidth: 500 });
     expect(offcuts).toEqual([{ x: 1216, y: 10, length: 1524, width: 1820 }]);
@@ -299,14 +299,33 @@ describe('G-code no padrão do Lacut', () => {
     expect(r.errors).toEqual([]);
     expect(r.warnings).toEqual([]);
     expect(r.stats.offcuts).toBe(1);
-    const from = r.lines.indexOf('(#### Corte Retalhos ####)');
-    expect(from).toBeGreaterThan(r.lines.indexOf('(#### Corte ####)'));
+    const from = r.lines.indexOf('(#### Corte ####)');
     const pts = r.lines.slice(from).filter((l) => /^G1 /.test(l));
     const vals = (a: string) => pts.map((l) => new RegExp(`${a}(-?[0-9.]+)`).exec(l)).filter(Boolean).map((m) => Number(m![1]));
     expect(Math.min(...vals('X'))).toBeCloseTo(7, 1);
     expect(Math.max(...vals('X'))).toBeCloseTo(1833, 1);
-    expect(Math.min(...vals('Y'))).toBeCloseTo(1213, 1);
+    expect(Math.min(...vals('Y'))).toBeCloseTo(7, 1);
     expect(Math.max(...vals('Y'))).toBeCloseTo(2743, 1);
+    // a linha entre a peça e o retalho (Y1213) aparece num caminho só
+    expect(pts.filter((l) => /Y1213\.000/.test(l)).length).toBeGreaterThan(0);
+    expect(r.stats.commonLines).toBe(1);
+  });
+
+  it('sobra em L vira dois retângulos (retalhos do plano e corte da sobra)', () => {
+    // Peça no canto de baixo: a sobra em volta é um L.
+    const sheet = { length: 2750, width: 1840, margin: 10, kerf: 6 };
+    const p = { x: 10, y: 10, length: 1500, width: 1000 };
+    const offs = layoutOffcuts([p], sheet, { minOffcutLength: 500, minOffcutWidth: 500 });
+    expect(offs).toHaveLength(2); // os dois braços do L, sem sobrepor
+    const area = offs.reduce((a, o) => a + o.length * o.width, 0);
+    expect(area).toBeGreaterThan(2730 * 1820 - 1506 * 1006 - 10000);
+    // No G-code, sem retalhos no plano, a sobra também sai em retângulos (leftoverCut) quando o tamanho da chapa é conhecido.
+    const pl = piece({ pieceLengthMm: 1500, pieceWidthMm: 1000, xMm: 10, yMm: 10 });
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl], lengthMm: 2750, widthMm: 1840 }, MACHINE, LACUT_DEFAULTS);
+    expect(r.errors).toEqual([]);
+    expect(r.stats.leftovers).toBe(2);
+    const off = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl], lengthMm: 2750, widthMm: 1840 }, MACHINE, { ...LACUT_DEFAULTS, leftoverCut: 0 });
+    expect(off.stats.leftovers).toBe(0);
   });
 
   it('não corta retalho que encostaria numa peça (aviso)', () => {

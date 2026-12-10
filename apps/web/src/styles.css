@@ -458,7 +458,7 @@ button.big { padding: 10px 20px; font-size: 15px; }
   .print-sheet .cp-boxes h4 { font-size: 11px; }
   .print-work { display: grid; grid-template-columns: 72mm minmax(0, 1fr); gap: 3mm; border: 1px solid #374151; padding: 2mm; }
   .print-work .cp-ptable { font-size: 8px; }
-  .print-draw .sheet-svg { height: 222mm; width: auto; max-width: 100%; margin: 0 auto; }
+  .print-draw .sheet-svg { height: 212mm; width: auto; max-width: 100%; margin: 0 auto; }
 }
 
 /* Tipo do lote: produção normal x avaria (reposição). Roxo para não confundir com as cores de status. */
@@ -1210,3 +1210,37 @@ a.btn.primary:hover { background: #c9561f; }
 .dmg-group { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
 .dmg-group:last-child { margin-bottom: 0; }
 .ov-kpi-v.ov-kpi-txt { font-size: 17px; line-height: 1.3; padding: 4px 0 3px; }
+/* Furos no plano em três tamanhos (Michael 10/12) */
+.sheet-svg .mach circle.hole.h-small { fill: #111827; fill-opacity: 1; }
+.sheet-svg .mach circle.hole.h-medium { fill: #1d4ed8; fill-opacity: .95; }
+.sheet-svg .mach circle.hole.h-large { fill: #fff; fill-opacity: 1; stroke: #111827; stroke-width: 2.5; }
+.hole-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 12px; }
+.hole-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.hole-legend svg { width: 18px; height: 18px; }
+.hole-legend span:nth-child(1) circle { fill: #111827; }
+.hole-legend span:nth-child(2) circle { fill: #1d4ed8; }
+.hole-legend span:nth-child(3) circle { fill: #fff; stroke: #111827; stroke-width: 2; }
+/* Impressão do plano: cores fortes e letras maiores (o papel saía claro e pequeno) */
+@media print {
+  .print-sheet .cp-boxes { font-size: 13px; }
+  .print-sheet .cp-boxes h4 { font-size: 14px; }
+  .print-work { grid-template-columns: 78mm minmax(0, 1fr); border: 1.5px solid #000; }
+  .print-work .cp-ptable { font-size: 10.5px; color: #000; }
+  .print-work .cp-ptable th, .print-work .cp-ptable td { border-bottom: 1px solid #555; padding: 2px 3px; }
+  .print-head { border-bottom: 1.5px solid #000; }
+  .print-draw .sheet-svg .sheet { stroke: #000; stroke-width: 2.5; }
+  .print-draw .sheet-svg .pc { fill: #dbe4ff; stroke: #000; stroke-width: 2.2; }
+  .print-draw .sheet-svg .pc.flip { fill: #fde68a; }
+  .print-draw .sheet-svg text { fill: #000; font-weight: 600; }
+  .print-draw .sheet-svg text.dim { fill: #000; }
+  .print-draw .sheet-svg .off { fill: #b5bd7a; stroke: #3f4220; stroke-width: 1.5; }
+  .print-draw .sheet-svg .edge { fill: #c00000; }
+  .print-draw .sheet-svg .mach line.groove { stroke: #5b21b6; stroke-opacity: 1; }
+  .print-draw .sheet-svg .mach polyline.contour { stroke: #0e7490; }
+  .print-draw .hole-legend { font-size: 11px; margin-top: 2mm; color: #000; }
+  .print-sheet, .print-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+@media print {
+  .topbar, .crumbs, .side-title { display: none !important; }
+  .layout { display: block !important; min-height: 0 !important; }
+}

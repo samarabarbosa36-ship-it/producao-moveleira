@@ -595,6 +595,8 @@ export class CutPlansService {
           turned: pl.turned,
         })),
         offcuts: Array.isArray(sheet.offcuts) ? (sheet.offcuts as unknown as Rect[]) : [],
+        lengthMm: Number(sheet.lengthMm),
+        widthMm: Number(sheet.widthMm),
       },
       gm,
       settings,

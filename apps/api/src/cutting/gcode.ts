@@ -37,6 +37,7 @@
 import { pieceShape, polyDistance, turnPoint } from './shape';
 import { placedParts } from './optimizer';
 import { commonGroups, coverPaths } from './common-cut';
+import { splitLeftovers } from './optimizer';
 import { sameCuts, simulateGcode } from './gcode-sim';
 
 export type Pt = [number, number];
@@ -71,6 +72,9 @@ export interface GcodeSettings {
   // 1 = depois do "mais próximo primeiro", melhora a ordem dentro de cada bloco (2-opt) para andar menos no ar.
   // Só muda a ORDEM dos trabalhos do mesmo bloco: troca de ferramenta, rotação, Z, rampas e caminhos ficam iguais.
   optimizeOrder: number;
+  // 1 = além dos retalhos do plano, o resto da sobra também sai em retângulos (sem L), cada um no tamanho de uma
+  // peça que não é pequena (regra acima), para não soltar pedacinho. 0 = só os retalhos do plano.
+  leftoverCut: number;
 }
 
 export const LACUT_DEFAULTS: GcodeSettings = {
@@ -96,6 +100,7 @@ export const LACUT_DEFAULTS: GcodeSettings = {
   secondSideY0: 20,
   commonCut: 1,
   optimizeOrder: 0,
+  leftoverCut: 1,
 };
 
 /** Junta o que estiver salvo em machine.machining.gcode com os padrões do Lacut. */
@@ -138,6 +143,9 @@ export interface GcodeSheet {
   placements: GcodePlacement[];
   /** Retalhos do plano (sistema do plano: x = comprimento da chapa, y = largura). Saem cortados no tamanho, por último. */
   offcuts?: { x: number; y: number; length: number; width: number }[];
+  /** Tamanho da chapa (comprimento × largura): para cortar o resto da sobra em retângulos (leftoverCut). */
+  lengthMm?: number;
+  widthMm?: number;
 }
 
 export interface GcodeMachine {
@@ -153,7 +161,7 @@ export interface GcodeResult {
   lines: string[];
   errors: string[]; // impedem o arquivo
   warnings: string[]; // o arquivo sai, mas falta algo
-  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; commonLines: number; commonPieces: number };
+  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; leftovers: number; commonLines: number; commonPieces: number };
 }
 
 const CM = 10;
@@ -506,7 +514,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
 function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, commonLines: 0, commonPieces: 0 };
+  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, leftovers: 0, commonLines: 0, commonPieces: 0 };
   const router = machine.router;
   if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
   const r = router ? router.diameterMm / 2 : 3;
@@ -854,23 +862,52 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       const fin = smalls.map((x) => makeLoop(x.path ?? roundContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
       for (const loop of orderItems(fin, (l) => l.start, (l) => l.path[0], w.pos(), !!s.optimizeOrder)) cutLoop(w, loop, zApproachAll, s.cutZ, s.smallCutFeed, s);
     }
-    // 5) Peças grandes.
+    // 5) Retalhos e sobras: no tamanho do plano (fresa por fora, como as peças), para sair da mesa prontos para
+    //    guardar. Com leftoverCut, o resto da sobra também vira retângulos (sem L). Os que encostariam numa peça
+    //    não são cortados.
+    const offRects: Rect[] = [];
+    const isSmall = (a: number, b: number) => (s.smallMaxSideMm > 0 && Math.min(a, b) < s.smallMaxSideMm) || (s.smallMaxAreaM2 > 0 && (a * b) / 1e6 < s.smallMaxAreaM2);
+    const planOffs = sheet.offcuts ?? [];
+    const extra = s.leftoverCut && sheet.lengthMm && sheet.widthMm
+      ? splitLeftovers(
+          [
+            ...sheet.placements.map((pl) => ({ x: pl.xMm, y: pl.yMm, length: pl.rotated ? pl.pieceWidthMm : pl.pieceLengthMm, width: pl.rotated ? pl.pieceLengthMm : pl.pieceWidthMm })),
+            ...planOffs,
+          ],
+          { length: sheet.lengthMm, width: sheet.widthMm, margin: sheet.marginMm, kerf: sheet.kerfMm },
+          s.smallMaxSideMm, s.smallMaxSideMm,
+        ).filter((o) => !isSmall(o.length, o.width))
+      : [];
+    for (const [i, o] of [...planOffs, ...extra].entries()) {
+      const x0 = o.y, y0 = o.x, x1 = o.y + o.width, y1 = o.x + o.length;
+      const plan = i < planOffs.length;
+      if (!clearOfOthers(roundContour(x0, y0, x1, y1, r), r, -1)) {
+        warnings.push(`${plan ? 'Retalho' : 'Sobra'} ${plan ? i + 1 : i + 1 - planOffs.length} (${Math.round(o.length)} x ${Math.round(o.width)} mm): não foi cortado, a fresa encostaria numa peça.`);
+        continue;
+      }
+      offRects.push({ x0, y0, x1, y1, small: false, label: plan ? `retalho ${i + 1}` : 'sobra' });
+      if (plan) stats.offcuts++; else stats.leftovers++;
+    }
+
+    // 6) Peças grandes (e retalhos/sobras).
     const bigs = rects.filter((x) => !x.small);
-    if (bigs.length) {
+    if (bigs.length || offRects.length) {
       w.raw('(#### Corte ####)');
       useTool(router, true);
       // Peças a uma fresa de distância uma da outra: a linha entre elas é cortada uma vez só (corte único).
-      const plain = s.commonCut ? bigs.filter((x) => !x.path) : [];
+      // Os retalhos e sobras entram no mesmo desenho: a linha que separa a sobra da peça também é cortada uma vez.
+      const plain = s.commonCut ? [...bigs.filter((x) => !x.path), ...offRects] : [];
       const { groups, segs } = commonGroups(plain.map((x) => ({ x0: x.x0 - r, y0: x.y0 - r, x1: x.x1 + r, y1: x.y1 + r })));
       const shared = groups.filter((g) => g.length > 1);
       const inShared = new Set(shared.flat().map((i) => plain[i]));
-      const loops = bigs.filter((x) => !inShared.has(x)).map((x) => makeLoop(x.path ?? sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
+      const own = [...bigs, ...offRects].filter((x) => !inShared.has(x));
+      const loops = own.map((x) => makeLoop(x.path ?? (offRects.includes(x) ? roundContour(x.x0, x.y0, x.x1, x.y1, r) : sharpContour(x.x0, x.y0, x.x1, x.y1, r)), s.rampLengthMm));
       const jobs: Job[] = loops.map((loop) => [{ start: loop.start, end: loop.path[0], run: () => cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s) }]);
       for (const g of shared) {
         const mine = new Set(g);
         const gsegs = segs.filter((sg) => [...sg.rects].some((i) => mine.has(i)));
         stats.commonLines++; // grupos de peças com corte único
-        stats.commonPieces += g.length;
+        stats.commonPieces += g.filter((i) => !offRects.includes(plain[i])).length;
         for (const path of coverPaths(gsegs, w.pos())) {
           const closed = path.length > 2 && same(path[0], path[path.length - 1]);
           if (closed) {
@@ -885,24 +922,6 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
         }
       }
       runJobs(jobs, w, !!s.optimizeOrder);
-    }
-    // 6) Retalhos: cortados no tamanho do plano (fresa por fora, como as peças), para sair da mesa prontos para guardar.
-    const offPaths: Pt[][] = [];
-    for (const [i, o] of (sheet.offcuts ?? []).entries()) {
-      const x0 = o.y, y0 = o.x, x1 = o.y + o.width, y1 = o.x + o.length;
-      const path = roundContour(x0, y0, x1, y1, r);
-      if (!clearOfOthers(path, r, -1)) {
-        warnings.push(`Retalho ${i + 1} (${Math.round(o.length)} x ${Math.round(o.width)} mm): não foi cortado, a fresa encostaria numa peça.`);
-        continue;
-      }
-      offPaths.push(path);
-    }
-    if (offPaths.length) {
-      w.raw('(#### Corte Retalhos ####)');
-      useTool(router, true);
-      const loops = offPaths.map((p) => makeLoop(p, s.rampLengthMm));
-      for (const loop of orderItems(loops, (l) => l.start, (l) => l.path[0], w.pos(), !!s.optimizeOrder)) cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s);
-      stats.offcuts = offPaths.length;
     }
   }
 

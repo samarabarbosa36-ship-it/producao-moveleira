@@ -250,6 +250,7 @@ export default function CutPlan() {
                     <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Fita</span>
                     <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho que sobra</span>
                     <span><i style={{ background: '#2563eb', borderColor: '#2563eb', borderRadius: '50%' }} />Zero da máquina</span>
+                    {machFace && <HoleLegend />}
                     {machFace && <><span><i className="lg-hole" />Furo</span><span><i className="lg-groove" />Rasgo</span><span><i className="lg-contour" />Contorno</span><span><i style={{ background: '#d92d20', borderColor: '#d92d20' }} />Fora da peça</span></>}
                     <details>
                       <summary>Como ler o desenho</summary>
@@ -305,7 +306,7 @@ export default function CutPlan() {
                 <InfoBoxes lot={l} plan={p} sheet={s} />
                 <div className="print-work">
                   <div><PieceTable sheet={s} /></div>
-                  <div className="print-draw"><SheetSvg sheet={s} detailed machFace={machFace || undefined} /></div>
+                  <div className="print-draw"><SheetSvg sheet={s} detailed print machFace={machFace || undefined} />{machFace && <HoleLegend />}</div>
                 </div>
               </div>
             ))}
@@ -400,9 +401,9 @@ function snap(v: number, size: number, edges: number[], tol: number) {
   return Math.round(best * 10) / 10;
 }
 
-function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, height }: {
+function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, height, print }: {
   sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps; machFace?: 'UP' | 'A' | 'B';
-  hoverId?: string | null; onHover?: (id: string | null) => void; height?: string;
+  hoverId?: string | null; onHover?: (id: string | null) => void; height?: string; print?: boolean;
 }) {
   // Em retrato, como a máquina vê a chapa: largura na horizontal (X da CNC), comprimento na vertical (Y da CNC, para cima),
   // origem no canto de baixo à esquerda. O plano continua guardado com x = comprimento e y = largura;
@@ -411,7 +412,8 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
   const W = Number(sheet.widthMm);
   const m = Number(sheet.marginMm);
   const k = Number(sheet.kerfMm);
-  const font = Math.max(L, W) / 60;
+  // No papel as letras saem maiores (pedido do Michael 10/12: o pessoal não conseguia ler).
+  const font = Math.max(L, W) / (print ? 42 : 60);
   const svgRef = useRef<SVGSVGElement>(null);
   const planRef = useRef<SVGGElement>(null);
   const [drag, setDrag] = useState<{ pl: any; ox: number; oy: number; x: number; y: number; moved: boolean } | null>(null);
@@ -499,7 +501,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
                 // Sistema da peça (X = comprimento, Y = largura). Girada: mesmo giro usado nas fitas e no G-code.
                 <g transform={machTransform(pl, x, y, w, h)} className="mach">
                   <g transform={machFace === 'UP' && flipped ? `matrix(1 0 0 -1 0 ${Number(pc.widthMm)})` : undefined}>
-                    <MachiningShapes machining={pc.machining} face={machFace === 'UP' ? (flipped ? 'B' : 'A') : machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 220} />
+                    <MachiningShapes machining={pc.machining} face={machFace === 'UP' ? (flipped ? 'B' : 'A') : machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 260} sized />
                   </g>
                 </g>
               )}
@@ -604,6 +606,17 @@ function PieceTable({ sheet, hoverId, onHover, onPiece }: { sheet: any; hoverId?
         })}
       </tbody>
     </table>
+  );
+}
+
+/** Legenda dos tamanhos de furo no desenho. */
+function HoleLegend() {
+  return (
+    <div className="hole-legend">
+      <span><svg viewBox="-12 -12 24 24"><circle r={3.5} /></svg> furo até 6 mm (3 mm)</span>
+      <span><svg viewBox="-12 -12 24 24"><circle r={6.5} /></svg> furo de 8 a 20 mm (15 mm)</span>
+      <span><svg viewBox="-12 -12 24 24"><circle r={10.5} /></svg> furo de 25 mm ou mais (35 mm)</span>
+    </div>
   );
 }
 

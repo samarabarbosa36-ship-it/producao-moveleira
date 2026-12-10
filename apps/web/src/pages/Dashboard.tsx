@@ -21,6 +21,7 @@ export default function Dashboard() {
           <p className="muted">O que está parado, o que está na fábrica e o que precisa de atenção hoje.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
+          <a className="btn" href="/tv" target="_blank" rel="noreferrer" title="Painel em tela cheia para a TV da fábrica">📺 Painel da TV</a>
           <Link className="btn" to="/lotes">Ver lotes</Link>
           <Link className="btn primary" to="/importar">Importar CSV do Speedy</Link>
         </div>

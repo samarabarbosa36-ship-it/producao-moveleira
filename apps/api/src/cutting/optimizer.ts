@@ -487,7 +487,7 @@ export function optimize(items: OptItem[], sheet: OptSheet, opts: OptOptions = {
     return {
       placements,
       usedArea: placements.reduce((s, p) => s + rectArea(p), 0),
-      offcuts: offcuts(bin.free, margin, kerf, minL, minW),
+      offcuts: Number.isFinite(minL) && Number.isFinite(minW) ? splitLeftovers(placements, sheet, minL, minW) : [],
     };
   });
   return { sheets, unplaced };
@@ -624,7 +624,23 @@ function binFrom(placements: Rect[], sheet: OptSheet): Bin {
 
 /** Recalcula as sobras aproveitáveis de uma chapa depois de mudanças manuais. */
 export function layoutOffcuts(placements: Rect[], sheet: OptSheet, opts: OptOptions = {}): Rect[] {
-  return offcuts(binFrom(placements, sheet).free, sheet.margin, sheet.kerf, opts.minOffcutLength ?? Infinity, opts.minOffcutWidth ?? Infinity);
+  const minL = opts.minOffcutLength ?? Infinity, minW = opts.minOffcutWidth ?? Infinity;
+  return Number.isFinite(minL) && Number.isFinite(minW) ? splitLeftovers(placements, sheet, minL, minW) : [];
+}
+
+/**
+ * Sobra da chapa em retângulos, um de cada vez: pega o maior retângulo livre, ocupa e procura de novo.
+ * Assim uma sobra em L vira dois retângulos (os dois braços), em vez de ficar só o maior e o outro braço
+ * sem cortar (pedido do Michael 10/12: retalho em L é difícil de mover e guardar).
+ */
+export function splitLeftovers(placements: Rect[], sheet: OptSheet, minL: number, minW: number, max = 40): Rect[] {
+  const chosen: Rect[] = [];
+  for (let i = 0; i < max; i++) {
+    const c = offcuts(binFrom([...placements, ...chosen], sheet).free, sheet.margin, sheet.kerf, minL, minW);
+    if (!c.length) break;
+    chosen.push(c[0]); // offcuts() devolve do maior para o menor
+  }
+  return chosen;
 }
 
 /**

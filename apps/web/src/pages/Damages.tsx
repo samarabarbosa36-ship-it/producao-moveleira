@@ -84,6 +84,12 @@ export default function Damages() {
     }
     return [...m.values()];
   }, [open.data]);
+  const openQty = (open.data ?? []).reduce((a, d) => a + (Number(d.quantity) || 0), 0);
+  const topReason = useMemo(() => {
+    const c = new Map<string, number>();
+    for (const d of open.data ?? []) c.set(d.reason, (c.get(d.reason) ?? 0) + 1);
+    return [...c.entries()].sort((a, b) => b[1] - a[1])[0];
+  }, [open.data]);
 
   return (
     <>
@@ -95,6 +101,13 @@ export default function Damages() {
       </div>
       <ErrorBox error={err || open.error || reasons.error} />
       {ok && <div className="alert ok">{ok}</div>}
+      {open.data && (
+        <div className="ov-kpis stock-kpi-row">
+          <div className={`ov-kpi ${open.data.length ? 'err' : 'ok'}`}><span className="ov-kpi-v">{open.data.length}</span><span className="ov-kpi-l">Avarias aguardando reposição</span><span className="ov-kpi-h">{openQty} peça(s) para cortar de novo</span></div>
+          <div className={`ov-kpi ${groups.length ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{groups.length}</span><span className="ov-kpi-l">Lotes com avaria</span><span className="ov-kpi-h">cada um vira um lote de reposição</span></div>
+          <div className="ov-kpi"><span className="ov-kpi-v ov-kpi-txt">{topReason ? topReason[0] : '—'}</span><span className="ov-kpi-l">Motivo mais comum</span><span className="ov-kpi-h">{topReason ? `${topReason[1]} das abertas` : 'nenhuma aberta'}</span></div>
+        </div>
+      )}
 
       {manage && (
         <div className="card dmg-new">
@@ -144,17 +157,17 @@ export default function Damages() {
         </div>
       )}
 
-      <div className="seg" style={{ maxWidth: 420 }}>
-        <button className={tab === 'abertas' ? 'on' : ''} onClick={() => setTab('abertas')}>Aguardando reposição ({open.data?.length ?? 0})</button>
-        <button className={tab === 'historico' ? 'on' : ''} onClick={() => setTab('historico')}>Já repostas</button>
-      </div>
-
+      <div className="panel stock-panel">
+      <nav className="cm-tabs stock-tabs" aria-label="Avarias">
+        <button type="button" className={tab === 'abertas' ? 'on' : ''} onClick={() => setTab('abertas')}>Aguardando reposição <span className="cm-tab-n">{open.data?.length ?? 0}</span></button>
+        <button type="button" className={tab === 'historico' ? 'on' : ''} onClick={() => setTab('historico')}>Já repostas</button>
+      </nav>
       {tab === 'abertas' && (
         <>
           <Loading show={open.loading} />
-          {!open.loading && groups.length === 0 && <div className="card muted">Nenhuma avaria aguardando reposição.</div>}
+          {!open.loading && groups.length === 0 && <p className="muted">Nenhuma avaria aguardando reposição.</p>}
           {groups.map(({ lot, items }) => (
-            <div key={lot.id} className="card">
+            <div key={lot.id} className="dmg-group">
               <div className="spread" style={{ marginBottom: 8 }}>
                 <div>
                   <h2 style={{ margin: 0 }}>Lote <Link to={`/lotes/${lot.id}`}>{lot.code}</Link> <span className="muted small">{lot.project.name}{lot.client ? ` · ${lot.client}` : ''}</span></h2>
@@ -167,11 +180,12 @@ export default function Damages() {
         </>
       )}
       {tab === 'historico' && (
-        <div className="card">
+        <>
           <Loading show={history.loading} />
           {history.data && <DamageTable items={history.data} showReplacement />}
-        </div>
+        </>
       )}
+      </div>
     </>
   );
 }

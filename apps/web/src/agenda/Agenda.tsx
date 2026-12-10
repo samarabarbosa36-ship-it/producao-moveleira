@@ -64,6 +64,11 @@ export default function Agenda() {
     : parse(monthStart(ref)).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase());
   const newOn = (date: string, extra?: Partial<Ev>) => can('agenda.manage') && setPreset({ date, ...extra });
   const t = today();
+  const live = evs.filter((e) => e.status !== 'CANCELADO');
+  const todayN = live.filter((e) => onDay(e, t)).length;
+  const conflicts = live.filter((e) => e.conflicts.length > 0).length;
+  const pending = live.filter((e) => e.status === 'PENDENCIA').length;
+  const doneN = live.filter((e) => e.status === 'CONCLUIDO').length;
 
   return (
     <div>
@@ -75,6 +80,15 @@ export default function Agenda() {
         </div>
       </div>
       <ErrorBox error={error ?? meta.error} />
+      {data && (
+        <div className="ov-kpis funnel-kpis">
+          <button type="button" className="ov-kpi" onClick={() => setRef(t)}><span className="ov-kpi-v">{todayN}</span><span className="ov-kpi-l">Hoje</span><span className="ov-kpi-h">{todayN ? 'compromissos do dia' : 'nada marcado hoje'}</span></button>
+          <div className="ov-kpi"><span className="ov-kpi-v">{live.length}</span><span className="ov-kpi-l">{view === 'semana' ? 'Nesta semana' : 'No calendário do mês'}</span><span className="ov-kpi-h">{doneN} concluído(s)</span></div>
+          <div className={`ov-kpi ${conflicts ? 'err' : 'ok'}`}><span className="ov-kpi-v">{conflicts}</span><span className="ov-kpi-l">Em conflito</span><span className="ov-kpi-h">compromissos com a mesma pessoa no mesmo dia</span></div>
+          <div className={`ov-kpi ${pending ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{pending}</span><span className="ov-kpi-l">Com pendência</span><span className="ov-kpi-h">voltar para terminar</span></div>
+          {can('agenda.manage') && todo.data && <div className={`ov-kpi ${todo.data.rows.length ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{todo.data.rows.length}</span><span className="ov-kpi-l">Para agendar</span><span className="ov-kpi-h">prontos, sem montagem marcada</span></div>}
+        </div>
+      )}
 
       <div className="ag-toolbar">
         <div className="row" style={{ gap: 6 }}>

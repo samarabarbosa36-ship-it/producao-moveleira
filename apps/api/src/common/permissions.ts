@@ -60,6 +60,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create', 'production.scan', 'production.pack', 'board.view', 'agenda.view', 'service.view'],
   ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage', 'board.view', 'agenda.view', 'service.view', 'purchases.view', 'purchases.manage'],
   GESTOR: ['projects.cancel.request', 'lots.manual', 'imports.manage', 'materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage', 'agenda.view', 'agenda.manage', 'service.view', 'service.manage', 'purchases.view', 'purchases.manage'],
+  // Montador / motorista: só a agenda dele (tela de celular) e os chamados de assistência.
+  MONTADOR: ['agenda.view', 'service.view'],
   VENDEDOR: ['projects.cancel.request', 'projects.view', 'tickets.create', 'board.view', 'board.manage', 'board.values', 'crm.view', 'crm.manage', 'agenda.view', 'agenda.manage', 'service.view', 'service.manage'],
 };
 
@@ -70,6 +72,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   ALMOXARIFE: 'Almoxarife',
   GESTOR: 'Gestor de produção',
   VENDEDOR: 'Vendedor',
+  MONTADOR: 'Montador / motorista',
 };
 
 export function effectivePermissions(u: { role: Role; extraPermissions: string[]; revokedPermissions: string[] }): Permission[] {

@@ -66,9 +66,10 @@ import Quotes from './quotes/Quotes';
 import QuoteEditor from './quotes/QuoteEditor';
 import TvPanel from './tv/TvPanel';
 import TvSettings from './tv/TvSettings';
+import MobileApp from './mobile/MobileApp';
 
 const ROLE_LABEL: Record<string, string> = {
-  ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor',
+  ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor', MONTADOR: 'Montador',
 };
 
 export default function App() {
@@ -162,6 +163,8 @@ export default function App() {
   if (!me) return <Login />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
+  // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.
+  if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <MobileApp />;
 
   // Navegação por módulos: abas no topo; o menu do lado mostra só as telas do módulo aberto.
   type Item = [string, string, boolean];

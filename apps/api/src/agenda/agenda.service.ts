@@ -20,6 +20,8 @@ export const STATUSES: Record<string, string> = {
   CANCELADO: 'Cancelado',
 };
 const DONE = ['CONCLUIDO', 'PENDENCIA'];
+const MAX_FILE = 15 * 1024 * 1024;
+const INLINE = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 const txt = (v: unknown, max: number) => {
@@ -69,6 +71,7 @@ const include = {
   project: { select: { id: true, code: true, name: true } },
   client: { select: { id: true, number: true, name: true } },
   serviceCase: { select: { id: true, number: true, title: true, status: true } },
+  files: { select: { id: true, fileName: true, mimeType: true, sizeBytes: true, createdAt: true, createdById: true, createdBy: { select: { name: true } } }, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.ScheduleEventInclude;
 type Ev = Prisma.ScheduleEventGetPayload<{ include: typeof include }>;
 
@@ -326,6 +329,55 @@ export class AgendaService {
     await this.service.fromAgenda(r, when(r.date, r.endDate, r.time), userId);
     await this.audit.log({ userId, action: 'situacao-agenda', entity: 'schedule', entityId: id, details: { de: ev.status, para: status } });
     return this.get(id);
+  }
+
+  /** Quem não organiza a agenda só mexe no compromisso em que está. */
+  private async mustBeMember(ev: { memberIds: string[] }, userId: string, canManage: boolean) {
+    if (canManage) return;
+    const me = await this.me(userId);
+    if (!me || !ev.memberIds.includes(me.id)) throw new ForbiddenException('Só quem está neste compromisso ou quem organiza a agenda pode mexer.');
+  }
+
+  /** Fotos tiradas no celular (antes/depois, problema na obra). Ficam no compromisso e aparecem no cartão do quadro. */
+  async addFiles(id: string, files: Express.Multer.File[], userId: string, canManage: boolean) {
+    const ev = await this.prisma.scheduleEvent.findUnique({ where: { id } });
+    if (!ev) throw new NotFoundException('Compromisso não encontrado.');
+    await this.mustBeMember(ev, userId, canManage);
+    if (!files.length) throw new BadRequestException('Nenhuma foto enviada.');
+    for (const f of files) if (f.size > MAX_FILE) throw new BadRequestException('Arquivo maior que 15 MB.');
+    const name = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin1').toString('utf8') || 'foto.jpg').replace(/[\r\n"\\/]/g, '_').slice(0, 200);
+    await this.prisma.scheduleFile.createMany({
+      data: files.map((f) => ({ eventId: id, fileName: name(f), mimeType: f.mimetype || 'application/octet-stream', sizeBytes: f.size, content: new Uint8Array(f.buffer), createdById: userId })),
+    });
+    const actor = await this.events.actor(userId);
+    if (ev.cardId) await this.events.cardEvent(ev.cardId, `${files.length} foto(s) da ${KINDS[ev.kind].toLowerCase()} enviada(s) pelo celular (ver na agenda).`, actor);
+    return this.get(id);
+  }
+
+  async file(id: string, fid: string) {
+    const f = await this.prisma.scheduleFile.findFirst({ where: { id: fid, eventId: id } });
+    if (!f) throw new NotFoundException('Arquivo não encontrado.');
+    return { ...f, inline: INLINE.has(f.mimeType) };
+  }
+
+  async removeFile(id: string, fid: string, userId: string, canManage: boolean) {
+    const f = await this.prisma.scheduleFile.findFirst({ where: { id: fid, eventId: id }, select: { id: true, createdById: true } });
+    if (!f) throw new NotFoundException('Arquivo não encontrado.');
+    if (!canManage && f.createdById !== userId) throw new ForbiddenException('Só quem tirou a foto ou quem organiza a agenda pode apagar.');
+    await this.prisma.scheduleFile.delete({ where: { id: fid } });
+    return this.get(id);
+  }
+
+  /** Volumes do projeto (para conferir o que vai no caminhão / o que chegou na obra). */
+  async volumes(id: string) {
+    const ev = await this.prisma.scheduleEvent.findUnique({ where: { id }, select: { projectId: true } });
+    if (!ev) throw new NotFoundException('Compromisso não encontrado.');
+    if (!ev.projectId) return [];
+    const rows = await this.prisma.packVolume.findMany({
+      where: { projectId: ev.projectId }, orderBy: { number: 'asc' },
+      select: { id: true, number: true, code: true, status: true, description: true, shippedAt: true, _count: { select: { items: true } } },
+    });
+    return rows.map(({ _count, ...v }) => ({ ...v, items: _count.items }));
   }
 
   async remove(id: string, userId: string) {

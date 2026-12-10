@@ -6,6 +6,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Modal } from '../ui';
 import { Avatar } from '../board/common';
 import { fmtPhone, waUrl } from '../crm/common';
+import { EventPhotos } from './photos';
 
 /** Agenda de entregas e montagens: tipos, datas e a janela do compromisso. */
 
@@ -23,6 +24,7 @@ export type Ev = {
   members: { id: string; name: string; phone: string | null }[];
   conflicts: { eventId: string; number: number; title: string; member: string }[];
   volumes: { total: number; closed: number; shipped: number } | null;
+  files?: { id: string; fileName: string; mimeType: string; sizeBytes: number; createdAt: string; createdById: string; createdBy: { name: string } }[];
 };
 
 export const useAgendaMeta = () => useLoad<AgendaMeta>(() => api.get('/agenda/meta'), []);
@@ -224,6 +226,12 @@ export function EventModal({ meta, ev, preset, onClose, onSaved }: {
                 <button disabled={busy} onClick={() => setEditing(true)}>Editar / remarcar</button>
                 <button className="danger" disabled={busy} onClick={() => setClosing('CANCELADO')}>Cancelar</button>
               </>}
+            </div>
+          )}
+          {cur.status !== 'CANCELADO' && ((cur.files?.length ?? 0) > 0 || manage || mine) && (
+            <div style={{ marginTop: 12 }}>
+              <h3>Fotos{cur.files?.length ? ` (${cur.files.length})` : ''}</h3>
+              <EventPhotos ev={cur} canAdd={manage || mine} onChanged={(e) => { setCur(e); onSaved(e); }} />
             </div>
           )}
           {manage && cur.status === 'CANCELADO' && <div className="row" style={{ gap: 8, margin: '12px 0' }}><button onClick={() => status('AGENDADO')}>Reabrir</button><button className="link" onClick={remove}>Apagar da agenda</button></div>}

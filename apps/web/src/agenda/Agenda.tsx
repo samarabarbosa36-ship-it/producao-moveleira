@@ -262,7 +262,10 @@ export function MyAgenda() {
     <div>
       <div className="page-head">
         <div><h1>Minha agenda</h1><p className="muted">Suas entregas, montagens e assistências.</p></div>
-        <Link className="btn" to="/agenda">Agenda de todos</Link>
+        <div className="row" style={{ gap: 8 }}>
+          <Link className="btn" to="/celular" title="Tela com botões grandes para usar no celular">📱 Versão de celular</Link>
+          <Link className="btn" to="/agenda">Agenda de todos</Link>
+        </div>
       </div>
       <ErrorBox error={error ?? meta.error} />
       <Loading show={loading && !data} />

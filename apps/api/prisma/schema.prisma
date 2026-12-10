@@ -64,6 +64,7 @@ model User {
   cutSheets          CutPlanSheet[]         @relation("CutSheetBy")
   cancelRequested    ProjectCancelRequest[] @relation("CancelRequestedBy")
   cancelDecided      ProjectCancelRequest[] @relation("CancelDecidedBy")
+  purchaseOrders     PurchaseOrder[]        @relation("PurchaseCreatedBy")
 }
 
 model AuditLog {
@@ -742,25 +743,26 @@ enum ProductKind {
 // Produto do cadastro, identificado pela referência que vem do Dinabox (CH15_BRANCO TX, PAR40X45...).
 // No Speedy a mesma referência às vezes aparece em mais de um produto: por isso não é única aqui.
 model Product {
-  id           String          @id @default(uuid())
-  code         String // referência
-  name         String
-  kind         ProductKind
-  family       String?
-  unit         String          @default("un")
-  location     String? // endereço no almoxarifado (H3, G3...)
+  id            String          @id @default(uuid())
+  code          String // referência
+  name          String
+  kind          ProductKind
+  family        String?
+  unit          String          @default("un")
+  location      String? // endereço no almoxarifado (H3, G3...)
   // Saldo atual. Só muda por StockMovement (entrada, saída, ajuste, reserva), que guarda o histórico.
-  stock        Decimal         @default(0) @db.Decimal(14, 4)
-  reserved     Decimal         @default(0) @db.Decimal(14, 4)
-  reorderPoint Decimal?        @db.Decimal(14, 4) // estoque mínimo: abaixo disso aparece em "Repor"
-  category     String? // grupo no estoque (Chapas, Fitas de borda, Corrediças...). Vazio = sugerido pela referência
-  cost         Decimal?        @db.Decimal(14, 4) // custo unitário da última entrada
-  movements    StockMovement[]
-  active       Boolean         @default(true)
-  speedyCod    Int?            @unique // código do produto no Speedy (para reimportar sem duplicar)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  routes       ProductRoute[]
+  stock         Decimal         @default(0) @db.Decimal(14, 4)
+  reserved      Decimal         @default(0) @db.Decimal(14, 4)
+  reorderPoint  Decimal?        @db.Decimal(14, 4) // estoque mínimo: abaixo disso aparece em "Repor"
+  category      String? // grupo no estoque (Chapas, Fitas de borda, Corrediças...). Vazio = sugerido pela referência
+  cost          Decimal?        @db.Decimal(14, 4) // custo unitário da última entrada
+  movements     StockMovement[]
+  active        Boolean         @default(true)
+  speedyCod     Int?            @unique // código do produto no Speedy (para reimportar sem duplicar)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  routes        ProductRoute[]
+  purchaseItems PurchaseItem[]
 
   @@index([code])
 }
@@ -1476,4 +1478,66 @@ model MachiningPreset {
   updatedById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+// ---------- Compras e fornecedores ----------
+
+model Supplier {
+  id        String          @id @default(uuid())
+  name      String
+  document  String? // CNPJ/CPF
+  contact   String? // pessoa de contato
+  phone     String? // WhatsApp (só para o botão wa.me)
+  email     String?
+  city      String?
+  notes     String?
+  active    Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  orders    PurchaseOrder[]
+
+  @@index([name])
+}
+
+enum PurchaseStatus {
+  RASCUNHO // montando o pedido
+  ENVIADO // pedido feito ao fornecedor, esperando chegar
+  PARCIAL // chegou uma parte
+  RECEBIDO // chegou tudo (deu entrada no estoque)
+  CANCELADO
+}
+
+// Pedido de compra: ao receber, cada item dá ENTRADA no estoque (StockMovement com o número do pedido).
+model PurchaseOrder {
+  id           String         @id @default(uuid())
+  number       Int            @unique @default(autoincrement())
+  supplierId   String
+  supplier     Supplier       @relation(fields: [supplierId], references: [id])
+  status       PurchaseStatus @default(RASCUNHO)
+  expectedDate DateTime?      @db.Date // previsão de chegada
+  note         String?
+  createdById  String
+  createdBy    User           @relation("PurchaseCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime       @default(now())
+  sentAt       DateTime?
+  receivedAt   DateTime?
+  cancelledAt  DateTime?
+  items        PurchaseItem[]
+
+  @@index([status])
+}
+
+model PurchaseItem {
+  id        String        @id @default(uuid())
+  orderId   String
+  order     PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product       @relation(fields: [productId], references: [id])
+  quantity  Decimal       @db.Decimal(14, 4)
+  unitCost  Decimal?      @db.Decimal(14, 4)
+  received  Decimal       @default(0) @db.Decimal(14, 4)
+  // Projetos aprovados que estavam esperando este item quando ele entrou no pedido (só para mostrar): ["225", ...]
+  projects  String[]      @default([])
+
+  @@index([productId])
 }

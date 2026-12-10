@@ -16,11 +16,11 @@ interface Movement {
 }
 
 const UNIT: Record<string, string> = { m2: 'm²', m: 'm', un: 'un', ch: 'chapa' };
-const u = (x: string) => UNIT[x] ?? x;
+export const u = (x: string) => UNIT[x] ?? x;
 export const fmt = (v: number | null | undefined, d = 3) => (v === null || v === undefined ? '' : v.toLocaleString('pt-BR', { maximumFractionDigits: d }));
 const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const when = (s: string) => new Date(s).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-const toNum = (s: string) => Number(s.replace(/\./g, s.includes(',') ? '' : '.').replace(',', '.'));
+export const toNum = (s: string) => Number(s.replace(/\./g, s.includes(',') ? '' : '.').replace(',', '.'));
 
 export const STATUS: Record<StockItem['status'], [string, string]> = {
   NEGATIVO: ['Falta', 'err'], REPOR: ['Repor', 'warn'], ZERADO: ['Zerado', ''], OK: ['OK', 'ok'],
@@ -36,7 +36,7 @@ function signed(v: number) {
 }
 
 /** Campo de produto com busca por referência ou nome. */
-function ProductPicker({ items, value, onChange, autoFocus }: { items: StockItem[]; value: string; onChange: (id: string) => void; autoFocus?: boolean }) {
+export function ProductPicker({ items, value, onChange, autoFocus }: { items: StockItem[]; value: string; onChange: (id: string) => void; autoFocus?: boolean }) {
   const label = (p: StockItem) => `${p.code} · ${p.name}`;
   const cur = items.find((p) => p.id === value);
   const [text, setText] = useState(cur ? label(cur) : '');

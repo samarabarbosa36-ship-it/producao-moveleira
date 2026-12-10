@@ -100,7 +100,7 @@ export function AttachmentList({ base, items, canDelete, onDeleted }: { base: st
 }
 
 /** Reduz fotos grandes do celular (até 2000 px, JPEG) para economizar espaço. Se não der, manda a original. */
-async function shrink(f: File): Promise<File> {
+export async function shrink(f: File): Promise<File> {
   if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 1.5 * 1024 * 1024) return f;
   try {
     const bmp = await createImageBitmap(f);

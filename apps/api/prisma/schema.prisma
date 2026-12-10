@@ -17,6 +17,7 @@ enum Role {
   ALMOXARIFE
   GESTOR
   VENDEDOR
+  MONTADOR // montador / motorista: só a agenda dele no celular
 }
 
 model User {
@@ -68,6 +69,7 @@ model User {
   payablesCreated    Payable[]              @relation("PayableCreatedBy")
   payablesPaid       Payable[]              @relation("PayablePaidBy")
   quotesCreated      Quote[]                @relation("QuoteCreatedBy")
+  scheduleFiles      ScheduleFile[]         @relation("ScheduleFileBy")
 }
 
 model AuditLog {
@@ -1304,27 +1306,27 @@ model ClientInteraction {
 
 // Compromisso da agenda: entrega, montagem, assistência ou medição na casa do cliente.
 model ScheduleEvent {
-  id            String       @id @default(uuid())
-  number        Int          @unique @default(autoincrement())
+  id            String         @id @default(uuid())
+  number        Int            @unique @default(autoincrement())
   kind          String // ENTREGA, MONTAGEM, ASSISTENCIA, MEDICAO
-  status        String       @default("AGENDADO") // AGENDADO, EM_ANDAMENTO, CONCLUIDO, PENDENCIA, CANCELADO
-  date          DateTime     @db.Date
+  status        String         @default("AGENDADO") // AGENDADO, EM_ANDAMENTO, CONCLUIDO, PENDENCIA, CANCELADO
+  date          DateTime       @db.Date
   // Último dia, quando a montagem leva mais de um dia.
-  endDate       DateTime?    @db.Date
+  endDate       DateTime?      @db.Date
   time          String? // "08:00"
   title         String
   cardId        String?
-  card          BoardCard?   @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  card          BoardCard?     @relation(fields: [cardId], references: [id], onDelete: SetNull)
   projectId     String?
-  project       Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  project       Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
   clientId      String?
-  client        Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client        Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
   clientName    String?
   phone         String?
   address       String?
   city          String?
   // Montadores / motorista (ids de TeamMember).
-  memberIds     String[]     @default([])
+  memberIds     String[]       @default([])
   vehicle       String?
   notes         String?
   // O que foi feito / o que ficou pendente, escrito ao concluir.
@@ -1333,10 +1335,11 @@ model ScheduleEvent {
   doneAt        DateTime?
   // Visita de um chamado de assistência.
   serviceCaseId String?
-  serviceCase   ServiceCase? @relation(fields: [serviceCaseId], references: [id], onDelete: SetNull)
+  serviceCase   ServiceCase?   @relation(fields: [serviceCaseId], references: [id], onDelete: SetNull)
+  files         ScheduleFile[]
   createdById   String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
   @@index([date])
   @@index([cardId])
@@ -1646,4 +1649,20 @@ model QuoteItem {
   unitPrice   Decimal @db.Decimal(14, 2)
 
   @@index([quoteId])
+}
+
+// Fotos tiradas no celular pelo montador (antes/depois, problema na obra) ou arquivos do compromisso.
+model ScheduleFile {
+  id          String        @id @default(uuid())
+  eventId     String
+  event       ScheduleEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  content     Bytes
+  createdById String
+  createdBy   User          @relation("ScheduleFileBy", fields: [createdById], references: [id])
+  createdAt   DateTime      @default(now())
+
+  @@index([eventId])
 }

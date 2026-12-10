@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { AgendaService } from './agenda.service';
 
+const upload = FilesInterceptor('files', 10, { limits: { fileSize: 15 * 1024 * 1024 } });
 const manage = (me: AuthUser) => (me.permissions as string[]).includes('agenda.manage');
 
 @Controller('agenda')
@@ -66,6 +68,36 @@ export class AgendaController {
   @RequirePermissions('agenda.view')
   status(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
     return this.svc.setStatus(id, b, me.id, manage(me));
+  }
+
+  @Post(':id/fotos')
+  @RequirePermissions('agenda.view')
+  @UseInterceptors(upload)
+  addFiles(@Param('id') id: string, @UploadedFiles() files: Express.Multer.File[] = [], @CurrentUser() me: AuthUser) {
+    return this.svc.addFiles(id, files, me.id, manage(me));
+  }
+
+  @Get(':id/fotos/:fid')
+  @RequirePermissions('agenda.view')
+  async file(@Param('id') id: string, @Param('fid') fid: string, @Res() res: any) {
+    const f = await this.svc.file(id, fid);
+    res.setHeader('Content-Type', f.inline ? f.mimeType : 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `${f.inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.fileName)}`);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.end(Buffer.from(f.content));
+  }
+
+  @Delete(':id/fotos/:fid')
+  @RequirePermissions('agenda.view')
+  removeFile(@Param('id') id: string, @Param('fid') fid: string, @CurrentUser() me: AuthUser) {
+    return this.svc.removeFile(id, fid, me.id, manage(me));
+  }
+
+  @Get(':id/volumes')
+  @RequirePermissions('agenda.view')
+  volumes(@Param('id') id: string) {
+    return this.svc.volumes(id);
   }
 
   @Delete(':id')

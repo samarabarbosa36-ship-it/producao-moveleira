@@ -1169,3 +1169,19 @@ button.ok-solid:hover { background: #17834a; }
 .modal.card-modal { min-height: min(90vh, 780px); }
 .cm-main > * + * { margin-top: 18px; }
 .cm-prod-mini { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; font-size: 13px; }
+
+/* ---------- Tela do lote ---------- */
+.lot-head { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px 0; margin-bottom: 16px; box-shadow: var(--shadow); }
+.lot-facts { margin: 0 0 12px; }
+.lot-tabs { margin: 0 -18px; padding: 0 12px; border-top: 1px solid var(--border); border-bottom: 0; border-radius: 0 0 10px 10px; }
+.lot-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .lot-two { grid-template-columns: 1fr; } }
+
+/* ---------- Estoque ---------- */
+.stock-kpi-row { margin-bottom: 16px; }
+button.ov-kpi { font: inherit; text-align: left; cursor: pointer; }
+button.ov-kpi:hover:not(:disabled) { background: var(--panel); }
+.ov-kpi.on { outline: 2px solid var(--accent); outline-offset: -1px; }
+.stock-panel { padding-top: 0; }
+.stock-tabs { margin: 0 -18px 14px; padding: 0 10px; }
+@media (max-width: 640px) { .stock-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stock-kpi-row .ov-kpi:last-child { grid-column: 1 / -1; } }

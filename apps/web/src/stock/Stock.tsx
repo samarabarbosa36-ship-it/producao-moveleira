@@ -371,8 +371,11 @@ export default function Stock() {
   return (
     <>
       <datalist id="stock-products">{items.map((p) => <option key={p.id} value={`${p.code} · ${p.name}`} />)}</datalist>
-      <div className="spread">
-        <h1>Estoque</h1>
+      <div className="page-head">
+        <div>
+          <h1>Estoque</h1>
+          <p className="muted">Saldo, reservas dos projetos aprovados e o que está faltando. Clique num quadro para filtrar a lista.</p>
+        </div>
         <div className="row">
           {can('stock.move') && <button className="primary" onClick={() => setModal('entrada')}>+ Entrada de nota</button>}
           {can('stock.move') && <button onClick={() => setModal('contagem')}>Contagem</button>}
@@ -383,12 +386,12 @@ export default function Stock() {
       <ErrorBox error={data.error} />
       <Loading show={data.loading && !data.data} />
       {t && (
-        <div className="grid stock-stats">
-          <button className={`stat ${status === '' ? '' : ''}`} onClick={() => { setStatus(''); setCat(''); }}><div className="v">{t.items}</div><div className="l">Itens cadastrados</div></button>
-          <button className={`stat ${status === 'NEGATIVO' ? 'on' : ''}`} onClick={() => pick('NEGATIVO')}><div className="v err-text">{t.negative}</div><div className="l">Em falta (reservado maior que o estoque)</div></button>
-          <button className={`stat ${status === 'REPOR' ? 'on' : ''}`} onClick={() => pick('REPOR')}><div className="v" style={{ color: 'var(--warn)' }}>{t.reorder}</div><div className="l">Abaixo do mínimo</div></button>
-          <button className={`stat ${status === 'SEM_LOCAL' ? 'on' : ''}`} onClick={() => pick('SEM_LOCAL')}><div className="v">{t.noLocation}</div><div className="l">Com saldo e sem local</div></button>
-          <div className="stat"><div className="v">{money(t.value)}</div><div className="l">Valor em estoque (itens com custo)</div></div>
+        <div className="ov-kpis stock-kpi-row">
+          <button className={`ov-kpi${status === '' && !cat ? ' on' : ''}`} onClick={() => { setStatus(''); setCat(''); }}><span className="ov-kpi-v">{t.items}</span><span className="ov-kpi-l">Itens cadastrados</span><span className="ov-kpi-h">mostrar todos</span></button>
+          <button className={`ov-kpi ${t.negative ? 'err' : 'ok'}${status === 'NEGATIVO' ? ' on' : ''}`} onClick={() => pick('NEGATIVO')}><span className="ov-kpi-v">{t.negative}</span><span className="ov-kpi-l">Em falta</span><span className="ov-kpi-h">reservado maior que o estoque</span></button>
+          <button className={`ov-kpi ${t.reorder ? 'warn' : 'ok'}${status === 'REPOR' ? ' on' : ''}`} onClick={() => pick('REPOR')}><span className="ov-kpi-v">{t.reorder}</span><span className="ov-kpi-l">Abaixo do mínimo</span><span className="ov-kpi-h">hora de comprar</span></button>
+          <button className={`ov-kpi ${t.noLocation ? 'warn' : 'ok'}${status === 'SEM_LOCAL' ? ' on' : ''}`} onClick={() => pick('SEM_LOCAL')}><span className="ov-kpi-v">{t.noLocation}</span><span className="ov-kpi-l">Com saldo e sem local</span><span className="ov-kpi-h">falta dizer a prateleira</span></button>
+          <div className="ov-kpi"><span className="ov-kpi-v">{money(t.value)}</span><span className="ov-kpi-l">Valor em estoque</span><span className="ov-kpi-h">só itens com custo</span></div>
         </div>
       )}
       {data.data && (
@@ -397,7 +400,12 @@ export default function Stock() {
             <button className={cat === '' ? 'on' : ''} onClick={() => setCat('')}>Todos <span>{items.length}</span></button>
             {cats.map(([c, n]) => <button key={c} className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>{c} <span>{n}</span></button>)}
           </aside>
-          <div className="panel" style={{ minWidth: 0 }}>
+          <div className="panel stock-panel" style={{ minWidth: 0 }}>
+            <nav className="cm-tabs stock-tabs" aria-label="Visão do estoque">
+              <button type="button" className={view === 'lista' ? 'on' : ''} onClick={() => setView('lista')}>Lista <span className="cm-tab-n">{filtered.length}</span></button>
+              <button type="button" className={view === 'locais' ? 'on' : ''} onClick={() => setView('locais')}>Por prateleira</button>
+              <button type="button" className={view === 'historico' ? 'on' : ''} onClick={() => setView('historico')}>Movimentações</button>
+            </nav>
             <div className="row" style={{ marginBottom: 12 }}>
               <input placeholder="Buscar referência, nome ou local (ex.: G3)" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 300 }} />
               <select value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -407,11 +415,6 @@ export default function Stock() {
               <select value={kind} onChange={(e) => setKind(e.target.value)}>
                 <option value="">Comprados e fabricados</option><option value="COMPRADO">Comprados</option><option value="FABRICADO">Fabricados</option>
               </select>
-              <div className="tabs" style={{ margin: '0 0 0 auto' }}>
-                <button className={view === 'lista' ? 'on' : ''} onClick={() => setView('lista')}>Lista</button>
-                <button className={view === 'locais' ? 'on' : ''} onClick={() => setView('locais')}>Por prateleira</button>
-                <button className={view === 'historico' ? 'on' : ''} onClick={() => setView('historico')}>Movimentações</button>
-              </div>
             </div>
             {view === 'lista' && (
               <div className="table-wrap">

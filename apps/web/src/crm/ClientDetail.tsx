@@ -1,5 +1,5 @@
 import { ServiceBox } from '../service/CardService';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
@@ -35,6 +35,7 @@ export default function ClientDetail() {
   const [merge, setMerge] = useState(false);
   const [wa, setWa] = useState<{ people: NotifyTarget[]; text: string; cardId: string } | null>(null);
   const sel = sp.get('atendimento');
+  const [tab, setTab] = useState('atend');
 
   useEffect(() => {
     if (c && !dirty) {
@@ -58,27 +59,95 @@ export default function ClientDetail() {
   const open = c.deals.filter((d) => m.openStages.includes(d.stage));
   const closed = c.deals.filter((d) => !m.openStages.includes(d.stage));
 
+  const lateFollow = open.filter((d) => d.nextAt && new Date(d.nextAt) < new Date()).length;
+  const tabBtn = (k: string, label: ReactNode) => <button type="button" className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>;
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1>{c.name} <span className="muted small">cliente nº {c.number}</span></h1>
-          <p className="muted">
-            {c.kind === 'PJ' ? 'Empresa' : 'Pessoa física'} · desde {fmtDate(c.createdAt)}{c.seller ? ` · vendedor ${c.seller.name}` : ''}
-            {c.totalBought ? <> · já comprou <strong>{fmtMoney(c.totalBought)}</strong></> : null}
-          </p>
+      <div className="lot-head">
+        <div className="page-head" style={{ marginBottom: 10 }}>
+          <div>
+            <h1>{c.name} <span className="muted small">cliente nº {c.number}</span></h1>
+            <p className="muted">
+              {c.kind === 'PJ' ? 'Empresa' : 'Pessoa física'} · desde {fmtDate(c.createdAt)}
+              {c.tags.length > 0 && <> · {c.tags.map((t) => <span key={t} className="badge" style={{ marginLeft: 4 }}>{t}</span>)}</>}
+            </p>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            {c.phone && <a className="btn" href={waUrl(c.phone, `Olá ${c.name.split(' ')[0]}, tudo bem? Aqui é ${me?.name.split(' ')[0] ?? ''} da Paracatu Madeiras.`)} target="_blank" rel="noreferrer">WhatsApp</a>}
+            <Link className="btn" to="/crm">Funil</Link>
+            {manage && <button className="primary" onClick={() => setNewDeal(true)}>+ Atendimento</button>}
+          </div>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          {c.phone && <a className="btn" href={waUrl(c.phone, `Olá ${c.name.split(' ')[0]}, tudo bem? Aqui é ${me?.name.split(' ')[0] ?? ''} da Paracatu Madeiras.`)} target="_blank" rel="noreferrer">WhatsApp</a>}
-          <Link className="btn" to="/crm">Funil</Link>
-          {manage && <button className="primary" onClick={() => setNewDeal(true)}>+ Atendimento</button>}
-        </div>
+        <dl className="cm-facts lot-facts">
+          <div><dt>WhatsApp</dt><dd>{c.phone ? fmtPhone(c.phone) : '—'}</dd></div>
+          <div><dt>Cidade</dt><dd>{c.city || '—'}</dd></div>
+          <div><dt>Vendedor</dt><dd>{c.seller?.name ?? '—'}</dd></div>
+          <div><dt>De onde veio</dt><dd>{c.source || '—'}</dd></div>
+          <div><dt>Atendimentos abertos</dt><dd>{open.length}</dd></div>
+          <div><dt>Projetos</dt><dd>{c.cards.length}</dd></div>
+          {c.totalBought ? <div><dt>Já comprou</dt><dd>{fmtMoney(c.totalBought)}</dd></div> : null}
+        </dl>
+        <nav className="cm-tabs lot-tabs" aria-label="Partes da ficha do cliente">
+          {tabBtn('atend', <>Atendimentos <span className="cm-tab-n">{open.length}</span>{lateFollow > 0 && <span className="cm-tab-alert" title="Retorno atrasado">!</span>}</>)}
+          {tabBtn('contatos', <>Contatos <span className="cm-tab-n">{c.interactions.length}</span></>)}
+          {tabBtn('projetos', <>Projetos{can('service.view') ? ' e assistência' : ''} <span className="cm-tab-n">{c.cards.length}</span></>)}
+          {tabBtn('dados', <>Dados do cliente{dirty && <span className="cm-tab-alert" title="Alterações não salvas">!</span>}</>)}
+        </nav>
       </div>
       <ErrorBox error={err} />
       {wa && <div style={{ marginBottom: 10 }}><WhatsAppNotify people={wa.people} text={wa.text} cardId={wa.cardId} onClose={() => setWa(null)} /></div>}
-      <div className="crm-layout">
+
+      {tab === 'atend' && (
+        <div className="lot-two">
+          <div className="panel">
+            <h2 style={{ marginTop: 0 }}>Em aberto</h2>
+            {open.length === 0 && <p className="muted small">Nenhum atendimento em aberto.{manage ? ' Use “+ Atendimento” no topo.' : ''}</p>}
+            {open.map((d) => <DealBox key={d.id} d={d} meta={m} sel={sel === d.id} manage={manage} values={can('board.values')} canBoard={can('board.manage')} act={act} onWa={setWa} />)}
+            {closed.length > 0 && (
+              <details>
+                <summary className="small">Encerrados ({closed.length})</summary>
+                {closed.map((d) => <DealBox key={d.id} d={d} meta={m} sel={sel === d.id} manage={manage} values={can('board.values')} canBoard={can('board.manage')} act={act} onWa={setWa} />)}
+              </details>
+            )}
+          </div>
+          <div className="panel">
+            <h2 style={{ marginTop: 0 }}>Registrar contato</h2>
+            {manage ? <AddContact c={c} meta={m} act={act} /> : <p className="muted small">Sem permissão para registrar contatos.</p>}
+            <h2>Últimos contatos</h2>
+            <Timeline items={c.interactions.slice(0, 5)} m={m} manage={manage} meId={me?.id} act={act} />
+            {c.interactions.length > 5 && <button className="link small" onClick={() => setTab('contatos')}>ver todos os {c.interactions.length} contatos</button>}
+          </div>
+        </div>
+      )}
+
+      {tab === 'contatos' && (
         <div className="panel">
-          <h2 style={{ marginTop: 0 }}>Dados</h2>
+          <h2 style={{ marginTop: 0 }}>Histórico de contatos</h2>
+          {manage && <AddContact c={c} meta={m} act={act} />}
+          <Timeline items={c.interactions} m={m} manage={manage} meId={me?.id} act={act} />
+        </div>
+      )}
+
+      {tab === 'projetos' && (
+        <div className="lot-two">
+          <div className="panel">
+            <h2 style={{ marginTop: 0 }}>Projetos no quadro</h2>
+            {c.cards.length === 0 && <p className="muted small">Nenhum ainda. Use “Virar projeto” no atendimento.</p>}
+            <ul className="timeline">
+              {c.cards.map((k) => (
+                <li key={k.id}>
+                  <Link to={`/quadro?cartao=${k.id}`}>#{k.number} {k.title}</Link>
+                  <div className="small muted">{k.column.name}{k.soldAt ? ` · vendido ${fmtDate(k.soldAt)}` : ''}{k.saleValue != null ? ` · ${fmtMoney(k.saleValue)}` : ''}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {can('service.view') && <div className="panel"><ServiceBox clientId={c.id} label={c.name} /></div>}
+        </div>
+      )}
+
+      {tab === 'dados' && (
+        <div className="panel" style={{ maxWidth: 760 }}>
           <fieldset disabled={!manage} style={{ border: 0, padding: 0, margin: 0 }}>
             <label className="f">Nome<input value={f.name} onChange={(e) => set('name', e.target.value)} /></label>
             <div className="form-grid two">
@@ -100,53 +169,12 @@ export default function ClientDetail() {
           {manage && (
             <div className="row" style={{ gap: 8, marginTop: 8, alignItems: 'center' }}>
               <button className="primary" disabled={!dirty || !f.name.trim()} onClick={save}>Salvar</button>
+              {dirty && <span className="small muted">Alterações não salvas</span>}
               <button className="link small" style={{ marginLeft: 'auto' }} onClick={() => setMerge(true)}>Cliente repetido? Juntar</button>
             </div>
           )}
-
-          <h2 style={{ marginTop: 18 }}>Projetos no quadro</h2>
-          {c.cards.length === 0 && <p className="muted small">Nenhum ainda. Use “Virar projeto” no atendimento.</p>}
-          <ul className="timeline">
-            {c.cards.map((k) => (
-              <li key={k.id}>
-                <Link to={`/quadro?cartao=${k.id}`}>#{k.number} {k.title}</Link>
-                <div className="small muted">{k.column.name}{k.soldAt ? ` · vendido ${fmtDate(k.soldAt)}` : ''}{k.saleValue != null ? ` · ${fmtMoney(k.saleValue)}` : ''}</div>
-              </li>
-            ))}
-          </ul>
-          {can('service.view') && <div style={{ marginTop: 12 }}><ServiceBox clientId={c.id} label={c.name} /></div>}
         </div>
-
-        <div>
-          <div className="panel">
-            <h2 style={{ marginTop: 0 }}>Atendimentos</h2>
-            {open.length === 0 && <p className="muted small">Nenhum atendimento em aberto.</p>}
-            {open.map((d) => <DealBox key={d.id} d={d} meta={m} sel={sel === d.id} manage={manage} values={can('board.values')} canBoard={can('board.manage')} act={act} onWa={setWa} />)}
-            {closed.length > 0 && (
-              <details>
-                <summary className="small">Encerrados ({closed.length})</summary>
-                {closed.map((d) => <DealBox key={d.id} d={d} meta={m} sel={sel === d.id} manage={manage} values={can('board.values')} canBoard={can('board.manage')} act={act} onWa={setWa} />)}
-              </details>
-            )}
-          </div>
-          <div className="panel" style={{ marginTop: 12 }}>
-            <h2 style={{ marginTop: 0 }}>Histórico de contatos</h2>
-            {manage && <AddContact c={c} meta={m} act={act} />}
-            <ul className="timeline">
-              {c.interactions.map((i) => (
-                <li key={i.id}>
-                  <div className="when">
-                    {new Date(i.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · {m.interactionTypes[i.type] ?? i.type}
-                    {i.user ? ` · ${i.user.name}` : ''}{i.deal ? ` · atendimento #${i.deal.number}` : ''}
-                    {manage && i.type !== 'SISTEMA' && i.userId === me?.id && <> · <button className="link small" onClick={() => window.confirm('Apagar este contato?') && act(() => api.del(`/crm/contatos/${i.id}`))}>apagar</button></>}
-                  </div>
-                  <div className={i.type === 'SISTEMA' ? 'sys' : ''} style={{ whiteSpace: 'pre-wrap' }}>{i.text}</div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </div>
+      )}
       {newDeal && <NewDeal meta={m} clientId={c.id} clientName={c.name} onClose={() => setNewDeal(false)} onDone={() => { setNewDeal(false); reload(); }} />}
       {merge && (
         <Modal title={`Juntar "${c.name}" com outro cliente`} onClose={() => setMerge(false)}>
@@ -160,6 +188,24 @@ export default function ClientDetail() {
         </Modal>
       )}
     </div>
+  );
+}
+
+function Timeline({ items, m, manage, meId, act }: { items: Interaction[]; m: Meta; manage: boolean; meId?: string; act: (fn: () => Promise<any>) => Promise<any> }) {
+  if (items.length === 0) return <p className="muted small">Nenhum contato registrado.</p>;
+  return (
+    <ul className="timeline">
+      {items.map((i) => (
+        <li key={i.id}>
+          <div className="when">
+            {new Date(i.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · {m.interactionTypes[i.type] ?? i.type}
+            {i.user ? ` · ${i.user.name}` : ''}{i.deal ? ` · atendimento #${i.deal.number}` : ''}
+            {manage && i.type !== 'SISTEMA' && i.userId === meId && <> · <button className="link small" onClick={() => window.confirm('Apagar este contato?') && act(() => api.del(`/crm/contatos/${i.id}`))}>apagar</button></>}
+          </div>
+          <div className={i.type === 'SISTEMA' ? 'sys' : ''} style={{ whiteSpace: 'pre-wrap' }}>{i.text}</div>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -64,6 +64,8 @@ import Suppliers from './purchases/Suppliers';
 import Payables from './payables/Payables';
 import Quotes from './quotes/Quotes';
 import QuoteEditor from './quotes/QuoteEditor';
+import TvPanel from './tv/TvPanel';
+import TvSettings from './tv/TvSettings';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor',
@@ -154,6 +156,8 @@ export default function App() {
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, loc.pathname]);
+  // Painel da TV: tela cheia, sem menu; com ?chave= abre sem login.
+  if (loc.pathname === '/tv') return <TvPanel />;
   if (loading) return <p className="muted" style={{ padding: 24 }}>Carregando…</p>;
   if (!me) return <Login />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
@@ -215,6 +219,7 @@ export default function App() {
       ['/configuracoes', 'Máquina e ferramentas', can('materials.view')],
       ['/etiquetas', 'Etiquetas', can('lots.view')],
       ['/configuracoes/dinabox', 'Dinabox', can('dinabox.settings')],
+      ['/configuracoes/tv', 'Painel da TV', can('lots.view')],
       ['/usuarios', 'Usuários', can('users.manage')],
       ['/auditoria', 'Auditoria', can('audit.view')],
       ['/perfil', 'Meu perfil', true],
@@ -294,6 +299,7 @@ export default function App() {
           <Route path="/dinabox/pedir" element={<DinaboxNeeds />} />
           <Route path="/dinabox/:id" element={<DinaboxProject />} />
           <Route path="/configuracoes/dinabox" element={<DinaboxSettings />} />
+          <Route path="/configuracoes/tv" element={<TvSettings admin={can('users.manage')} />} />
           <Route path="/cadastro" element={<Catalog />} />
           <Route path="/estoque" element={<Stock />} />
           <Route path="/aprovacoes" element={<Approvals />} />

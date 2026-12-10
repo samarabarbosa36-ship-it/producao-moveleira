@@ -34,11 +34,11 @@ export default function ServiceList() {
       </div>
       <ErrorBox error={error ?? meta.error} />
       {data && (
-        <div className="sv-kpis">
-          <div className="stat"><div className="l">Abertos</div><div className="v">{c.ABERTO ?? 0}</div></div>
-          <div className="stat"><div className="l">Visita agendada</div><div className="v">{c.AGENDADO ?? 0}</div></div>
-          <div className="stat"><div className="l">Aguardando peça da fábrica</div><div className={`v ${c.AGUARDANDO_PECA ? 'err-text' : ''}`}>{c.AGUARDANDO_PECA ?? 0}</div></div>
-          <div className="stat"><div className="l">Resolvidos</div><div className="v">{c.RESOLVIDO ?? 0}</div></div>
+        <div className="ov-kpis stock-kpi-row">
+          <div className={`ov-kpi ${c.ABERTO ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{c.ABERTO ?? 0}</span><span className="ov-kpi-l">Abertos</span><span className="ov-kpi-h">falta marcar a visita</span></div>
+          <div className="ov-kpi"><span className="ov-kpi-v">{c.AGENDADO ?? 0}</span><span className="ov-kpi-l">Visita agendada</span><span className="ov-kpi-h">na agenda</span></div>
+          <div className={`ov-kpi ${c.AGUARDANDO_PECA ? 'err' : 'ok'}`}><span className="ov-kpi-v">{c.AGUARDANDO_PECA ?? 0}</span><span className="ov-kpi-l">Aguardando peça</span><span className="ov-kpi-h">a fábrica precisa cortar</span></div>
+          <div className="ov-kpi ok"><span className="ov-kpi-v">{c.RESOLVIDO ?? 0}</span><span className="ov-kpi-l">Resolvidos</span><span className="ov-kpi-h">chamados fechados</span></div>
         </div>
       )}
       <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
@@ -115,6 +115,13 @@ export function PostSale() {
       </div>
       <ErrorBox error={error ?? meta.error} />
       <Loading show={loading && !data} />
+      {data && (
+        <div className="ov-kpis stock-kpi-row">
+          <div className={`ov-kpi ${data.length ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{data.length}</span><span className="ov-kpi-l">Visitas a fazer</span><span className="ov-kpi-h">projetos montados sem pós-venda</span></div>
+          <div className={`ov-kpi ${data.filter((t) => t.days > 30).length ? 'err' : 'ok'}`}><span className="ov-kpi-v">{data.filter((t) => t.days > 30).length}</span><span className="ov-kpi-l">Há mais de 30 dias</span><span className="ov-kpi-h">cliente esperando contato</span></div>
+          <div className="ov-kpi"><span className="ov-kpi-v">{data.filter((t) => t.serviceCases.length > 0).length}</span><span className="ov-kpi-l">Com chamado aberto</span><span className="ov-kpi-h">já tem assistência em andamento</span></div>
+        </div>
+      )}
       {data && (
         <div className="panel" style={{ padding: 0 }}>
           <table className="tbl">

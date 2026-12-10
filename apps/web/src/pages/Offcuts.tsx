@@ -113,31 +113,39 @@ export default function Offcuts() {
   };
   const printSel = () => window.open(`/etiquetas/imprimir?tipo=RETALHO&ids=${[...sel].join(',')}`, '_blank');
   const totalArea = rows.reduce((s, o) => s + (Number(o.lengthMm) * Number(o.widthMm)) / 1e6, 0);
+  const noLoc = rows.filter((o) => !o.location && (o.status === 'DISPONIVEL' || o.status === 'RESERVADO')).length;
+  const mats = new Set(rows.map((o) => o.material.id ?? o.material.code)).size;
+  const setStatus = (v: string) => { const f = { ...filters, status: v }; setFilters(f); setApplied(f); setSel(new Set()); };
+  const STATUS_TABS: [string, string][] = [['DISPONIVEL,RESERVADO', 'Em estoque'], ['DISPONIVEL', 'Disponíveis'], ['RESERVADO', 'Reservados'], ['USADO', 'Usados'], ['DESCARTADO', 'Descartados'], ['', 'Todos']];
 
   return (
     <>
-      <div className="spread">
-        <h1 style={{ margin: 0 }}>Retalhos</h1>
+      <div className="page-head">
+        <div>
+          <h1>Retalhos</h1>
+          <p className="muted">Sobras de chapa guardadas. Entram sozinhas quando um plano de corte é aprovado; o plano usa os disponíveis quando você marca "Usar retalhos do estoque".</p>
+        </div>
         <div className="row">
           <button disabled={!sel.size} onClick={printSel}>🏷 Etiquetas ({sel.size})</button>
           {manage && <button className="primary" onClick={() => setCreating(true)}>Cadastrar retalho</button>}
         </div>
       </div>
-      <form className="panel row" onSubmit={(e) => { e.preventDefault(); setApplied(filters); setSel(new Set()); }}>
+      {list.data && (
+        <div className="ov-kpis stock-kpi-row">
+          <div className="ov-kpi"><span className="ov-kpi-v">{rows.length}</span><span className="ov-kpi-l">Retalhos na lista</span><span className="ov-kpi-h">{STATUS_TABS.find(([k]) => k === applied.status)?.[1] ?? ''}</span></div>
+          <div className="ov-kpi"><span className="ov-kpi-v">{totalArea.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²</span><span className="ov-kpi-l">Área somada</span><span className="ov-kpi-h">{mats} material(is)</span></div>
+          <div className={`ov-kpi ${noLoc ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{noLoc}</span><span className="ov-kpi-l">Sem local</span><span className="ov-kpi-h">falta dizer onde está guardado</span></div>
+        </div>
+      )}
+      <div className="panel stock-panel">
+      <nav className="cm-tabs stock-tabs" aria-label="Situação">
+        {STATUS_TABS.map(([k, l]) => <button key={k || 'todos'} type="button" className={applied.status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}</button>)}
+      </nav>
+      <form className="row" style={{ marginBottom: 12, alignItems: 'flex-end' }} onSubmit={(e) => { e.preventDefault(); setApplied(filters); setSel(new Set()); }}>
         <label className="f">Material
           <select value={filters.materialId} onChange={(e) => setFilters({ ...filters, materialId: e.target.value })}>
             <option value="">Todos</option>
             {(materials.data ?? []).map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}
-          </select>
-        </label>
-        <label className="f">Situação
-          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="DISPONIVEL,RESERVADO">Em estoque (disponível ou reservado)</option>
-            <option value="DISPONIVEL">Disponível</option>
-            <option value="RESERVADO">Reservado</option>
-            <option value="USADO">Usado</option>
-            <option value="DESCARTADO">Descartado</option>
-            <option value="">Todos</option>
           </select>
         </label>
         <label className="f">Cabe uma peça de (mm)
@@ -154,7 +162,6 @@ export default function Offcuts() {
       <Loading show={list.loading} />
       {list.data && (
         <>
-          <p className="muted small">{rows.length} retalho(s) · {totalArea.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²</p>
           <div className="table-wrap">
             <table>
               <thead>
@@ -186,6 +193,7 @@ export default function Offcuts() {
           </div>
         </>
       )}
+      </div>
       {creating && <NewOffcut materials={materials.data ?? []} onClose={() => setCreating(false)} onSaved={(c) => { setCreating(false); list.reload(); setSel(new Set(c.map((o: any) => o.id))); }} />}
       {editing && <EditOffcut offcut={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
     </>

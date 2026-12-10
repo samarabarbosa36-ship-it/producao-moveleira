@@ -40,12 +40,6 @@ export default function OtherSide() {
           <h1>Usinar do outro lado</h1>
           <p className="muted">Peças que já saem cortadas no plano com a face de cima pronta, mas ainda têm usinagem na outra face.</p>
         </div>
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="PENDENTE">Pendentes</option>
-          <option value="FEITO">Feitas</option>
-          <option value="CANCELADO">Canceladas</option>
-          <option value="TODOS">Todas</option>
-        </select>
       </div>
       <div className="alert warn small">
         <b>Responsáveis:</b>{' '}
@@ -53,6 +47,12 @@ export default function OtherSide() {
         {' '}Entram aqui sozinhas, quando o plano é aprovado, as peças com usinagem nas faces A e B. Para mandar outra peça
         (ex.: prateleira com rasgo de LED embaixo e suporte invisível), abra a peça no lote e use <b>Enviar para usinar do outro lado</b>.
       </div>
+      <div className="panel stock-panel">
+      <nav className="cm-tabs stock-tabs" aria-label="Situação">
+        {[['PENDENTE', 'Pendentes'], ['FEITO', 'Feitas'], ['CANCELADO', 'Canceladas'], ['TODOS', 'Todas']].map(([k, l]) => (
+          <button key={k} type="button" className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}{k === status && !loading ? <span className="cm-tab-n">{items.length}</span> : null}</button>
+        ))}
+      </nav>
       <ErrorBox error={error ?? err} />
       <Loading show={loading} />
       {!loading && items.length === 0 && <p className="muted">Nenhuma peça {status === 'PENDENTE' ? 'pendente' : 'nesta lista'}.</p>}
@@ -90,6 +90,7 @@ export default function OtherSide() {
           </table>
         </div>
       )}
+      </div>
       {open && <OtherSideGcode row={open} onClose={() => setOpen(null)} />}
     </>
   );

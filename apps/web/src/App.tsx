@@ -58,6 +58,9 @@ import BoardSetup from './board/BoardSetup';
 import BoardNotifications from './board/Notifications';
 import Overview from './gestao/Overview';
 import Reports from './gestao/Reports';
+import Purchases from './purchases/Purchases';
+import PurchaseOrderPage from './purchases/PurchaseOrder';
+import Suppliers from './purchases/Suppliers';
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor',
@@ -177,6 +180,8 @@ export default function App() {
     ] },
     { key: 'estoque', label: 'Estoque', icon: 'estoque', tab: true, items: [
       ['/estoque', 'Estoque', can('stock.view')],
+      ['/compras', 'Compras', can('purchases.view')],
+      ['/fornecedores', 'Fornecedores', can('purchases.view')],
       ['/retalhos', 'Retalhos', can('offcuts.view')],
       ['/materiais', 'Materiais', can('materials.view')],
       ['/cadastro', 'Cadastro de produtos', can('catalog.view')],
@@ -292,6 +297,9 @@ export default function App() {
           <Route path="/acompanhamento" element={<ProgressList />} />
           <Route path="/gestao" element={<Overview />} />
           <Route path="/relatorios" element={<Reports />} />
+          <Route path="/compras" element={<Purchases />} />
+          <Route path="/compras/:id" element={<PurchaseOrderPage />} />
+          <Route path="/fornecedores" element={<Suppliers />} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
           <Route path="/quadro/arquivados" element={<Archived />} />

@@ -45,6 +45,8 @@ export const PERMISSIONS = {
   'agenda.manage': 'Agendar, remarcar e cancelar entregas, montagens, assistências e medições',
   'service.view': 'Ver os chamados de assistência (pós-venda), comentar e mandar fotos',
   'service.manage': 'Abrir, resolver e cancelar chamados de assistência e pedir peça para a fábrica',
+  'purchases.view': 'Ver compras: o que comprar, pedidos de compra e fornecedores',
+  'purchases.manage': 'Cadastrar fornecedores, fazer, enviar, receber e cancelar pedidos de compra',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -54,8 +56,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ADMIN: ALL,
   PROJETISTA: ['projects.cancel.request', 'materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage', 'offcuts.view', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'tickets.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'board.view', 'board.manage', 'agenda.view', 'service.view'],
   OPERADOR_CNC: ['materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create', 'production.scan', 'production.pack', 'board.view', 'agenda.view', 'service.view'],
-  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage', 'board.view', 'agenda.view', 'service.view'],
-  GESTOR: ['projects.cancel.request', 'lots.manual', 'imports.manage', 'materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage', 'agenda.view', 'agenda.manage', 'service.view', 'service.manage'],
+  ALMOXARIFE: ['materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage', 'board.view', 'agenda.view', 'service.view', 'purchases.view', 'purchases.manage'],
+  GESTOR: ['projects.cancel.request', 'lots.manual', 'imports.manage', 'materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage', 'agenda.view', 'agenda.manage', 'service.view', 'service.manage', 'purchases.view', 'purchases.manage'],
   VENDEDOR: ['projects.cancel.request', 'projects.view', 'tickets.create', 'board.view', 'board.manage', 'board.values', 'crm.view', 'crm.manage', 'agenda.view', 'agenda.manage', 'service.view', 'service.manage'],
 };
 

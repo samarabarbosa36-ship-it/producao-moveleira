@@ -1266,3 +1266,9 @@ a.btn.primary:hover { background: #c9561f; }
   .reports .ov-kpi { break-inside: avoid; }
   .reports .panel { break-inside: avoid; }
 }
+
+/* Compras */
+.chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.po-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+.po-facts b { color: var(--text); }
+.purchase-page tfoot td { border-top: 2px solid var(--border); }

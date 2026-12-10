@@ -413,7 +413,8 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
   const m = Number(sheet.marginMm);
   const k = Number(sheet.kerfMm);
   // No papel as letras saem maiores (pedido do Michael 10/12: o pessoal não conseguia ler).
-  const font = Math.max(L, W) / (print ? 42 : 60);
+  const baseFont = Math.max(L, W) / 60;
+  const font = print ? baseFont * 1.35 : baseFont;
   const svgRef = useRef<SVGSVGElement>(null);
   const planRef = useRef<SVGGElement>(null);
   const [drag, setDrag] = useState<{ pl: any; ox: number; oy: number; x: number; y: number; moved: boolean } | null>(null);
@@ -544,7 +545,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
         const fsNum = Math.min(font * 1.5, short * 0.24, (long * 0.5) / (num.length * 0.6));
         const fsSub = Math.min(font * 0.8, (short * 0.42) / (sub.length * 1.25 + 0.6), (long * 0.86) / (Math.max(...sub.map((t) => t.length)) * 0.56));
         const showSub = fsSub > font * 0.28;
-        const fsDim = Math.min(font * 0.75, r.sw * 0.12, r.sh * 0.12);
+        const fsDim = Math.min(baseFont * 0.85, r.sw * 0.12, r.sh * 0.12);
         const pad = fsDim * 0.6;
         const full = scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));
         const hDim = fmtMm(full.sw), vDim = fmtMm(full.sh); // medidas da peça (retângulo do CSV), mesmo no formato real
@@ -557,7 +558,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
                 {sub.map((t, j) => <tspan key={j} x={cx} dy={j === 0 ? fsNum * 0.55 + fsSub * 0.6 : fsSub * 1.25} fontWeight={t === 'VIRADA' ? 700 : 400}>{t}</tspan>)}
               </text>
             )}
-            {fsDim > font * 0.25 && (
+            {fsDim > baseFont * 0.25 && (
               <>
                 <text x={cx} y={r.sy + r.sh - pad} fontSize={fsDim} textAnchor="middle" className="dim">{hDim}</text>
                 <text x={r.sx + pad} y={cy} fontSize={fsDim} textAnchor="middle" dominantBaseline="hanging" className="dim" transform={`rotate(-90 ${r.sx + pad} ${cy})`}>{vDim}</text>

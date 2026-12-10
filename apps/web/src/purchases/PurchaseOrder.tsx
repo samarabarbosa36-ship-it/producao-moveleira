@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { StockItem, fmt, toNum, u } from '../stock/Stock';
+import { PAY_STATUS, Payable, PayableForm } from '../payables/Payables';
 import { ORDER_STATUS, Order, OrderForm, Supplier, day, fmtPhone, money, waUrl } from './common';
 
 /** Um pedido de compra: itens, enviar ao fornecedor (WhatsApp/impressão) e receber (entrada no estoque). */
@@ -18,6 +19,8 @@ export default function PurchaseOrderPage() {
   const [ask, setAsk] = useState<'cancelar' | 'encerrar' | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [launch, setLaunch] = useState(false);
+  const pays = useLoad<{ items: Payable[] }>(() => (can('payables.view') ? api.get(`/contas-pagar?pedido=${id}`) : Promise.resolve({ items: [] })), [id]);
   const suppliers = useLoad<Supplier[]>(() => (edit ? api.get('/compras/fornecedores') : Promise.resolve([])), [edit]);
   const products = useLoad<{ items: StockItem[] }>(() => (edit ? api.get('/stock') : Promise.resolve({ items: [] })), [edit]);
 
@@ -89,6 +92,29 @@ export default function PurchaseOrderPage() {
         </table>
       </div>
       {o.note && <div className="panel small" style={{ marginTop: 12, whiteSpace: 'pre-wrap' }}><b>Observação:</b> {o.note}</div>}
+      {can('payables.view') && o.status !== 'CANCELADO' && (
+        <div className="panel no-print" style={{ marginTop: 12, padding: 0 }}>
+          <div className="row" style={{ padding: '12px 16px 4px', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h2 style={{ margin: 0 }}>Contas a pagar deste pedido</h2>
+            {can('payables.manage') && <button onClick={() => setLaunch(true)}>{pays.data?.items.length ? 'Lançar mais' : 'Lançar no contas a pagar'}</button>}
+          </div>
+          <table className="tbl">
+            <tbody>
+              {(pays.data?.items ?? []).map((p) => (
+                <tr key={p.id}>
+                  <td>{day(p.dueDate)}</td>
+                  <td>{p.description}{p.installment && <span className="muted small"> · {p.installment}/{p.installments}</span>}{p.document && <span className="muted small"> · {p.document}</span>}</td>
+                  <td className="num">{money(p.amount)}</td>
+                  <td><span className={`badge ${PAY_STATUS[p.status][1]}`}>{PAY_STATUS[p.status][0]}</span></td>
+                </tr>
+              ))}
+              {pays.data && !pays.data.items.length && <tr><td className="muted">Nenhuma conta lançada. Lance o boleto ou as parcelas para aparecerem em Contas a pagar.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {launch && <PayableForm payable={null} start={{ description: `Pedido de compra ${o.number} · ${o.supplier.name}`, supplierId: o.supplier.id, purchaseOrderId: o.id, amount: o.total }}
+        onClose={() => setLaunch(false)} onSaved={() => { setLaunch(false); pays.reload(); }} />}
 
       {edit && suppliers.data && products.data && (
         <OrderForm order={o} suppliers={suppliers.data} products={products.data.items} onClose={() => setEdit(false)} onSaved={(n) => { setEdit(false); setData(n); }} />

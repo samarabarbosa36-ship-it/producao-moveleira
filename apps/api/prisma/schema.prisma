@@ -65,6 +65,8 @@ model User {
   cancelRequested    ProjectCancelRequest[] @relation("CancelRequestedBy")
   cancelDecided      ProjectCancelRequest[] @relation("CancelDecidedBy")
   purchaseOrders     PurchaseOrder[]        @relation("PurchaseCreatedBy")
+  payablesCreated    Payable[]              @relation("PayableCreatedBy")
+  payablesPaid       Payable[]              @relation("PayablePaidBy")
 }
 
 model AuditLog {
@@ -1495,6 +1497,7 @@ model Supplier {
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   orders    PurchaseOrder[]
+  payables  Payable[]
 
   @@index([name])
 }
@@ -1523,6 +1526,7 @@ model PurchaseOrder {
   receivedAt   DateTime?
   cancelledAt  DateTime?
   items        PurchaseItem[]
+  payables     Payable[]
 
   @@index([status])
 }
@@ -1540,4 +1544,41 @@ model PurchaseItem {
   projects  String[]      @default([])
 
   @@index([productId])
+}
+
+// ---------- Contas a pagar ----------
+
+// Uma conta (ou uma parcela). Parcelas e contas repetidas do mesmo lançamento têm o mesmo groupId.
+model Payable {
+  id              String         @id @default(uuid())
+  number          Int            @unique @default(autoincrement())
+  description     String
+  category        String // Matéria-prima, Ferragens, Aluguel, Energia... (texto livre com sugestões)
+  supplierId      String?
+  supplier        Supplier?      @relation(fields: [supplierId], references: [id])
+  payee           String? // a quem paga, quando não é fornecedor cadastrado
+  purchaseOrderId String?
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  document        String? // NF, boleto
+  amount          Decimal        @db.Decimal(14, 2)
+  dueDate         DateTime       @db.Date
+  installment     Int? // 1, 2, 3... dentro do grupo
+  installments    Int? // total de parcelas do grupo
+  groupId         String?
+  // Pago só quando alguém marca. paidAmount pode diferir (juros/desconto).
+  paidAt          DateTime?      @db.Date
+  paidAmount      Decimal?       @db.Decimal(14, 2)
+  paidById        String?
+  paidBy          User?          @relation("PayablePaidBy", fields: [paidById], references: [id])
+  method          String? // PIX, boleto, transferência...
+  note            String?
+  cancelledAt     DateTime?
+  createdById     String
+  createdBy       User           @relation("PayableCreatedBy", fields: [createdById], references: [id])
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([dueDate])
+  @@index([paidAt])
+  @@index([groupId])
 }

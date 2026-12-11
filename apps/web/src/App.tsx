@@ -44,6 +44,7 @@ import BoardDone from './board/BoardDone';
 import Archived from './board/Archived';
 import ManualLot from './lots/ManualLot';
 import Presets from './lots/Presets';
+import CamTemplates from './cam/CamTemplates';
 import CancelRequests from './projects/CancelRequests';
 import SalesPanel from './board/Sales';
 import Profile from './pages/Profile';
@@ -215,6 +216,7 @@ export default function App() {
       ['/outro-lado', 'Usinar outro lado', can('lots.view')],
       ['/avarias', 'Avarias', can('lots.view')],
       ['/usinagens-padrao', 'Usinagens padrão', can('lots.view')],
+      ['/modelos-desenho', 'Modelos de desenho', can('lots.view')],
       ['/importar', 'Importar CSV do Speedy', can('imports.manage')],
       ['/importacoes', 'Importações', can('imports.manage')],
     ] },
@@ -284,6 +286,7 @@ export default function App() {
           <Route path="/lotes" element={<Lots />} />
           <Route path="/lotes/manual" element={<ManualLot />} />
           <Route path="/usinagens-padrao" element={<Presets />} />
+          <Route path="/modelos-desenho" element={<CamTemplates />} />
           <Route path="/lotes/:id" element={<LotDetail />} />
           <Route path="/lotes/:id/plano" element={<CutPlan />} />
           <Route path="/projetos" element={<Projects />} />

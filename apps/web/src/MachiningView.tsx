@@ -2,6 +2,7 @@ import { faceUp } from './faceUp';
 import { useState } from 'react';
 import { fmtMm } from './api';
 import { cavaBox, cavasOf } from './cava';
+import { camShapes } from './cam/draw';
 
 /**
  * Desenho das usinagens das faces A (de cima) e B (de baixo).
@@ -66,9 +67,11 @@ const HOLE_SCALE = { small: 1, medium: 1.9, large: 3 };
 export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0, sized }: { machining: any; face: 'A' | 'B'; L: number; W: number; strokeMm: number; minR?: number; sized?: boolean }) {
   const ops = machining && typeof machining === 'object' && Array.isArray(machining[face]) ? machining[face] : [];
   const cavas = face === 'A' ? cavasOf(machining) : [];
-  if (!ops.length && !cavas.length) return null;
+  const cam = face === 'A' ? camShapes(machining) : [];
+  if (!ops.length && !cavas.length && !cam.length) return null;
   return (
     <>
+      {cam.map((c, i) => <polyline key={`cam${i}`} points={c.points} strokeWidth={strokeMm} className="mop cam" />)}
       {cavas.map((c, i) => {
         const b = cavaBox(c, L, W);
         // Desenho: X = comprimento (ly), Y = largura (lx).
@@ -90,7 +93,7 @@ export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0, siz
 
 export default function MachiningView({ piece }: { piece: any }) {
   const m = piece.machining && typeof piece.machining === 'object' ? piece.machining : {};
-  const [face, setFace] = useState<'A' | 'B'>((Array.isArray(m.A) && m.A.length) || cavasOf(m).length ? 'A' : 'B');
+  const [face, setFace] = useState<'A' | 'B'>((Array.isArray(m.A) && m.A.length) || cavasOf(m).length || camShapes(m).length ? 'A' : 'B');
   const L = Number(piece.lengthMm);
   const W = Number(piece.widthMm);
   const count = (f: string) => (Array.isArray(m[f]) ? m[f].length : 0);
@@ -135,6 +138,7 @@ export default function MachiningView({ piece }: { piece: any }) {
           const b = cavaBox(c, L, W);
           return <rect key={`cava${i}`} x={b.y0} y={b.x0} width={b.y1 - b.y0} height={b.x1 - b.x0} className="op op-cava"><title>Puxador cava ({c.side})</title></rect>;
         })}
+        {face === 'A' && camShapes(m).map((c, i) => <polyline key={`cam${i}`} points={c.points} className="op op-cam"><title>Desenho de usinagem</title></polyline>)}
       </svg>
       <p className="muted small">
         Comprimento {fmtMm(L)} mm na horizontal, largura {fmtMm(W)} mm na vertical, ponto azul = origem (0,0) do arquivo.

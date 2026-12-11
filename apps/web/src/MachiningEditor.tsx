@@ -3,6 +3,7 @@ import { api } from './api';
 import { ErrorBox } from './ui';
 import MachiningView from './MachiningView';
 import { Cava, CAVA_SIDE_LABEL, CavaSide, cavaBox, cavasOf } from './cava';
+import CamEditor, { CamDesign, CAM_TYPE_LABEL } from './cam/CamEditor';
 
 /**
  * Editar as usinagens da peça. O arquivo (Speedy/Dinabox) guarda em cm; aqui tudo aparece em mm.
@@ -30,8 +31,8 @@ function toOps(m: any): Op[] {
   return out;
 }
 
-function fromOps(ops: Op[], invert: boolean, cavas: Cava[] = []) {
-  const m: Record<string, any> = { A: null, B: null, C: null, D: null, E: null, F: null, invert, ...(cavas.length ? { cavas } : {}) };
+function fromOps(ops: Op[], invert: boolean, cavas: Cava[] = [], cam: CamDesign | null = null) {
+  const m: Record<string, any> = { A: null, B: null, C: null, D: null, E: null, F: null, invert, ...(cavas.length ? { cavas } : {}), ...(cam && (cam.vectors.length || cam.toolpaths.length) ? { cam } : {}) };
   for (const o of ops) {
     let v: any;
     if (o.t.startsWith('F')) v = { ...(o.raw ?? { r1: '', r2: '' }), t: o.t, x: cm(o.x), y: cm(o.y), z: cm(o.z), d: cm(o.d) };
@@ -67,7 +68,10 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
   const [cavas, setCavas] = useState<CavaDraft[]>(() => toDraft(piece.machining));
   const numOf = (v: string) => Number(v.replace(',', '.')) || 0;
   const cavaNums: Cava[] = cavas.map((c) => ({ side: c.side, start: numOf(c.start), end: c.length.trim() ? 0 : numOf(c.end), ...(c.length.trim() && numOf(c.length) > 0 ? { length: numOf(c.length) } : {}) }));
-  const draft = fromOps(ops, invert, cavaNums);
+  const camOf = (m: any): CamDesign | null => (m?.cam && Array.isArray(m.cam.vectors) ? m.cam : null);
+  const [cam, setCam] = useState<CamDesign | null>(() => camOf(piece.machining));
+  const [camOpen, setCamOpen] = useState(false);
+  const draft = fromOps(ops, invert, cavaNums, cam);
   const setCava = (i: number, patch: Partial<CavaDraft>) => { setCavas(cavas.map((c, k) => (k === i ? { ...c, ...patch } : c))); setDirty(true); setOk(false); };
 
   const set = (key: number, patch: Partial<Op>) => { setOps(ops.map((o) => (o.key === key ? { ...o, ...patch } : o))); setDirty(true); setOk(false); };
@@ -97,6 +101,14 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
     if (!t) return;
     set(o.key, { face, t });
   };
+  /** Salva o desenho (estilo Aspire) junto com o resto das usinagens como estão na tela. */
+  const saveCam = async (d: CamDesign) => {
+    await api.post(`/lots/${lotId}/pieces/${piece.id}/machining`, { machining: fromOps(ops, invert, cavaNums, d) });
+    setCam(d);
+    setDirty(false);
+    setOk(true);
+    onSaved();
+  };
   const save = async () => {
     setBusy(true);
     setErr(null);
@@ -117,7 +129,7 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
 
   return (
     <div>
-      {(ops.length > 0 || cavas.length > 0) && <MachiningView piece={{ ...piece, machining: draft }} />}
+      {(ops.length > 0 || cavas.length > 0 || !!cam) && <MachiningView piece={{ ...piece, machining: draft }} />}
       <ErrorBox error={err} />
       {ok && <div className="alert ok small">Usinagens salvas. O G-code já sai com elas; se a peça mudou de formato, gere o plano de novo.</div>}
       <div className="table-wrap" style={{ maxHeight: 320 }}>
@@ -172,9 +184,25 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
             </select>
           )}
           <span style={{ flex: 1 }} />
-          {dirty && <button onClick={() => { setOps(toOps(piece.machining)); setCavas(toDraft(piece.machining)); setDirty(false); }}>Desfazer</button>}
+          {dirty && <button onClick={() => { setOps(toOps(piece.machining)); setCavas(toDraft(piece.machining)); setCam(camOf(piece.machining)); setDirty(false); }}>Desfazer</button>}
           <button className="primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Salvando…' : 'Salvar usinagens'}</button>
         </div>
+      )}
+      <div className="cava-box cam-box">
+        <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+          <div style={{ flex: 1 }}>
+            <b>Desenho de usinagem</b>
+            <p className="muted small" style={{ margin: '2px 0 0' }}>
+              Como no Aspire: desenhe na peça (retângulo, círculo, linha) e escolha os percursos e as ferramentas: perfil, bolso, furação e chanfro V. Dá para salvar como modelo (cava, puxador) e usar em outras peças.
+              {cam && cam.toolpaths.length > 0 && <> Nesta peça: {cam.toolpaths.map((t) => `${CAM_TYPE_LABEL[t.type]} "${t.name}"`).join(', ')}.</>}
+            </p>
+          </div>
+          <button className={cam ? '' : 'primary'} onClick={() => setCamOpen(true)}>{cam ? '✏ Abrir desenho' : '✏ Desenhar'}</button>
+        </div>
+      </div>
+      {camOpen && (
+        <CamEditor W={W} L={L} T={T} initial={cam} canEdit={canEdit} title={`Desenho de usinagem · ${piece.name ?? ''} ${piece.externalId ?? ''}`}
+          onClose={() => setCamOpen(false)} onSave={saveCam} />
       )}
       <div className="cava-box">
         <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>

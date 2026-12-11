@@ -1666,3 +1666,21 @@ model ScheduleFile {
 
   @@index([eventId])
 }
+
+// ---------- Desenho de usinagem (estilo Aspire) ----------
+
+// Modelo salvo (puxador, cava, chanfro...): vetores + percursos desenhados numa peça de refW × refL, aplicados em
+// outras peças pela âncora (esquerda/direita/centro/esticar; baixo/cima/centro/esticar). Ver cutting/cam.ts.
+model CamTemplate {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  design      Json
+  refWidthMm  Decimal  @db.Decimal(8, 2)
+  refLengthMm Decimal  @db.Decimal(8, 2)
+  anchorX     String   @default("esquerda")
+  anchorY     String   @default("baixo")
+  notes       String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

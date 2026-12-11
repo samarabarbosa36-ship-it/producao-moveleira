@@ -23,6 +23,7 @@
     "bcryptjs": "^3.0.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "clipper-lib": "^6.4.2",
     "csv-parse": "^7.0.3",
     "iconv-lite": "^0.7.3",
     "multer": "^2.5.0",

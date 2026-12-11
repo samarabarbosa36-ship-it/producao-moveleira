@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { CAVA_SIDES } from '../cutting/cava';
+import { validateCam } from '../cutting/cam';
 
 /**
  * Usinagens editadas à mão (plano de corte / peça). Mesmo formato do Speedy/Dinabox, em cm:
@@ -60,6 +61,15 @@ export function validateMachining(input: unknown): Record<string, unknown> {
       if (length !== undefined && length <= 0) throw new BadRequestException(`Comprimento inválido na ${where}.`);
       return { side: c.side, start: num(c.start, where, 0), end: num(c.end ?? 0, where, 0), ...(length !== undefined ? { length } : {}) };
     });
+  }
+  // Desenho de usinagem (estilo Aspire). Ver cutting/cam.ts.
+  if (src.cam && typeof src.cam === 'object') {
+    try {
+      const cam = validateCam(src.cam);
+      if (cam.vectors.length || cam.toolpaths.length) out.cam = cam;
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
   }
   return out;
 }

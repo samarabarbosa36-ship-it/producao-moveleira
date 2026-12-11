@@ -78,8 +78,8 @@ export async function loadGcodeMachine(prisma: PrismaService) {
     include: { tools: { where: { active: true } } },
   });
   if (!machine) throw new BadRequestException('Cadastre a máquina em Máquina e ferramentas.');
-  const asTool = (t: { id: string; position: number | null; name: string; diameterMm: Prisma.Decimal; rpm: number | null; shape: string | null }): GcodeTool | null =>
-    t.position ? { id: t.id, number: t.position, name: t.name, diameterMm: Number(t.diameterMm), rpm: t.rpm ?? 0, shape: t.shape } : null;
+  const asTool = (t: { id: string; position: number | null; name: string; diameterMm: Prisma.Decimal; rpm: number | null; shape: string | null; feed: number | null; plunge: number | null }): GcodeTool | null =>
+    t.position ? { id: t.id, number: t.position, name: t.name, diameterMm: Number(t.diameterMm), rpm: t.rpm ?? 0, shape: t.shape, feed: t.feed, plunge: t.plunge } : null;
   const routerRow = machine.tools.find((t) => t.defaultFor === 'CORTE');
   const contourRow = machine.tools.find((t) => t.defaultFor === 'CONTORNO');
   const drills = machine.tools

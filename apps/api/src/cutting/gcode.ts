@@ -40,6 +40,7 @@ import { commonGroups, coverPaths } from './common-cut';
 import { splitLeftovers } from './optimizer';
 import { sameCuts, simulateGcode } from './gcode-sim';
 import { CAVA_DEFAULTS, CavaSettings, cavaPaths, cavasOf, rampPoints } from './cava';
+import { CAM_TYPE_LABEL, camOf, camResults, CamResult } from './cam';
 
 export type Pt = [number, number];
 
@@ -123,6 +124,8 @@ export interface GcodeTool {
   diameterMm: number;
   rpm: number;
   shape?: string | null; // formato da ponta (V_BIT, CHANFRO...): esses nunca cortam contorno/peça por padrão
+  feed?: number | null; // avanço do cadastro (desenho de usinagem)
+  plunge?: number | null; // mergulho do cadastro (desenho de usinagem)
 }
 
 export interface GcodePlacement {
@@ -163,7 +166,7 @@ export interface GcodeResult {
   lines: string[];
   errors: string[]; // impedem o arquivo
   warnings: string[]; // o arquivo sai, mas falta algo
-  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; leftovers: number; commonLines: number; commonPieces: number; cavas: number };
+  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; leftovers: number; commonLines: number; commonPieces: number; cavas: number; cam: number };
 }
 
 const CM = 10;
@@ -516,7 +519,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
 function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, leftovers: 0, commonLines: 0, commonPieces: 0, cavas: 0 };
+  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, leftovers: 0, commonLines: 0, commonPieces: 0, cavas: 0, cam: 0 };
   const router = machine.router;
   if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
   const r = router ? router.diameterMm / 2 : 3;
@@ -538,6 +541,8 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
   const lines: Contour[] = [];
   const plunges: Hole[] = [];
   const cavaJobs: { label: string; rough: Pt[]; finish: Pt[]; zBottom: number; zTop: number }[] = [];
+  // Desenho de usinagem (estilo Aspire): um trabalho por percurso de cada peça, já no sistema da máquina.
+  const camJobs: { label: string; res: CamResult; passes: { z: number; paths: Pt[][] }[] }[] = [];
   const contourTool = machine.contourTool ?? router;
   const skip = (label: string, why: string) => {
     stats.skipped++;
@@ -788,6 +793,30 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       }
       cavaJobs.push({ label: pl.label, rough, finish, zBottom: T - depth, zTop: T + 0.2 });
     }
+
+    // Desenho de usinagem (machining.cam): percursos na ordem da lista.
+    const design = camOf(pl.machining);
+    if (design && design.toolpaths.length) {
+      if (flipped) skip(pl.label, `desenho de usinagem está na face de cima, mas esta peça sai com a face B para cima; não foi feito.`);
+      else {
+        for (const res of camResults(design, machine.tools ?? [], T, s.cutZ)) {
+          const name = `${CAM_TYPE_LABEL[res.toolpath.type]} "${res.toolpath.name}"`;
+          if (!res.tool || !res.passes.length || !res.passes[0].paths.length) {
+            skip(pl.label, `${name}: ${res.warnings.join(' ') || 'nada a cortar'}; não foi feito.`);
+            continue;
+          }
+          for (const wmsg of res.warnings) warnings.push(`${pl.label}: ${wmsg}`);
+          const rad = res.tool.diameterMm / 2;
+          const mapped = res.passes.map((p) => ({ z: p.z, paths: p.paths.map((q) => q.pts.map(([lx, ly]) => map(lx, ly))) }));
+          // A ferramenta não pode chegar na peça vizinha nem sair da mesa (perfil por fora passa da peça).
+          if (!mapped[0].paths.every((q) => clearOfOthers(q.length === 1 ? [q[0], q[0]] : q, rad, self))) {
+            skip(pl.label, `${name}: a ferramenta passaria da peça e chegaria na vizinha ou sairia da chapa; não foi feito.`);
+            continue;
+          }
+          camJobs.push({ label: pl.label, res, passes: mapped });
+        }
+      }
+    }
   }
 
   if (sideHoles) warnings.push(`${sideHoles} furo(s) de lateral (faces C a F) não são feitos na CNC, como no Lacut.`);
@@ -921,6 +950,47 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
         for (const p of rest) w.move(1, { x: p[0], y: p[1] }, s.cavaFinishFeed);
         w.move(0, { z: s.safeZ });
         stats.cavas++;
+      }
+    }
+  }
+
+  // 3c) Desenho de usinagem: um bloco por ferramenta, na ordem em que aparecem; dentro do bloco, o mais perto.
+  if (camJobs.length) {
+    const toolsInOrder = [...new Map(camJobs.map((j) => [j.res.tool!.id ?? String(j.res.tool!.number), j.res.tool!])).values()];
+    for (const tl of toolsInOrder) {
+      const key = tl.id ?? String(tl.number);
+      const group = camJobs.filter((j) => (j.res.tool!.id ?? String(j.res.tool!.number)) === key);
+      const full = (machine.tools ?? []).find((t) => (t.id ?? String(t.number)) === key) ?? (tl as GcodeTool);
+      if (!full.rpm) {
+        errors.push(`A ferramenta "${full.name}" (T${full.number}) está sem rotação (RPM) cadastrada.`);
+        continue;
+      }
+      w.raw(`(#### Desenho ${full.name.replace(/[()]/g, ' ')} ####)`);
+      useTool(full, true, false);
+      const first = (j: (typeof group)[number]) => j.passes[0].paths[0][0];
+      for (const j of orderItems(group, first, first, w.pos(), !!s.optimizeOrder)) {
+        const feed = j.res.toolpath.feed ?? full.feed ?? 5000;
+        const plunge = j.res.toolpath.plunge ?? full.plunge ?? s.cavaPlungeFeed;
+        // Comentário sem parênteses dentro (o NcStudio fecha o comentário no primeiro ")").
+        w.raw(`(${`${j.label} - ${CAM_TYPE_LABEL[j.res.toolpath.type]} ${j.res.toolpath.name}`.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()})`);
+        let up = true; // na altura segura
+        for (const pass of j.passes) {
+          for (const path of pass.paths) {
+            if (up) {
+              w.move(0, { x: path[0][0], y: path[0][1], z: s.safeZ });
+              w.move(0, { z: zApproachAll });
+            } else {
+              // Dentro do mesmo percurso: sobe só até a aproximação para ir ao começo da próxima volta.
+              w.move(0, { z: zApproachAll });
+              w.move(0, { x: path[0][0], y: path[0][1] });
+            }
+            w.move(1, { z: pass.z }, plunge);
+            for (const p of path.slice(1)) w.move(1, { x: p[0], y: p[1] }, feed);
+            up = false;
+          }
+        }
+        w.move(0, { z: s.safeZ });
+        stats.cam++;
       }
     }
   }

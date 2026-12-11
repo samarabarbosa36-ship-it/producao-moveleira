@@ -355,6 +355,7 @@ model Piece {
   secondSides SecondSide[]
   scans       PieceScan[]
   packItem    PackItem?
+  nc          PieceNc?
 
   @@unique([lotId, externalId])
   @@index([externalId])
@@ -1683,4 +1684,16 @@ model CamTemplate {
   updatedById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+// Programa do Aspire da peça (.nc): desenhado no Aspire com o canto de baixo à esquerda da peça em X0 Y0, X = largura,
+// Y = comprimento, Z0 = mesa. O G-code da chapa leva cada movimento para a posição da peça. Ver cutting/aspire-nc.ts.
+model PieceNc {
+  id           String   @id @default(uuid())
+  pieceId      String   @unique
+  piece        Piece    @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+  fileName     String
+  content      String
+  uploadedById String?
+  createdAt    DateTime @default(now())
 }

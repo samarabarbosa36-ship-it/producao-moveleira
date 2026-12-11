@@ -23,6 +23,7 @@ import { LabelsController } from './labels/labels.controller';
 import { LabelsService } from './labels/labels.service';
 import { MachinesController } from './machines/machines.controller';
 import { CamController } from './cutting/cam.controller';
+import { AspireController } from './cutting/aspire.controller';
 import { DamagesController } from './damages/damages.controller';
 import { TicketsController } from './tickets/tickets.controller';
 import { OtherSideController } from './other-side/other-side.controller';
@@ -75,7 +76,7 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
   controllers: [
     AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, TvController, CutPlansController,
-    OffcutsController, LabelsController, MachinesController, CamController, DamagesController, TicketsController, OtherSideController,
+    OffcutsController, LabelsController, MachinesController, CamController, AspireController, DamagesController, TicketsController, OtherSideController,
     CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, AgendaController, ProjectCancelController, ServiceCaseController, ManualLotController, OverviewController, ReportsController, PurchasesController, PayablesController, QuotesController,
   ],
   providers: [PrismaService, AuditService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, ManualLotService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, AgendaService, ProjectCancelService, ServiceCaseService, OverviewService, ReportsService, PurchasesService, PayablesService, QuotesService, TvService, { provide: APP_GUARD, useClass: AuthGuard }],

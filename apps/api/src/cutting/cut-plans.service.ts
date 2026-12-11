@@ -572,7 +572,7 @@ export class CutPlansService {
         plan: { select: { version: true, status: true, lot: { select: { code: true } } } },
         placements: {
           orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }],
-          include: { piece: { select: { externalId: true, lengthMm: true, widthMm: true, thicknessMm: true, machining: true } } },
+          include: { piece: { select: { externalId: true, lengthMm: true, widthMm: true, thicknessMm: true, machining: true, nc: { select: { content: true } } } } },
         },
       },
     });
@@ -589,6 +589,7 @@ export class CutPlansService {
           pieceWidthMm: Number(pl.piece.widthMm),
           thicknessMm: Number(pl.piece.thicknessMm),
           machining: pl.piece.machining,
+          nc: pl.piece.nc?.content ?? null,
           xMm: Number(pl.xMm),
           yMm: Number(pl.yMm),
           rotated: pl.rotated,

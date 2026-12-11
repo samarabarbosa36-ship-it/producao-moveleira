@@ -41,6 +41,7 @@ import { splitLeftovers } from './optimizer';
 import { sameCuts, simulateGcode } from './gcode-sim';
 import { CAVA_DEFAULTS, CavaSettings, cavaPaths, cavasOf, rampPoints } from './cava';
 import { CAM_TYPE_LABEL, camOf, camResults, CamResult } from './cam';
+import { NcMove, parseAspireNc } from './aspire-nc';
 
 export type Pt = [number, number];
 
@@ -140,6 +141,7 @@ export interface GcodePlacement {
   turned?: boolean; // girada 180° (formato real)
   face?: 'A' | 'B'; // força a face de cima (usinar do outro lado); sem isso, A se tiver usinagem em A
   outline?: boolean; // false = não corta o contorno da peça (peça já cortada, só usinagem)
+  nc?: string | null; // programa do Aspire da peça (canto de baixo à esquerda em X0 Y0, X = largura, Z0 = mesa)
 }
 
 export interface GcodeSheet {
@@ -166,7 +168,7 @@ export interface GcodeResult {
   lines: string[];
   errors: string[]; // impedem o arquivo
   warnings: string[]; // o arquivo sai, mas falta algo
-  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; leftovers: number; commonLines: number; commonPieces: number; cavas: number; cam: number };
+  stats: { holes: number; grooves: number; contours: number; smallPieces: number; pieces: number; skipped: number; otherSide: number; offcuts: number; leftovers: number; commonLines: number; commonPieces: number; cavas: number; cam: number; aspire: number };
 }
 
 const CM = 10;
@@ -519,7 +521,7 @@ export function generateSheetGcode(sheet: GcodeSheet, machine: GcodeMachine, s: 
 function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings): GcodeResult {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, leftovers: 0, commonLines: 0, commonPieces: 0, cavas: 0, cam: 0 };
+  const stats = { holes: 0, grooves: 0, contours: 0, smallPieces: 0, pieces: 0, skipped: 0, otherSide: 0, offcuts: 0, leftovers: 0, commonLines: 0, commonPieces: 0, cavas: 0, cam: 0, aspire: 0 };
   const router = machine.router;
   if (!router) errors.push('Nenhuma fresa de corte cadastrada como padrão em Máquina e ferramentas.');
   const r = router ? router.diameterMm / 2 : 3;
@@ -543,6 +545,8 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
   const cavaJobs: { label: string; rough: Pt[]; finish: Pt[]; zBottom: number; zTop: number }[] = [];
   // Desenho de usinagem (estilo Aspire): um trabalho por percurso de cada peça, já no sistema da máquina.
   const camJobs: { label: string; res: CamResult; passes: { z: number; paths: Pt[][] }[] }[] = [];
+  // Programa do Aspire de cada peça: trechos por ferramenta, já no sistema da máquina.
+  const ncJobs: { label: string; tool: GcodeTool; rpm: number; moves: NcMove[] }[] = [];
   const contourTool = machine.contourTool ?? router;
   const skip = (label: string, why: string) => {
     stats.skipped++;
@@ -794,6 +798,55 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       cavaJobs.push({ label: pl.label, rough, finish, zBottom: T - depth, zTop: T + 0.2 });
     }
 
+    // Programa do Aspire (.nc da peça).
+    if (pl.nc) {
+      const parsed = parseAspireNc(pl.nc, T);
+      if (flipped) skip(pl.label, 'o programa do Aspire é da face de cima, mas esta peça sai com a face B para cima; não foi feito.');
+      else if (parsed.errors.length) errors.push(`${pl.label}: programa do Aspire com problema: ${parsed.errors.join(' ')}`);
+      else if (parsed.minZ < s.minZ - EPS) errors.push(`${pl.label}: o programa do Aspire desce a Z${fmt(parsed.minZ)}, abaixo do limite da mesa (Z${fmt(s.minZ)}).`);
+      else {
+        const vec = (i: number, j: number): Pt => {
+          const a = map(i, j), o = map(0, 0);
+          return [a[0] - o[0], a[1] - o[1]];
+        };
+        const jobs: typeof ncJobs = [];
+        let ok = true;
+        for (const seg of parsed.segments) {
+          const tl = (machine.tools ?? []).find((t) => t.number === seg.tool);
+          if (!tl) {
+            errors.push(`${pl.label}: o programa do Aspire usa a T${seg.tool}, que não está cadastrada com essa posição em Máquina e ferramentas.`);
+            ok = false;
+            continue;
+          }
+          const moves = seg.moves.map((m): NcMove => {
+            const [x, y] = map(m.x, m.y);
+            const out: NcMove = { ...m, x, y };
+            if (m.i !== undefined) [out.i, out.j] = vec(m.i, m.j ?? 0);
+            return out;
+          });
+          // A ferramenta, onde corta (abaixo do topo), não pode chegar na peça vizinha nem sair da mesa.
+          const cutting: Pt[] = [];
+          let prev: Pt | null = null;
+          for (const m of moves) {
+            if (m.g !== 0 && m.z < T - EPS && prev) cutting.push(prev, [m.x, m.y]);
+            prev = [m.x, m.y];
+          }
+          if (cutting.length && !clearOfOthers(cutting, tl.diameterMm / 2, self)) {
+            skip(pl.label, `programa do Aspire (T${seg.tool}): a ferramenta passaria da peça e chegaria na vizinha ou sairia da chapa; o programa inteiro não foi feito.`);
+            ok = false;
+            break;
+          }
+          jobs.push({ label: pl.label, tool: tl, rpm: seg.rpm ?? tl.rpm, moves });
+        }
+        if (ok) ncJobs.push(...jobs);
+        for (const wmsg of parsed.warnings) warnings.push(`${pl.label}: programa do Aspire: ${wmsg}`);
+        const b = parsed.cutBox;
+        if (ok && b && (b.x0 < -30 || b.y0 < -30 || b.x1 > W + 30 || b.y1 > L + 30)) {
+          warnings.push(`${pl.label}: o programa do Aspire corta fora da peça (X ${fmt(b.x0)} a ${fmt(b.x1)}, Y ${fmt(b.y0)} a ${fmt(b.y1)}; peça ${fmt(W)} × ${fmt(L)}). Confira se a peça foi desenhada com o canto de baixo à esquerda em X0 Y0.`);
+        }
+      }
+    }
+
     // Desenho de usinagem (machining.cam): percursos na ordem da lista.
     const design = camOf(pl.machining);
     if (design && design.toolpaths.length) {
@@ -991,6 +1044,45 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
         }
         w.move(0, { z: s.safeZ });
         stats.cam++;
+      }
+    }
+  }
+
+  // 3d) Programas do Aspire: por ferramenta, na ordem em que aparecem; cada trecho igual ao do Aspire, só levado
+  // para a posição da peça. A rotação (S) é a do Aspire; o cabeçalho da troca é o do Lacut.
+  if (ncJobs.length) {
+    const order = [...new Set(ncJobs.map((j) => `${j.tool.number}|${j.rpm}`))];
+    for (const key of order) {
+      const group = ncJobs.filter((j) => `${j.tool.number}|${j.rpm}` === key);
+      const tl = { ...group[0].tool, rpm: group[0].rpm };
+      if (!tl.rpm) {
+        errors.push(`T${tl.number}: sem rotação.`);
+        continue;
+      }
+      w.raw(`(#### Aspire ${tl.name.replace(/[()]/g, ' ')} ####)`);
+      useTool(tl, true, false);
+      for (const j of group) {
+        w.raw(`(${j.label.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()} - Aspire)`);
+        w.move(0, { z: s.safeZ });
+        for (const m of j.moves) {
+          if (m.g === 0 || m.g === 1) {
+            w.move(m.g, { x: m.x, y: m.y, z: m.z }, m.f);
+            continue;
+          }
+          const parts = [`G${m.g}`, `X${fmt(m.x)}`, `Y${fmt(m.y)}`];
+          if (w.z !== fmt(m.z)) parts.push(`Z${fmt(m.z)}`);
+          parts.push(`I${fmt(m.i ?? 0)}`, `J${fmt(m.j ?? 0)}`);
+          if (m.f !== undefined && w.f !== fmt(m.f)) {
+            parts.push(`F${fmt(m.f)}`);
+            w.f = fmt(m.f);
+          }
+          w.raw(parts.join(' '));
+          w.x = fmt(m.x);
+          w.y = fmt(m.y);
+          w.z = fmt(m.z);
+        }
+        w.move(0, { z: s.safeZ });
+        stats.aspire++;
       }
     }
   }

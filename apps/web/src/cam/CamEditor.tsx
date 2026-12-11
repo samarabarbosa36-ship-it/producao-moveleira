@@ -390,6 +390,13 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
           </div>
         </div>
         <div className="cam-side">
+          {canEdit && mode !== 'sel' && (
+            <section>
+              <h4>Criar {mode === 'rect' ? 'retângulo' : mode === 'circle' ? 'círculo' : 'linha'} com medidas</h4>
+              <CreateForm mode={mode} W={W} L={L} onCreate={(v) => { update({ ...design, vectors: [...design.vectors, v] }); setSel([v.id]); }} />
+              <p className="muted small">Ou desenhe com o mouse na peça e acerte as medidas depois.</p>
+            </section>
+          )}
           <section>
             <h4>Vetor {one ? '' : sel.length > 1 ? `(${sel.length} selecionados)` : ''}</h4>
             {!one && <p className="muted small">{sel.length > 1 ? 'Arraste para mover todos juntos.' : 'Desenhe ou clique num vetor para ver e mudar as medidas.'}</p>}
@@ -452,6 +459,67 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
           <p className="muted small">Z0 = mesa; topo da peça = {fmt(T)}. Profundidade igual ou maior que a espessura = passante. Confira a primeira peça no Simulate antes de cortar.</p>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Criar o vetor digitando as medidas (como no Aspire), em vez de desenhar com o mouse. */
+function CreateForm({ mode, W, L, onCreate }: { mode: Mode; W: number; L: number; onCreate: (v: CamVector) => void }) {
+  const [r, setR] = useState({ w: 40, h: 100, x: 0, y: 0, rad: 0, fromX: 'esquerda' as 'esquerda' | 'direita', fromY: 'baixo' as 'baixo' | 'cima' });
+  const [c, setC] = useState({ d: 35, x: 100, y: 100 });
+  const [ln, setLn] = useState<{ x: number; y: number; segs: { len: number; ang: number }[]; closed: boolean }>({ x: 0, y: 0, segs: [{ len: 100, ang: 0 }], closed: false });
+  if (mode === 'rect') {
+    const x = r.fromX === 'esquerda' ? r.x : W - r.x - r.w;
+    const y = r.fromY === 'baixo' ? r.y : L - r.y - r.h;
+    return (
+      <div className="cam-props small">
+        <label>largura (X) <Num value={r.w} onChange={(n) => n && setR({ ...r, w: n })} /></label>
+        <label>altura (Y) <Num value={r.h} onChange={(n) => n && setR({ ...r, h: n })} /></label>
+        <label>canto arredondado <Num value={r.rad} onChange={(n) => setR({ ...r, rad: n ?? 0 })} /></label>
+        <label>distância <select value={r.fromX} onChange={(e) => setR({ ...r, fromX: e.target.value as 'esquerda' })} style={{ width: 'auto' }}><option value="esquerda">da esquerda</option><option value="direita">da direita</option></select>
+          <Num value={r.x} onChange={(n) => setR({ ...r, x: n ?? 0 })} /></label>
+        <label>distância <select value={r.fromY} onChange={(e) => setR({ ...r, fromY: e.target.value as 'baixo' })} style={{ width: 'auto' }}><option value="baixo">de baixo</option><option value="cima">de cima</option></select>
+          <Num value={r.y} onChange={(n) => setR({ ...r, y: n ?? 0 })} /></label>
+        <button className="primary" onClick={() => onCreate({ id: newId(), kind: 'rect', x: r3(x), y: r3(y), w: r.w, h: r.h, ...(r.rad ? { r: r.rad } : {}) })}>Criar retângulo</button>
+      </div>
+    );
+  }
+  if (mode === 'circle') {
+    return (
+      <div className="cam-props small">
+        <label>diâmetro <Num value={c.d} onChange={(n) => n && setC({ ...c, d: n })} /></label>
+        <label>centro: da esquerda <Num value={c.x} onChange={(n) => setC({ ...c, x: n ?? 0 })} /></label>
+        <label>centro: de baixo <Num value={c.y} onChange={(n) => setC({ ...c, y: n ?? 0 })} /></label>
+        <button className="primary" onClick={() => onCreate({ id: newId(), kind: 'circle', cx: c.x, cy: c.y, d: c.d })}>Criar círculo</button>
+      </div>
+    );
+  }
+  // Linha: ponto de começo + trechos com comprimento e ângulo (0° = para a direita, 90° = para cima).
+  const pts: Pt[] = [[ln.x, ln.y]];
+  for (const sg of ln.segs) {
+    const [px, py] = pts[pts.length - 1];
+    const a = (sg.ang * Math.PI) / 180;
+    pts.push([r3(px + sg.len * Math.cos(a)), r3(py + sg.len * Math.sin(a))]);
+  }
+  return (
+    <div className="cam-props small">
+      <label>começo: da esquerda <Num value={ln.x} onChange={(n) => setLn({ ...ln, x: n ?? 0 })} /></label>
+      <label>começo: de baixo <Num value={ln.y} onChange={(n) => setLn({ ...ln, y: n ?? 0 })} /></label>
+      <div className="muted">Trechos: comprimento e ângulo (0° direita, 90° cima, 180° esquerda, 270° baixo)</div>
+      {ln.segs.map((sg, i) => (
+        <div key={i} className="row" style={{ gap: 4 }}>
+          <span className="muted" style={{ width: 18 }}>{i + 1}</span>
+          <Num value={sg.len} w={60} onChange={(n) => setLn({ ...ln, segs: ln.segs.map((q, k) => (k === i ? { ...q, len: n ?? 0 } : q)) })} /> mm
+          <Num value={sg.ang} w={50} onChange={(n) => setLn({ ...ln, segs: ln.segs.map((q, k) => (k === i ? { ...q, ang: n ?? 0 } : q)) })} /> °
+          {ln.segs.length > 1 && <button className="link" onClick={() => setLn({ ...ln, segs: ln.segs.filter((_, k) => k !== i) })}>×</button>}
+        </div>
+      ))}
+      <div className="row" style={{ gap: 8 }}>
+        <button onClick={() => setLn({ ...ln, segs: [...ln.segs, { len: 100, ang: (ln.segs[ln.segs.length - 1].ang + 90) % 360 }] })}>+ trecho</button>
+        <label><input type="checkbox" checked={ln.closed} onChange={(e) => setLn({ ...ln, closed: e.target.checked })} /> fechar</label>
+      </div>
+      <div className="muted">Termina em X {fmt(pts[pts.length - 1][0])} · Y {fmt(pts[pts.length - 1][1])}</div>
+      <button className="primary" disabled={ln.segs.some((s) => !(s.len > 0))} onClick={() => onCreate({ id: newId(), kind: 'line', pts, ...(ln.closed && pts.length >= 3 ? { closed: true } : {}) })}>Criar linha</button>
     </div>
   );
 }

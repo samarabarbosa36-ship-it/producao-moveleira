@@ -39,6 +39,15 @@ describe('desenho de usinagem', () => {
     near(c.x0, 13); near(c.x1, 107); near(c.y0, 23); near(c.y1, 67);
   });
 
+  it('perfil por dentro num vetor da largura da ferramenta avisa para usar "sobre a linha" (cava com a T5)', () => {
+    const d: CamDesign = { vectors: [{ id: 'r', kind: 'rect', x: 0, y: 0, w: 40, h: 300 }], toolpaths: [] };
+    const tools = [...TOOLS, { id: 't5', number: 5, name: 'Cava 39,8', diameterMm: 39.8 }];
+    const r = camToolpath(d, { id: 'p', name: 'Cava', type: 'perfil', vectors: ['r'], tool: 't5', depth: 9.8, side: 'dentro' }, tools, 15);
+    expect(r.warnings.join(' ')).toMatch(/sobre a linha/);
+    const ok = camToolpath(d, { id: 'p', name: 'Cava', type: 'perfil', vectors: ['r'], tool: 't5', depth: 9.8, side: 'sobre' }, tools, 15);
+    expect(ok.passes[0].paths[0].pts).toHaveLength(5);
+  });
+
   it('bolso: voltas de dentro para fora, passo em % do diâmetro, última volta na parede', () => {
     const d: CamDesign = { vectors: [{ id: 'q', kind: 'rect', x: 0, y: 0, w: 40, h: 40 }], toolpaths: [] };
     const r = camToolpath(d, { id: 'b', name: 'B', type: 'bolso', vectors: ['q'], tool: 't16', depth: 9.8, stepover: 50 }, TOOLS, 15);

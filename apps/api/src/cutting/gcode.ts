@@ -774,7 +774,7 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       }
       const g = cavaPaths(c, W, L, s);
       if (!g.ok) {
-        skip(pl.label, `${where}: as distâncias das pontas (${c.start} e ${c.end} mm) não deixam espaço para a cava; não foi feita.`);
+        skip(pl.label, `${where}: as medidas (${c.start}${c.length ? ` + ${c.length}` : ` e ${c.end}`} mm) deixam a cava curta demais (menos de ${Math.round(2 * s.cavaFinishOffsetMm * 10) / 10} mm); não foi feita.`);
         continue;
       }
       const finishTool = (machine.tools ?? []).find((t) => t.number === s.cavaFinishTool);
@@ -783,7 +783,7 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       const finish = g.finish.map(([lx, ly]) => map(lx, ly));
       // A ferramenta da cava não pode chegar na peça vizinha nem sair da mesa (cava rente sai pela ponta).
       if (!clearOfOthers(finish, reach - s.cavaFinishOffsetMm, self) || !clearOfOthers(rough, 4, self)) {
-        skip(pl.label, `${where}: a ferramenta passaria da peça e chegaria na vizinha ou sairia da chapa; não foi feita. Afaste a peça das outras no plano.`);
+        skip(pl.label, `${where}: a ferramenta passaria da peça e chegaria na vizinha ou sairia da chapa; não foi feita. Cava rente começa ${s.cavaRenteOutMm} mm fora da peça: deixe esse espaço livre do lado da cava no plano.`);
         continue;
       }
       cavaJobs.push({ label: pl.label, rough, finish, zBottom: T - depth, zTop: T + 0.2 });

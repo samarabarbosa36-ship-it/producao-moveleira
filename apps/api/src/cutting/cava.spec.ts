@@ -55,7 +55,7 @@ const door = (side: string, start: number, end: number, at = { x: 0, y: 0 }) => 
 describe('puxador cava', () => {
   it('porta esquerda: mesmos cortes do Aspire (desbaste T16 e acabamento T5)', () => {
     const aspire = cuts(readFileSync(join(__dirname, '../../test/fixtures/gcode/aspire-cava-esquerda.nc'), 'utf8'));
-    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [door('esquerda', 50, 50)] }, MACHINE, LACUT_DEFAULTS);
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [door('esquerda', 29.9, 29.9)] }, MACHINE, LACUT_DEFAULTS);
     expect(r.errors).toEqual([]);
     expect(r.stats.cavas).toBe(1);
     const ours = cuts(r.lines.join('\n'));
@@ -69,8 +69,8 @@ describe('puxador cava', () => {
     const c = cuts(r.lines.join('\n'));
     const t16 = c.filter((m) => m.t === 16);
     // Porta em X 500..900 (largura) e Y 300..1470 (comprimento); centro a 45 mm da borda direita = X 855.
-    expect(t16[1]).toEqual({ t: 16, x: 855, y: 400, z: 5.2 });
-    expect(Math.max(...t16.map((m) => m.y))).toBeCloseTo(1470 + 26, 3); // rente: a volta passa 26 mm da ponta
+    expect(t16[1]).toEqual({ t: 16, x: 855, y: 420.1, z: 5.2 }); // vetor a 100 mm: linha de centro a 120,1
+    expect(Math.max(...t16.map((m) => m.y))).toBeCloseTo(1470 + 50 - 20.1 + 26, 3); // rente: vetor começa 50 mm fora da peça
   });
 
   it('não faz a cava rente se a ferramenta chegaria na peça vizinha', () => {
@@ -87,8 +87,18 @@ describe('puxador cava', () => {
     const door2 = { ...door('baixo', 100, 100, { x: 0, y: 0 }), pieceLengthMm: 600, pieceWidthMm: 1000 };
     const ok = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [{ ...door2, xMm: 100, yMm: 100 }] }, MACHINE, LACUT_DEFAULTS);
     const t16 = cuts(ok.lines.join('\n')).filter((m) => m.t === 16);
-    // Peça sem giro: X da máquina = largura (lx), Y = comprimento (ly). Linha de centro em ly 45 → Y 145, de lx 100 a 900.
-    expect(t16[1]).toMatchObject({ x: 200, y: 145 });
+    // Peça sem giro: X da máquina = largura (lx), Y = comprimento (ly). Linha de centro em ly 45 → Y 145.
+    expect(t16[1]).toMatchObject({ x: 220.1, y: 145 }); // vetor a 100 mm da ponta: linha de centro a 120,1
     expect(t16.slice(0, 11).map((m) => m.y).every((y) => Math.abs(y - 145) < 0.5)).toBe(true);
+  });
+  it('cava curta rente (print do Michael 10/12): vetor de 100 mm que começa 50 mm fora da peça, 50 mm na peça', () => {
+    const d = { ...door('esquerda', 0, 0, { x: 200, y: 300 }), machining: { cavas: [{ side: 'esquerda', start: 0, end: 0, length: 50 }] } };
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [d] }, MACHINE, LACUT_DEFAULTS);
+    expect(r.errors).toEqual([]);
+    expect(r.stats.cavas).toBe(1);
+    const t5 = cuts(r.lines.join('\n')).filter((m) => m.t === 5);
+    // Peça começa em Y 200 (ponta de baixo): o vetor da T5 vai de Y 150 a Y 250.
+    expect(Math.min(...t5.map((m) => m.y))).toBeCloseTo(150, 3);
+    expect(Math.max(...t5.map((m) => m.y))).toBeCloseTo(250, 3);
   });
 });

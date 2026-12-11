@@ -62,10 +62,13 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
   const L = Number(piece.lengthMm);
   const W = Number(piece.widthMm);
   const T = Number(piece.thicknessMm);
-  const [cavas, setCavas] = useState<{ side: CavaSide; start: string; end: string }[]>(() => cavasOf(piece.machining).map((c) => ({ side: c.side, start: String(c.start), end: String(c.end) })));
-  const cavaNums = cavas.map((c) => ({ side: c.side, start: Number(c.start.replace(',', '.')) || 0, end: Number(c.end.replace(',', '.')) || 0 }));
+  type CavaDraft = { side: CavaSide; start: string; end: string; length: string };
+  const toDraft = (m: any): CavaDraft[] => cavasOf(m).map((c) => ({ side: c.side, start: String(c.start), end: String(c.end ?? 0), length: c.length ? String(c.length) : '' }));
+  const [cavas, setCavas] = useState<CavaDraft[]>(() => toDraft(piece.machining));
+  const numOf = (v: string) => Number(v.replace(',', '.')) || 0;
+  const cavaNums: Cava[] = cavas.map((c) => ({ side: c.side, start: numOf(c.start), end: c.length.trim() ? 0 : numOf(c.end), ...(c.length.trim() && numOf(c.length) > 0 ? { length: numOf(c.length) } : {}) }));
   const draft = fromOps(ops, invert, cavaNums);
-  const setCava = (i: number, patch: Partial<{ side: CavaSide; start: string; end: string }>) => { setCavas(cavas.map((c, k) => (k === i ? { ...c, ...patch } : c))); setDirty(true); setOk(false); };
+  const setCava = (i: number, patch: Partial<CavaDraft>) => { setCavas(cavas.map((c, k) => (k === i ? { ...c, ...patch } : c))); setDirty(true); setOk(false); };
 
   const set = (key: number, patch: Partial<Op>) => { setOps(ops.map((o) => (o.key === key ? { ...o, ...patch } : o))); setDirty(true); setOk(false); };
   const next = () => Math.max(0, ...ops.map((o) => o.key)) + 1;
@@ -169,7 +172,7 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
             </select>
           )}
           <span style={{ flex: 1 }} />
-          {dirty && <button onClick={() => { setOps(toOps(piece.machining)); setCavas(cavasOf(piece.machining).map((c) => ({ side: c.side, start: String(c.start), end: String(c.end) }))); setDirty(false); }}>Desfazer</button>}
+          {dirty && <button onClick={() => { setOps(toOps(piece.machining)); setCavas(toDraft(piece.machining)); setDirty(false); }}>Desfazer</button>}
           <button className="primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Salvando…' : 'Salvar usinagens'}</button>
         </div>
       )}
@@ -179,7 +182,9 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
             <b>Puxador cava</b>
             <p className="muted small" style={{ margin: '2px 0 8px' }}>
               Mesmo caminho do Aspire: desbaste com a T16 (fresa 8 mm) e acabamento com a T5 (cava), fundo de 9,8 mm, centro a 45 mm da borda.
-              Porta vista em pé, face de cima, como no Aspire. Distância de cada ponta em mm (50, 100, 150, 200…); 0 = rente, a cava sai pela ponta.
+              Porta vista em pé, face de cima, como no Aspire. Medidas do vetor da cava, como no Aspire (mm). 0 = rente: o caminho
+              começa 50 mm fora da peça para a fresa não estragar a peça (precisa de espaço livre do lado). Comprimento: quanto da
+              cava fica na peça; em branco = vai até a distância da outra ponta.
             </p>
             {cavaNums.map((c, i) => (
               <div key={i} className="cava-row">
@@ -188,13 +193,17 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
                 </select>
                 <span className="small">{c.side === 'esquerda' || c.side === 'direita' ? 'da ponta de baixo' : 'do lado esquerdo'}</span>
                 <input value={cavas[i].start} disabled={!canEdit} inputMode="decimal" style={{ width: 70 }} onChange={(e) => setCava(i, { start: e.target.value })} />
-                <span className="small">{c.side === 'esquerda' || c.side === 'direita' ? 'da ponta de cima' : 'do lado direito'}</span>
-                <input value={cavas[i].end} disabled={!canEdit} inputMode="decimal" style={{ width: 70 }} onChange={(e) => setCava(i, { end: e.target.value })} />
+                <span className="small">comprimento</span>
+                <input value={cavas[i].length} disabled={!canEdit} inputMode="decimal" placeholder="até a ponta" style={{ width: 90 }} onChange={(e) => setCava(i, { length: e.target.value })} />
+                {!cavas[i].length.trim() && <>
+                  <span className="small">{c.side === 'esquerda' || c.side === 'direita' ? 'da ponta de cima' : 'do lado direito'}</span>
+                  <input value={cavas[i].end} disabled={!canEdit} inputMode="decimal" style={{ width: 70 }} onChange={(e) => setCava(i, { end: e.target.value })} />
+                </>}
                 <span className="small muted">mm</span>
                 {canEdit && <button className="link" onClick={() => { setCavas(cavas.filter((_, k) => k !== i)); setDirty(true); setOk(false); }}>tirar</button>}
               </div>
             ))}
-            {canEdit && cavas.length < 4 && <button onClick={() => { setCavas([...cavas, { side: 'direita', start: '50', end: '50' }]); setDirty(true); setOk(false); }}>+ Puxador cava</button>}
+            {canEdit && cavas.length < 4 && <button onClick={() => { setCavas([...cavas, { side: 'direita', start: '50', end: '50', length: '' }]); setDirty(true); setOk(false); }}>+ Puxador cava</button>}
           </div>
           {cavaNums.length > 0 && W > 0 && L > 0 && (
             <svg className="cava-door" viewBox={`-10 -10 ${W + 20} ${L + 20}`} preserveAspectRatio="xMidYMid meet" aria-label="Porta em pé com a cava">

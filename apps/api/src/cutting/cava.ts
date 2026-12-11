@@ -13,7 +13,10 @@
  *   5000 (acabamento).
  * Tudo isso é configurável em Máquina e ferramentas > usinagem.
  *
- * A distância de cada ponta (de baixo e de cima) é escolhida em cada porta. 0 = rente: a cava sai pela ponta.
+ * Medidas como o Michael desenha no Aspire (10/12): o vetor da cava é o retângulo da T5 (40,2 mm de largura) e as
+ * distâncias e o comprimento são desse vetor. Distância de cada ponta escolhida em cada porta; 0 = rente: o vetor
+ * começa 50 mm fora da peça "para a fresa não estragar a peça" (no print do Michael, cava de 100 mm em que só 50
+ * ficam na peça). Comprimento (opcional) = quanto da cava fica na peça, a partir da ponta de baixo/esquerda.
  */
 export type Pt = [number, number];
 
@@ -26,11 +29,14 @@ export interface Cava {
   start: number;
   /** Lateral: da ponta de cima (Y L). Em cima/embaixo: do lado direito (X W). */
   end: number;
+  /** Comprimento da cava na peça, a partir de start (mm). Vazio = vai até `end` da outra ponta. */
+  length?: number;
 }
 
 export interface CavaSettings {
   cavaEdgeMm: number; // linha de centro até a borda (Aspire: 45)
-  cavaEndOffsetMm: number; // ponta da linha de centro = distância escolhida + este valor
+  cavaEndOffsetMm: number; // ajuste extra nas pontas da linha de centro (0 = medida igual ao vetor do Aspire)
+  cavaRenteOutMm: number; // cava rente: o vetor começa este tanto fora da peça (Michael: 50)
   cavaDepthMm: number; // fundo abaixo do topo (Aspire: 9,8)
   cavaRoughTool: number; // T do desbaste (fábrica: 16, fresa 8x32)
   cavaFinishTool: number; // T do acabamento (fábrica: 5, cava)
@@ -43,6 +49,7 @@ export interface CavaSettings {
 export const CAVA_DEFAULTS: CavaSettings = {
   cavaEdgeMm: 45,
   cavaEndOffsetMm: 0,
+  cavaRenteOutMm: 50,
   cavaDepthMm: 9.8,
   cavaRoughTool: 16,
   cavaFinishTool: 5,
@@ -64,8 +71,11 @@ export function cavasOf(machining: unknown): Cava[] {
   const list = Array.isArray(m.cavas) ? m.cavas : [];
   return list
     .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
-    .map((c) => ({ side: c.side as CavaSide, start: Number(c.start), end: Number(c.end) }))
-    .filter((c) => CAVA_SIDES.includes(c.side) && Number.isFinite(c.start) && Number.isFinite(c.end));
+    .map((c) => {
+      const len = c.length === null || c.length === undefined || c.length === '' ? undefined : Number(c.length);
+      return { side: c.side as CavaSide, start: Number(c.start), end: Number(c.end ?? 0), ...(len !== undefined ? { length: len } : {}) };
+    })
+    .filter((c) => CAVA_SIDES.includes(c.side) && Number.isFinite(c.start) && Number.isFinite(c.end) && (c.length === undefined || Number.isFinite(c.length)));
 }
 
 /**
@@ -76,8 +86,13 @@ export function cavasOf(machining: unknown): Cava[] {
 export function cavaPaths(c: Cava, W: number, L: number, s: CavaSettings) {
   const along = c.side === 'esquerda' || c.side === 'direita' ? L : W;
   const across = c.side === 'esquerda' || c.side === 'direita' ? W : L;
-  const u0 = c.start + s.cavaEndOffsetMm;
-  const u1 = along - c.end - s.cavaEndOffsetMm;
+  // Vetor da cava (retângulo da T5) ao longo da porta: de a até b. Rente = começa/termina fora da peça.
+  const out = s.cavaRenteOutMm;
+  const a = c.start > 0 ? c.start : -out;
+  const b = c.length !== undefined && c.length > 0 ? c.start + c.length : c.end > 0 ? along - c.end : along + out;
+  const f0 = s.cavaFinishOffsetMm + s.cavaEndOffsetMm;
+  const u0 = a + f0;
+  const u1 = b - f0;
   // Porta em pé como no Aspire (X = largura, Y = comprimento): esquerda perto de X 0, direita perto de X W,
   // embaixo perto de Y 0, em cima perto de Y L.
   // Em cima/embaixo o giro leva v para ly = L − v: a de cima fica em v = borda, a de baixo em v = L − borda.

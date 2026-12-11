@@ -4,6 +4,7 @@ import { ErrorBox } from './ui';
 import MachiningView from './MachiningView';
 import { Cava, CAVA_SIDE_LABEL, CavaSide, cavaBox, cavasOf } from './cava';
 import CamEditor, { CamDesign, CAM_TYPE_LABEL } from './cam/CamEditor';
+import AspireNcBox from './cam/AspireNcBox';
 
 /**
  * Editar as usinagens da peça. O arquivo (Speedy/Dinabox) guarda em cm; aqui tudo aparece em mm.
@@ -188,6 +189,7 @@ export default function MachiningEditor({ lotId, piece, canEdit, onSaved }: { lo
           <button className="primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Salvando…' : 'Salvar usinagens'}</button>
         </div>
       )}
+      <AspireNcBox lotId={lotId} piece={piece} canEdit={canEdit} />
       <div className="cava-box cam-box">
         <div className="row" style={{ gap: 12, alignItems: 'center' }}>
           <div style={{ flex: 1 }}>

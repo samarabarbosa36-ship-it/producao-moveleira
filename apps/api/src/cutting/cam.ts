@@ -183,7 +183,9 @@ export function camToolpath(design: CamDesign, tp: CamToolpath, tools: CamTool[]
     if (closed.length) {
       const reg = region(closed);
       const off = offset(reg, tp.side === 'dentro' ? -r : r);
-      if (!off.length) warnings.push(`${tp.name}: o vetor é menor que a ferramenta; nada a cortar por dentro.`);
+      const hint = 'Para a ferramenta andar em cima do vetor (como a cava com a T5 no Aspire), use lado "sobre a linha".';
+      if (!off.length) warnings.push(`${tp.name}: o vetor é estreito demais para a ferramenta de Ø ${tool.diameterMm} mm andar por dentro; nada foi cortado. ${hint}`);
+      else if (tp.side === 'dentro' && !offset(reg, -(r + 1)).length) warnings.push(`${tp.name}: a ferramenta de Ø ${tool.diameterMm} mm quase não cabe por dentro do vetor; ela só vai e volta no meio. ${hint}`);
       paths.push(...off.map((p) => {
         const cw = clockwise(fromC(p));
         return { pts: tp.side === 'dentro' ? [...cw].reverse() : cw, closed: true };

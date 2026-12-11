@@ -1,3 +1,4 @@
+import { ncPreview, parseAspireNc } from './aspire-nc';
 import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { GrainDirection, LotStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
@@ -154,6 +155,7 @@ export class CutPlansService {
                   select: {
                     id: true, externalId: true, pieceCode: true, name: true, lengthMm: true, widthMm: true,
                     moduleCode: true, furnitureName: true, edgeTop: true, edgeLeft: true, edgeRight: true, edgeBottom: true, machining: true, thicknessMm: true,
+                    nc: { select: { content: true } },
                   },
                 },
               },
@@ -172,7 +174,12 @@ export class CutPlansService {
     // Formato real: contorno (para o desenho) e retângulos ocupados (para mover peças na tela), no sistema da chapa.
     const sheets = plan.sheets.map((sh) => ({
       ...sh,
-      placements: sh.placements.map((pl) => {
+      placements: sh.placements.map((plRaw) => {
+        // Programa do Aspire: só as linhas de corte (sistema da peça: X = largura, Y = comprimento) para o desenho.
+        const { nc, ...pieceRest } = plRaw.piece;
+        const ncPaths = nc ? ncPreview(parseAspireNc(nc.content, Number(plRaw.piece.thicknessMm)), Number(plRaw.piece.thicknessMm), 600)
+          .flatMap((q) => q.paths.map((path) => path.map(([a, b]) => [Math.round(a * 10) / 10, Math.round(b * 10) / 10]))) : null;
+        const pl = { ...plRaw, piece: { ...pieceRest, ncPaths } };
         const shape = shapeOf(pl.piece);
         if (!shape) return pl;
         const L = Number(pl.piece.lengthMm), W = Number(pl.piece.widthMm), x = Number(pl.xMm), y = Number(pl.yMm);

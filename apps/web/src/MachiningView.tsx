@@ -64,13 +64,16 @@ export function holeSizeClass(dMm: number): 'small' | 'medium' | 'large' {
 }
 const HOLE_SCALE = { small: 1, medium: 1.9, large: 3 };
 
-export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0, sized }: { machining: any; face: 'A' | 'B'; L: number; W: number; strokeMm: number; minR?: number; sized?: boolean }) {
+export function MachiningShapes({ machining, face, L, W, strokeMm, minR = 0, sized, ncPaths }: { machining: any; face: 'A' | 'B'; L: number; W: number; strokeMm: number; minR?: number; sized?: boolean; ncPaths?: number[][][] | null }) {
   const ops = machining && typeof machining === 'object' && Array.isArray(machining[face]) ? machining[face] : [];
   const cavas = face === 'A' ? cavasOf(machining) : [];
   const cam = face === 'A' ? camShapes(machining) : [];
-  if (!ops.length && !cavas.length && !cam.length) return null;
+  // Programa do Aspire: X = largura (lx), Y = comprimento (ly); no desenho X = comprimento, Y = largura.
+  const nc = face === 'A' && Array.isArray(ncPaths) ? ncPaths : [];
+  if (!ops.length && !cavas.length && !cam.length && !nc.length) return null;
   return (
     <>
+      {nc.map((q, i) => <polyline key={`nc${i}`} points={q.map(([x, y]) => `${y},${x}`).join(' ')} strokeWidth={strokeMm * 1.5} className="mop aspire" />)}
       {cam.map((c, i) => <polyline key={`cam${i}`} points={c.points} strokeWidth={strokeMm} className="mop cam" />)}
       {cavas.map((c, i) => {
         const b = cavaBox(c, L, W);

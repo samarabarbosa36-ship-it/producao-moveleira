@@ -90,4 +90,12 @@ describe('programa do Aspire na peça', () => {
     expect(r.stats.aspire).toBe(0);
     expect(r.warnings.join(' ')).toMatch(/programa do Aspire \(T16\).*vizinha/);
   });
+
+  it('cava entre duas portas (sobre a borda da peça) na beira da chapa: pula e diz que é a beira', () => {
+    // Pedido do Michael 11/12: "PUXADOR CAVA DUAS PORTAS", linha em X0 de baixo até 1100; peça encostada no refilo.
+    const nc = 'T16M6\nS20000M3\nG0X0Y-50\nG1Z5.2F2500\nG1Y1100F5000\nG0Z65.2\nM30';
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl(nc, { x: 0, y: 0 })] }, MACHINE, LACUT_DEFAULTS);
+    expect(r.stats.aspire).toBe(0);
+    expect(r.warnings.join(' ')).toMatch(/passa da borda da peça e sairia da área da máquina/);
+  });
 });

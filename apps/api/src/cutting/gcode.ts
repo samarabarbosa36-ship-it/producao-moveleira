@@ -832,7 +832,9 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
             prev = [m.x, m.y];
           }
           if (cutting.length && !clearOfOthers(cutting, tl.diameterMm / 2, self)) {
-            skip(pl.label, `programa do Aspire (T${seg.tool}): a ferramenta passaria da peça e chegaria na vizinha ou sairia da chapa; o programa inteiro não foi feito.`);
+            const r = tl.diameterMm / 2;
+            const offMachine = cutting.some(([x, y]) => x - r < -EPS || y - r < -EPS || x + r > machine.axisXMm + EPS || y + r > machine.axisYMm + EPS);
+            skip(pl.label, `programa do Aspire (T${seg.tool}): a ferramenta passa da borda da peça e ${offMachine ? 'sairia da área da máquina (a peça está na beira da chapa)' : 'chegaria na peça vizinha'}; o programa inteiro não foi feito. Deixe esse lado da peça livre no plano (mova a peça).`);
             ok = false;
             break;
           }

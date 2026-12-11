@@ -1479,3 +1479,5 @@ circle.cam-cut { stroke: none; }
 .cam-tp { border: 1px solid var(--border); border-left: 4px solid; border-radius: 6px; padding: 6px 8px; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .cam-tp select { width: 100%; }
 .cam-box { margin-top: 10px; }
+polyline.mop.aspire { fill: none; stroke: #7048e8; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.hole-legend .aspire-swatch { display: inline-block; width: 18px; height: 0; border-top: 3px solid #7048e8; vertical-align: middle; margin-right: 4px; }

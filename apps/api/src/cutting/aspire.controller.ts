@@ -29,6 +29,20 @@ export class AspireController {
     if (b && (b.x0 < -30 || b.y0 < -30 || b.x1 > W + 30 || b.y1 > L + 30)) {
       warnings.push(`Corta fora da peça (X ${Math.round(b.x0)} a ${Math.round(b.x1)}, Y ${Math.round(b.y0)} a ${Math.round(b.y1)}; peça ${W} × ${L}). Confira se a peça foi desenhada no Aspire com o canto de baixo à esquerda em X0 Y0, X = largura.`);
     }
+    // Onde a ferramenta (raio cheio) passa da borda da peça: no G-code da chapa só sai com esse lado livre.
+    const sides: string[] = [];
+    const prev = ncPreview(parsed, T, 1e9);
+    let out = { esquerda: 0, direita: 0, baixo: 0, cima: 0 };
+    for (const seg of prev) {
+      const r = (tools.find((t) => t.number === seg.tool)?.diameterMm ?? 0) / 2;
+      for (const q of seg.paths) for (const [x, y] of q) {
+        out = { esquerda: Math.max(out.esquerda, r - x), direita: Math.max(out.direita, x + r - W), baixo: Math.max(out.baixo, r - y), cima: Math.max(out.cima, y + r - L) };
+      }
+    }
+    for (const [k, v] of Object.entries(out)) if (v > 0.5) sides.push(`${Math.round(v)} mm na ${k === 'baixo' ? 'borda de baixo' : k === 'cima' ? 'borda de cima' : `borda da ${k}`}`);
+    if (sides.length) {
+      warnings.push(`A ferramenta passa da peça (${sides.join(', ')}). No G-code da chapa o programa só sai se esse lado da peça estiver livre no plano (sem peça vizinha e sem a beira da chapa); senão ele é pulado com aviso.`);
+    }
     return {
       fileName,
       errors: parsed.errors,

@@ -16,6 +16,7 @@ const MACHINE: GcodeMachine = {
   ],
 };
 const ESQ = readFileSync(join(__dirname, '../../test/fixtures/gcode/aspire-cava-esquerda.nc'), 'utf8');
+const DIR = readFileSync(join(__dirname, '../../test/fixtures/gcode/aspire-cava-direita.nc'), 'utf8');
 
 type M = { t: number | null; g: number; x: number; y: number; z: number };
 function cuts(text: string, from = 0) {
@@ -97,5 +98,31 @@ describe('programa do Aspire na peça', () => {
     const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl(nc, { x: 0, y: 0 })] }, MACHINE, LACUT_DEFAULTS);
     expect(r.stats.aspire).toBe(0);
     expect(r.warnings.join(' ')).toMatch(/passa da borda da peça e sairia da área da máquina/);
+  });
+
+  it('troca de ferramenta sem subir (porta direita do Aspire): nunca anda no rápido abaixo do topo', () => {
+    // No .nc da direita a T16 termina em Z5.2, vem "T5M6" e depois "G0X334.9Y29.9" sem Z: a troca da máquina sobe.
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl(DIR, { x: 300, y: 500 })] }, MACHINE, LACUT_DEFAULTS);
+    expect(r.errors).toEqual([]);
+    expect(r.stats.aspire).toBe(2); // um trecho por ferramenta (T16 e T5)
+    let z = 50;
+    let x = '', y = '';
+    for (const line of r.lines) {
+      if (/^\(/.test(line)) continue;
+      const g0 = /^G0\b/.test(line);
+      const nz = /Z(-?[\d.]+)/.exec(line), nx = /X(-?[\d.]+)/.exec(line), ny = /Y(-?[\d.]+)/.exec(line);
+      const moved = (nx && nx[1] !== x) || (ny && ny[1] !== y);
+      if (g0 && moved) expect(Math.min(z, nz ? Number(nz[1]) : z)).toBeGreaterThanOrEqual(15);
+      if (nz) z = Number(nz[1]);
+      if (nx) x = nx[1];
+      if (ny) y = ny[1];
+    }
+  });
+
+  it('recusa rápido (G0) andando dentro da peça e corte sem Z depois da troca', () => {
+    const rapid = 'T16M6\nS20000M3\nG0Z65\nG0X100Y100\nG1Z5F2500\nG0X200Y100\nM30';
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl(rapid, { x: 300, y: 500 })] }, MACHINE, LACUT_DEFAULTS);
+    expect(r.errors.join(' ')).toMatch(/rápido \(G0\) com a ferramenta abaixo do topo/);
+    expect(parseAspireNc('T16M6\nS20000M3\nG1X10Y10F2000\nM30', 15).errors.join(' ')).toMatch(/sem dizer o Z/);
   });
 });

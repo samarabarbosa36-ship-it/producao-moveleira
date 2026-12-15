@@ -546,7 +546,7 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
   // Desenho de usinagem (estilo Aspire): um trabalho por percurso de cada peça, já no sistema da máquina.
   const camJobs: { label: string; res: CamResult; passes: { z: number; paths: Pt[][] }[] }[] = [];
   // Programa do Aspire de cada peça: trechos por ferramenta, já no sistema da máquina.
-  const ncJobs: { label: string; tool: GcodeTool; rpm: number; moves: NcMove[] }[] = [];
+  const ncJobs: { label: string; tool: GcodeTool; rpm: number; moves: NcMove[]; top: number }[] = [];
   const contourTool = machine.contourTool ?? router;
   const skip = (label: string, why: string) => {
     stats.skipped++;
@@ -838,7 +838,7 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
             ok = false;
             break;
           }
-          jobs.push({ label: pl.label, tool: tl, rpm: seg.rpm ?? tl.rpm, moves });
+          jobs.push({ label: pl.label, tool: tl, rpm: seg.rpm ?? tl.rpm, moves, top: T });
         }
         if (ok) ncJobs.push(...jobs);
         for (const wmsg of parsed.warnings) warnings.push(`${pl.label}: programa do Aspire: ${wmsg}`);
@@ -1066,7 +1066,19 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       for (const j of group) {
         w.raw(`(${j.label.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()} - Aspire)`);
         w.move(0, { z: s.safeZ });
+        let zNow = s.safeZ;
         for (const m of j.moves) {
+          if (!Number.isFinite(m.z)) {
+            // Depois da troca o arquivo ainda não disse o Z: anda na altura segura em que já está.
+            w.move(0, { x: m.x, y: m.y });
+            continue;
+          }
+          // Trava: rápido (G0) andando em X/Y com a ferramenta abaixo do topo da peça bateria na chapa.
+          if (m.g === 0 && Math.min(zNow, m.z) < j.top + EPS && (fmt(m.x) !== w.x || fmt(m.y) !== w.y)) {
+            errors.push(`${j.label}: programa do Aspire anda no rápido (G0) com a ferramenta abaixo do topo da peça (Z${fmt(Math.min(zNow, m.z))}); confira o arquivo no Aspire.`);
+            break;
+          }
+          zNow = m.z;
           if (m.g === 0 || m.g === 1) {
             w.move(m.g, { x: m.x, y: m.y, z: m.z }, m.f);
             continue;

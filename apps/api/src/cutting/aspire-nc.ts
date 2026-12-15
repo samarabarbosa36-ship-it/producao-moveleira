@@ -48,6 +48,9 @@ export function parseAspireNc(text: string, T: number): ParsedNc {
   const segments: NcSegment[] = [];
   let cur: NcSegment | null = null;
   let x = 0, y = 0, z = 0, f: number | undefined;
+  // Altura depois da troca de ferramenta: desconhecida até o arquivo dizer um Z. O Aspire às vezes troca a
+  // ferramenta direto do fundo do corte (sem subir) e manda "G0 X Y" antes do Z; a troca na máquina sobe sozinha.
+  let zKnown = false;
   let motion: 0 | 1 | 2 | 3 | null = null;
   let pendingS: number | null = null;
   let minZ = Infinity;
@@ -79,6 +82,7 @@ export function parseAspireNc(text: string, T: number): ParsedNc {
           else {
             cur = { tool: t, rpm: null, moves: [] };
             segments.push(cur);
+            zKnown = false;
           }
         } else if (!IGNORED_M.has(v)) unknown.add(`M${v}`);
       } else if (k === 'S') pendingS = v;
@@ -98,6 +102,7 @@ export function parseAspireNc(text: string, T: number): ParsedNc {
       if (nz !== undefined) z = nz;
       return;
     }
+    if (nz !== undefined) zKnown = true;
     if (motion === null) {
       errors.push(`Linha ${n + 1}: movimento sem G0/G1/G2/G3.`);
       return;
@@ -106,7 +111,16 @@ export function parseAspireNc(text: string, T: number): ParsedNc {
     x = nx ?? x;
     y = ny ?? y;
     z = nz ?? z;
-    const mv: NcMove = { g: motion, x, y, z };
+    const mv: NcMove = { g: motion, x, y, z: zKnown ? z : Infinity };
+    if (!zKnown) {
+      // Sem Z conhecido só vale andar no rápido (fica na altura segura); cortar assim seria adivinhar a altura.
+      if (motion !== 0) {
+        errors.push(`Linha ${n + 1}: corte depois da troca de ferramenta sem dizer o Z.`);
+        return;
+      }
+      (cur as NcSegment).moves.push(mv);
+      return;
+    }
     if (motion !== 0) {
       if (f === undefined) errors.push(`Linha ${n + 1}: corte sem avanço (F).`);
       mv.f = f;

@@ -25,6 +25,13 @@ export class AspireController {
     });
     const warnings = [...parsed.warnings];
     for (const t of tools) if (!t.name) warnings.push(`A T${t.number} não está cadastrada com essa posição em Máquina e ferramentas: o G-code da chapa vai dar erro até cadastrar.`);
+    for (const seg of ncPreview(parsed, T, 1e9)) {
+      const t = (machine.tools ?? []).find((x) => x.number === seg.tool);
+      const moves = seg.paths.some((q) => q.some(([x, y]) => Math.abs(x - q[0][0]) > 0.01 || Math.abs(y - q[0][1]) > 0.01));
+      if (t && (t.type === 'BROCA' || t.shape === 'BROCA') && moves) {
+        warnings.push(`O programa anda de lado cortando com a T${seg.tool}, mas a T${seg.tool} da máquina é "${t.name}" (broca): o G-code da chapa vai dar erro. Confira o número da ferramenta no Aspire.`);
+      }
+    }
     const b = parsed.cutBox;
     if (b && (b.x0 < -30 || b.y0 < -30 || b.x1 > W + 30 || b.y1 > L + 30)) {
       warnings.push(`Corta fora da peça (X ${Math.round(b.x0)} a ${Math.round(b.x1)}, Y ${Math.round(b.y0)} a ${Math.round(b.y1)}; peça ${W} × ${L}). Confira se a peça foi desenhada no Aspire com o canto de baixo à esquerda em X0 Y0, X = largura.`);

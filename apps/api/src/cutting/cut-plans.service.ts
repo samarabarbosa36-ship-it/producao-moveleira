@@ -245,8 +245,8 @@ export class CutPlansService {
   private async compute(lotId: string, body: any) {
     const strategy = (STRATEGIES.find((x) => x.key === body?.strategy)?.key ?? 'min') as Strategy;
     const alternative = Math.min(3, Math.max(1, Math.floor(Number(body?.alternative) || 1)));
-    const minOffcutLength = num(body, 'minOffcutLengthMm', { min: 0 }) ?? 0;
-    const minOffcutWidth = num(body, 'minOffcutWidthMm', { min: 0 }) ?? 0;
+    const bodyMinL = num(body, 'minOffcutLengthMm', { min: 0 });
+    const bodyMinW = num(body, 'minOffcutWidthMm', { min: 0 });
     const notes = str(body, 'notes', { max: 1000 });
     const useStock = bool(body, 'useOffcuts') === true;
     // Encaixe pelo formato real (peças em L, canto cortado). Ligado se não vier nada.
@@ -309,6 +309,9 @@ export class CutPlansService {
       margin: Math.max(machine ? Number(machine.marginMm) : 0, router / 2),
       kerf: Math.max(machine ? Number(machine.kerfMm) : 0, router),
     };
+    // Sobra mínima: a que veio da tela; se não veio, a da máquina (sem isso toda tira de 28 mm virava retalho).
+    const minOffcutLength = bodyMinL ?? (machine ? Number(machine.minOffcutLengthMm) : 0);
+    const minOffcutWidth = bodyMinW ?? (machine ? Number(machine.minOffcutWidthMm) : 0);
     const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, useShapes, strategy, alternative, shapedPieces: shaped, materials: [] as unknown[] };
     const sheets: Prisma.CutPlanSheetCreateWithoutPlanInput[] = [];
     const usedStock: string[] = [];

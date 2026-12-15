@@ -20,6 +20,23 @@ export function doneListMonth(name: string): Date | null {
   return new Date(Date.UTC(year, month - 1, 15));
 }
 
+/** Data em que o cartão foi criado no Trello (os 8 primeiros dígitos do id são o horário em segundos). */
+export function trelloCreatedAt(id: string | null | undefined): Date | null {
+  if (!id || !/^[0-9a-f]{24}$/i.test(id)) return null;
+  return new Date(parseInt(id.slice(0, 8), 16) * 1000);
+}
+
+/**
+ * Mês de conclusão pelo nome da lista ("Concluídos 10/2019"), mas só se o cartão já existia nesse mês:
+ * a equipe às vezes joga um cartão novo numa lista antiga de concluídos, e aí ele ficaria "concluído em 2019".
+ */
+export function doneMonthFor(listName: string, trelloId: string | null | undefined): Date | null {
+  const m = doneListMonth(listName);
+  const created = trelloCreatedAt(trelloId);
+  if (m && created && m.getTime() < Date.UTC(created.getUTCFullYear(), created.getUTCMonth(), 1)) return null;
+  return m;
+}
+
 /** "PROJETO EXECUTIVO (VITTOR)" -> nome "PROJETO EXECUTIVO", responsáveis ["VITTOR"]. */
 export function splitListName(name: string): { name: string; owners: string[] } {
   const owners: string[] = [];

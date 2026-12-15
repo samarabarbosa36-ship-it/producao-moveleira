@@ -1,5 +1,5 @@
 import { functionsFromText } from '../src/board/board.service';
-import { dinaboxFromText, doneListMonth, isDoneList, isTemplateDesc, splitListName } from '../src/board/trello';
+import { dinaboxFromText, doneListMonth, doneMonthFor, isDoneList, isTemplateDesc, splitListName } from '../src/board/trello';
 
 describe('Quadro de projetos: leitura do Trello e da equipe', () => {
   it('reconhece as funções escritas pelo Michael', () => {
@@ -26,6 +26,10 @@ describe('Quadro de projetos: leitura do Trello e da equipe', () => {
     expect(isDoneList('Pendencias Financeiras')).toBe(false);
     expect(doneListMonth('Concluído em 11/26')!.toISOString().slice(0, 7)).toBe('2026-11');
     expect(doneListMonth('conlcuido 07/222')!.toISOString().slice(0, 7)).toBe('2022-07');
+    // Cartão criado em 2026 jogado na lista antiga "Concluídos 10/2019": não vale o mês da lista.
+    const id2026 = Math.floor(Date.UTC(2026, 7, 4) / 1000).toString(16) + '0000000000000000';
+    expect(doneMonthFor('Concluídos 10/2019', id2026)).toBeNull();
+    expect(doneMonthFor('Concluído 11/26', id2026)!.toISOString().slice(0, 7)).toBe('2026-11');
     expect(doneListMonth('CONCLUÍDOS 10/2025 R$ CL-268.911,09')!.toISOString().slice(0, 7)).toBe('2025-10');
   });
 

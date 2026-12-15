@@ -222,7 +222,7 @@ export class DinaboxService {
     const actor = await this.board.actor(userId);
     for (const imp of imps) await this.board.projectEvent(imp.project.id, `Lote ${lotCode} criado (${rows.length} peças): vai para a conferência e o plano de corte.`, actor, 'LOTE');
     await this.audit.log({ userId, action: 'criar-lote-dinabox', entity: 'import', entityId: r.id, details: { lote: lotCode, projetos: imps.map((x) => x.project.code), pecas: rows.length } });
-    return { importId: r.id, projectId: imps[0].project.id, pieces: rows.length };
+    return { importId: r.id, projectId: imps[0].project.id, projectIds: imps.map((x) => x.project.id), pieces: rows.length };
   }
 
   /** Projetos que já vieram do Dinabox, com a última busca. */

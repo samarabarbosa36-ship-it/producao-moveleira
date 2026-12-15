@@ -57,7 +57,7 @@ export default function DinaboxProjects() {
     setLot({ ...lot, busy: true, err: null });
     try {
       const r = await api.post('/dinabox/lot', { projectIds: sel, lotCode: lot.code.trim() });
-      nav(`/importacoes/${r.importId}?projeto=${r.projectId}`);
+      nav(`/importacoes/${r.importId}?projeto=${(r.projectIds ?? [r.projectId]).join(',')}`);
     } catch (x) {
       setLot({ ...lot, busy: false, err: (x as Error).message });
     }

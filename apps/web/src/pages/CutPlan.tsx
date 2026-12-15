@@ -542,9 +542,11 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
         const name = pc.name.length > 28 ? `${pc.name.slice(0, 27)}…` : pc.name;
         const sub = [`${pc.externalId}${pc.pieceCode ? ` · ${pc.pieceCode}` : ''}`, name];
         if (flipped) sub.push('VIRADA');
-        const fsNum = Math.min(font * 1.5, short * 0.24, (long * 0.5) / (num.length * 0.6));
         const fsSub = Math.min(font * 0.8, (short * 0.42) / (sub.length * 1.25 + 0.6), (long * 0.86) / (Math.max(...sub.map((t) => t.length)) * 0.56));
         const showSub = fsSub > font * 0.28;
+        // Peça estreita (tira) não mostra código/nome: o número usa quase toda a largura dela, para ler no papel
+        // (Michael 15/12: "ainda está saindo piquininho as peças menores").
+        const fsNum = Math.min(font * 1.5, short * (showSub ? 0.24 : 0.8), (long * 0.5) / (num.length * 0.6));
         const fsDim = Math.min(baseFont * 0.85, r.sw * 0.12, r.sh * 0.12);
         const pad = fsDim * 0.6;
         const full = scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));

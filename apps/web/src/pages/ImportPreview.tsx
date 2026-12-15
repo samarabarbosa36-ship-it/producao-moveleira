@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import ProjectPicker from '../ProjectPicker';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useLoad } from '../hooks';
@@ -386,10 +387,12 @@ function EditRow({ row, fields, importId, onClose, onSaved }: { row: Row; fields
 function ConfirmPanel({ importId, summary }: { importId: string; summary: any }) {
   const nav = useNavigate();
   const projects = useLoad(() => api.get<any[]>('/projects'), []);
-  // Lote criado do Dinabox: o projeto já existe e vem escolhido.
+  // Lote criado do Dinabox: os projetos já existem e vêm escolhidos (um ou vários).
   const [params] = useSearchParams();
-  const [mode, setMode] = useState<'new' | 'existing'>(params.get('projeto') ? 'existing' : 'new');
-  const [projectId, setProjectId] = useState(params.get('projeto') ?? '');
+  const pre = (params.get('projeto') ?? '').split(',').filter(Boolean);
+  // Michael 15/12: lote com vários projetos, ou sem nenhum.
+  const [mode, setMode] = useState<'new' | 'existing' | 'none'>(pre.length ? 'existing' : 'new');
+  const [ids, setIds] = useState<string[]>(pre);
   const [np, setNp] = useState({ code: '', name: '', client: summary.clients.join(', ') });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -398,7 +401,8 @@ function ConfirmPanel({ importId, summary }: { importId: string; summary: any })
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ lotId: string }>(`/imports/${importId}/confirm`, mode === 'existing' ? { projectId } : { newProject: np });
+      const body = mode === 'existing' ? { projectIds: ids } : mode === 'new' ? { newProject: np } : { noProject: true };
+      const r = await api.post<{ lotId: string }>(`/imports/${importId}/confirm`, body);
       nav(`/lotes/${r.lotId}`);
     } catch (e) {
       setError((e as Error).message);
@@ -406,7 +410,7 @@ function ConfirmPanel({ importId, summary }: { importId: string; summary: any })
       setBusy(false);
     }
   };
-  const ready = summary.canConfirm && (mode === 'existing' ? !!projectId : !!np.code.trim() && !!np.name.trim());
+  const ready = summary.canConfirm && (mode === 'existing' ? ids.length > 0 : mode === 'new' ? !!np.code.trim() && !!np.name.trim() : true);
 
   return (
     <div className="panel">
@@ -415,21 +419,19 @@ function ConfirmPanel({ importId, summary }: { importId: string; summary: any })
       {!summary.canConfirm && <div className="alert err">Corrija ou exclua as {summary.errorRows} linha(s) com erro para confirmar.</div>}
       <div className="tabs">
         <button className={mode === 'new' ? 'on' : ''} onClick={() => setMode('new')}>Novo projeto</button>
-        <button className={mode === 'existing' ? 'on' : ''} onClick={() => setMode('existing')}>Projeto existente</button>
+        <button className={mode === 'existing' ? 'on' : ''} onClick={() => setMode('existing')}>Projetos existentes{ids.length ? ` (${ids.length})` : ''}</button>
+        <button className={mode === 'none' ? 'on' : ''} onClick={() => setMode('none')}>Sem projeto</button>
       </div>
-      {mode === 'new' ? (
+      {mode === 'new' && (
         <div className="row">
           <label className="f">Código do projeto (Dinabox)<input value={np.code} onChange={(e) => setNp({ ...np, code: e.target.value })} /></label>
           <label className="f" style={{ flex: 1 }}>Nome do projeto<input value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} /></label>
           <label className="f" style={{ flex: 1 }}>Cliente<input value={np.client} onChange={(e) => setNp({ ...np, client: e.target.value })} /></label>
         </div>
-      ) : (
-        <label className="f">Projeto
-          <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-            <option value="">Selecione…</option>
-            {projects.data?.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}{p.client ? ` · ${p.client}` : ''}</option>)}
-          </select>
-        </label>
+      )}
+      {mode === 'existing' && <ProjectPicker all={projects.data ?? []} ids={ids} setIds={setIds} />}
+      {mode === 'none' && (
+        <p className="muted">O lote fica no projeto "Sem projeto" do sistema (ex.: peças avulsas ou de estoque). Dá para ligar a um projeto depois, na tela do lote.</p>
       )}
       <div style={{ marginTop: 12 }}>
         <button className="primary" disabled={!ready || busy} onClick={confirm}>{busy ? 'Gravando…' : `Confirmar importação de ${summary.activeRows} peças`}</button>

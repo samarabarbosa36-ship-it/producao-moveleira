@@ -134,8 +134,13 @@ export class DamagesController {
             mapping: imp.mapping as Prisma.InputJsonValue, createdById: me.id, confirmedAt: now,
           },
         });
+        // Reposição leva os mesmos projetos do lote de origem.
+        const srcProjects = (await tx.lotProject.findMany({ where: { lotId: src.id }, select: { projectId: true } })).map((x) => x.projectId);
         const lot = await tx.lot.create({
-          data: { code, projectId: src.projectId, client: src.client, status: 'IMPORTADO', importId: newImp.id, sourceLotId: src.id },
+          data: {
+            code, projectId: src.projectId, client: src.client, status: 'IMPORTADO', importId: newImp.id, sourceLotId: src.id,
+            projects: { create: [...new Set([src.projectId, ...srcProjects])].map((projectId) => ({ projectId })) },
+          },
         });
         let row = 2;
         for (const dm of damages) {

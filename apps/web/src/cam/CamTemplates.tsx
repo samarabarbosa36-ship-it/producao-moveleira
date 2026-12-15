@@ -34,7 +34,6 @@ export default function CamTemplates() {
     <div>
       <div className="page-head">
         <div>
-          <div className="crumb"><Link to="/lotes">Lotes</Link> › Modelos de desenho</div>
           <h1>Modelos de desenho</h1>
           <p className="muted">Desenhos de usinagem prontos (cava, puxador, chanfro), como no Aspire. Na peça, abra o desenho e use "Inserir modelo": ele se ajusta ao tamanho da peça pela âncora escolhida.</p>
         </div>

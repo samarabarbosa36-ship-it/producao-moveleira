@@ -5,7 +5,7 @@ import { AuditService } from '../common/audit.service';
 import { BoardService } from './board.service';
 import { BoardEventsService } from './board-events.service';
 import { TrelloFilesService } from './trello-files.service';
-import { dinaboxFromText, doneListMonth, isDoneList, isTemplateDesc, labelsToPriority, parseTrello, TrelloBoard, TrelloSnap, trelloSnap } from './trello';
+import { dinaboxFromText, doneMonthFor, isDoneList, trelloCreatedAt, isTemplateDesc, labelsToPriority, parseTrello, TrelloBoard, TrelloSnap, trelloSnap } from './trello';
 
 type Result = { at: string; cards: number; moved: number; updated: number; comments: number; attachments: number; checks: number; columns: number; downloaded: number; error?: string };
 
@@ -131,6 +131,16 @@ export class TrelloSyncService implements OnModuleInit, OnModuleDestroy {
       include: { column: true, attachments: { select: { url: true, sourceUrl: true } }, checklists: { include: { items: true } } },
     });
     const byTrello = new Map(ours.map((c) => [c.trelloId!, c]));
+    // Conserta cartões que já tinham ganho o mês de uma lista antiga ("Concluídos 10/2019") sendo de agora:
+    // a conclusão passa a ser a hora em que entrou na coluna de concluídos.
+    for (const c of ours) {
+      const created = trelloCreatedAt(c.trelloId);
+      if (c.completedAt && created && c.completedAt.getTime() < Date.UTC(created.getUTCFullYear(), created.getUTCMonth(), 1)) {
+        const fixed = c.enteredAt && c.enteredAt > created ? c.enteredAt : created;
+        await this.prisma.boardCard.update({ where: { id: c.id }, data: { completedAt: fixed } });
+        c.completedAt = fixed;
+      }
+    }
 
     for (const t of b.cards) {
       if (t.closed) continue;
@@ -192,7 +202,7 @@ export class TrelloSyncService implements OnModuleInit, OnModuleDestroy {
       if (moveTo) {
         await this.events.placeCard(c.id, moveTo.id, moveTo.done);
         if (moveTo.done && list) {
-          const m = doneListMonth(list.name);
+          const m = doneMonthFor(list.name, t.id);
           if (m) await this.prisma.boardCard.update({ where: { id: c.id }, data: { completedAt: m } });
         }
         const text = `Movido no Trello de "${c.column.name}" para "${moveTo.name}".`;

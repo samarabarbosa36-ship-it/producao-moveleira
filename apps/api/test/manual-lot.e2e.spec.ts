@@ -125,6 +125,9 @@ describe('Lote manual e usinagens padrão (banco real)', () => {
     const plan = (await api().post(`/api/lots/${lot.id}/cut-plans`).set(as('ges')).send({}).expect(201)).body;
     const full = (await api().get(`/api/cut-plans/${plan.id}`).set(as('ges')).expect(200)).body;
     expect(full.unplaced).toHaveLength(0);
+    // Sem sobra mínima na tela: usa a da máquina (500 × 500), não 0 (toda tira virava retalho).
+    expect([Number(full.params.minOffcutLengthMm), Number(full.params.minOffcutWidthMm)]).toEqual([500, 500]);
+    for (const sh of full.sheets) for (const o of sh.offcuts ?? []) expect(Math.min(o.length, o.width)).toBeGreaterThanOrEqual(500);
     const g = (await api().get(`/api/cut-plans/${plan.id}/sheets/${full.sheets[0].index}/gcode`).set(as('ges')).expect(200)).body;
     expect(g.gcode ?? g.content ?? JSON.stringify(g)).toMatch(/G0|G1/);
   });

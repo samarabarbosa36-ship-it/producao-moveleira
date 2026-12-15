@@ -86,7 +86,6 @@ export default function ManualLot() {
     <div>
       <div className="page-head">
         <div>
-          <div className="crumb"><Link to="/lotes">Lotes</Link> › Criar lote manual</div>
           <h1>Criar lote manual</h1>
           <p className="muted">Digite as peças que a CNC precisa cortar, sem projeto no Dinabox. Depois de gerar, o lote passa pela mesma conferência e segue para plano de corte, etiquetas e G-code como qualquer outro.</p>
         </div>

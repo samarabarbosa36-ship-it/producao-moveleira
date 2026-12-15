@@ -35,7 +35,6 @@ export default function Presets() {
     <div>
       <div className="page-head">
         <div>
-          <div className="crumb"><Link to="/lotes">Lotes</Link> › Usinagens padrão</div>
           <h1>Usinagens padrão</h1>
           <p className="muted">Furações que se repetem (portas com dobradiças). Ao escolher uma no lote manual ou no editor de usinagens da peça, os furos são calculados sozinhos para o tamanho da peça.</p>
         </div>

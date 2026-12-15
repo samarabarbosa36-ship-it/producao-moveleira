@@ -7,7 +7,7 @@ import { ProgressService } from '../projects/progress.service';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AUTO_STAGES, BoardEventsService } from './board-events.service';
 import {
-  dinaboxFromText, doneListMonth, isDoneList, isTemplateDesc, niceTitle, norm, parseTrello, splitListName, TrelloBoard,
+  dinaboxFromText, doneMonthFor, isDoneList, isTemplateDesc, niceTitle, norm, parseTrello, splitListName, TrelloBoard,
   valueFromText, saleDateFromText, trelloCreated, trelloSnap, labelsToPriority,
 } from './trello';
 
@@ -1069,7 +1069,7 @@ export class BoardService {
         continue;
       }
       const columnId = done ? doneColumn.id : columnOf.get(list.id)!;
-      const completedAt = done ? doneListMonth(list.name) ?? (c.dateLastActivity ? new Date(c.dateLastActivity) : new Date()) : null;
+      const completedAt = done ? doneMonthFor(list.name, c.id) ?? (c.dateLastActivity ? new Date(c.dateLastActivity) : new Date()) : null;
 
       const { priority, labels } = labelsToPriority(c.idLabels.map((id) => labelName.get(id) ?? '').filter(Boolean));
 

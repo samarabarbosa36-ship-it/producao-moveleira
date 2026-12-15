@@ -127,6 +127,7 @@ export interface GcodeTool {
   shape?: string | null; // formato da ponta (V_BIT, CHANFRO...): esses nunca cortam contorno/peça por padrão
   feed?: number | null; // avanço do cadastro (desenho de usinagem)
   plunge?: number | null; // mergulho do cadastro (desenho de usinagem)
+  type?: string | null; // tipo do cadastro (BROCA só desce e sobe: não anda de lado cortando)
 }
 
 export interface GcodePlacement {
@@ -824,6 +825,19 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
             if (m.i !== undefined) [out.i, out.j] = vec(m.i, m.j ?? 0);
             return out;
           });
+          // Broca só fura: andar de lado dentro da peça com ela quebra a broca (ex.: T4 = caneco na ALCA).
+          if (tl.type === 'BROCA' || tl.shape === 'BROCA') {
+            let px: number | null = null, py: number | null = null, side = false;
+            for (const m of moves) {
+              if (m.g !== 0 && m.z < T - EPS && px !== null && (Math.abs(m.x - px) > 0.01 || Math.abs(m.y - (py ?? 0)) > 0.01)) side = true;
+              px = m.x; py = m.y;
+            }
+            if (side) {
+              errors.push(`${pl.label}: o programa do Aspire anda de lado cortando com a T${seg.tool}, mas a T${seg.tool} da máquina é "${tl.name}" (broca). Confira o número da ferramenta no Aspire.`);
+              ok = false;
+              continue;
+            }
+          }
           // A ferramenta, onde corta (abaixo do topo), não pode chegar na peça vizinha nem sair da mesa.
           const cutting: Pt[] = [];
           let prev: Pt | null = null;

@@ -125,4 +125,13 @@ describe('programa do Aspire na peça', () => {
     expect(r.errors.join(' ')).toMatch(/rápido \(G0\) com a ferramenta abaixo do topo/);
     expect(parseAspireNc('T16M6\nS20000M3\nG1X10Y10F2000\nM30', 15).errors.join(' ')).toMatch(/sem dizer o Z/);
   });
+
+  it('recusa andar de lado cortando com uma broca (T4 = caneco na ALCA)', () => {
+    // Arquivo de frentes do Michael (15/12): "T4M6" com uma rampa em X a 45°; na ALCA a T4 é a broca de 35.
+    const nc = 'T4M6\nS20000M3\nG0X60Y206\nG0Z65\nG1Z15F2500\nG1X160Z10\nG1X60Z5\nG1X494F4500\nG0Z65\nM30';
+    const m = { ...MACHINE, tools: [...(MACHINE.tools ?? []), { number: 4, name: 'Furo canecos', diameterMm: 35, rpm: 18000, type: 'BROCA' }] };
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl(nc, { x: 300, y: 500 })] }, m, LACUT_DEFAULTS);
+    expect(r.errors.join(' ')).toMatch(/anda de lado cortando com a T4.*broca/);
+    expect(r.stats.aspire).toBe(0);
+  });
 });

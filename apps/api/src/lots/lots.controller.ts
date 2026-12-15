@@ -6,6 +6,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
+import { NO_PROJECT_CODE } from '../imports/imports.service';
 import { canTransition, LOT_STATUS_LABELS, LOT_TRANSITIONS } from './lot-status';
 
 @Controller('lots')
@@ -72,6 +73,7 @@ export class LotsController {
       where: { id },
       include: {
         project: true,
+        projects: { include: { project: { select: { id: true, code: true, name: true, client: true } } } },
         import: {
           select: {
             id: true, delimiter: true, encoding: true, createdAt: true, confirmedAt: true, mapping: true,
@@ -183,6 +185,36 @@ export class LotsController {
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(f.fileName)}`);
     res.setHeader('X-Content-SHA256', f.sha256);
     res.send(Buffer.from(f.content));
+  }
+
+  /** Liga o lote a um ou mais projetos (o primeiro é o principal) ou a nenhum. */
+  @Post(':id/projects')
+  @RequirePermissions('lots.status')
+  async setProjects(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    const lot = await this.prisma.lot.findUnique({ where: { id }, include: { project: { select: { code: true } }, projects: { select: { projectId: true } } } });
+    if (!lot) throw new NotFoundException('Lote não encontrado.');
+    const raw: unknown = body?.projectIds;
+    if (!Array.isArray(raw) || raw.some((x) => typeof x !== 'string')) throw new BadRequestException('Informe a lista de projetos.');
+    const ids = [...new Set(raw as string[])];
+    if (ids.length > 50) throw new BadRequestException('No máximo 50 projetos por lote.');
+    const found = await this.prisma.project.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, cancelledAt: true } });
+    if (found.length !== ids.length) throw new BadRequestException('Projeto não encontrado.');
+    const already = new Set(lot.projects.map((p) => p.projectId));
+    if (found.some((p) => p.cancelledAt && !already.has(p.id))) throw new BadRequestException('Projeto cancelado não pode receber lote.');
+    if (found.some((p) => p.code === NO_PROJECT_CODE)) throw new BadRequestException('Escolha projetos reais ou deixe a lista vazia.');
+    return this.prisma.$transaction(async (tx) => {
+      let main = ids[0];
+      if (!main) {
+        const none = await tx.project.upsert({ where: { code: NO_PROJECT_CODE }, update: {}, create: { code: NO_PROJECT_CODE, name: 'Sem projeto', notes: 'Lotes criados sem projeto.' } });
+        main = none.id;
+      }
+      const final = ids.length ? ids : [main];
+      await tx.lotProject.deleteMany({ where: { lotId: id, projectId: { notIn: final } } });
+      await tx.lotProject.createMany({ data: final.map((projectId) => ({ lotId: id, projectId })), skipDuplicates: true });
+      await tx.lot.update({ where: { id }, data: { projectId: main } });
+      await this.audit.log({ userId: me.id, action: 'projetos_do_lote', entity: 'lot', entityId: id, details: { antes: lot.projects.map((p) => p.projectId), depois: final } }, tx);
+      return { ok: true, projectId: main, projectIds: final };
+    });
   }
 
   @Post(':id/status')

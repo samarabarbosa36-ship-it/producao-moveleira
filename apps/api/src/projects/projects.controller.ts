@@ -43,7 +43,15 @@ export class ProjectsController {
       include: { lots: { include: { sourceLot: { select: { id: true, code: true } }, _count: { select: { pieces: true } } }, orderBy: { createdAt: 'desc' } } },
     });
     if (!p) throw new NotFoundException('Projeto não encontrado.');
-    return p;
+    // Lotes com vários projetos: este projeto aparece também nos lotes em que não é o principal.
+    const extra = await this.prisma.lot.findMany({
+      where: { projectId: { not: id }, projects: { some: { projectId: id } } },
+      include: { sourceLot: { select: { id: true, code: true } }, _count: { select: { pieces: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!extra.length) return p;
+    const lots = [...p.lots, ...extra].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return { ...p, lots };
   }
 
   @Post()

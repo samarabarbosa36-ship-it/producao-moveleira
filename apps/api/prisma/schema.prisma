@@ -175,6 +175,7 @@ model Project {
   updatedAt     DateTime  @updatedAt
 
   lots           Lot[]
+  lotLinks       LotProject[]
   dinaboxImports DinaboxImport[]
   approvals      ProjectApproval[]
   cancelRequests ProjectCancelRequest[]
@@ -272,6 +273,8 @@ model Lot {
   code      String // número do lote no Speedy
   projectId String
   project   Project   @relation(fields: [projectId], references: [id])
+  // Todos os projetos do lote (um lote pode juntar vários; o "project" acima é o principal e também está aqui).
+  projects  LotProject[]
   client    String?
   status    LotStatus @default(IMPORTADO)
   importId  String    @unique
@@ -1696,4 +1699,15 @@ model PieceNc {
   content      String
   uploadedById String?
   createdAt    DateTime @default(now())
+}
+
+/// Projetos de um lote (Michael 15/12: lote com vários projetos). Inclui o projeto principal do lote.
+model LotProject {
+  lotId     String
+  lot       Lot     @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+
+  @@id([lotId, projectId])
+  @@index([projectId])
 }

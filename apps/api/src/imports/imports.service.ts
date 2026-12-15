@@ -12,6 +12,9 @@ export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 type Tx = Prisma.TransactionClient | PrismaService;
 
+/** Projeto do sistema para lote sem projeto (pedido do Michael 15/12). */
+export const NO_PROJECT_CODE = 'SEM-PROJETO';
+
 @Injectable()
 export class ImportsService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
@@ -233,7 +236,7 @@ export class ImportsService {
   /** Confirma: cria o lote e as peças numa única transação. */
   async confirm(
     importId: string,
-    body: { projectId?: string; newProject?: { code?: string; name?: string; client?: string } },
+    body: { projectId?: string; projectIds?: string[]; noProject?: boolean; newProject?: { code?: string; name?: string; client?: string } },
     userId: string,
   ) {
     const result = await this.prisma.$transaction(
@@ -251,22 +254,33 @@ export class ImportsService {
           throw new BadRequestException(`Há ${summary.errorRows} linha(s) com erro. Corrija ou exclua antes de confirmar.`);
         }
 
-        let projectId = body.projectId;
-        if (projectId) {
-          const proj = await tx.project.findUnique({ where: { id: projectId } });
+        // Projetos do lote (Michael 15/12): um ou vários existentes, um novo, ou nenhum ("Sem projeto").
+        const chosen = [...new Set([...(Array.isArray(body.projectIds) ? body.projectIds : []), ...(body.projectId ? [body.projectId] : [])].filter((x) => typeof x === 'string' && x))].slice(0, 50);
+        const ids: string[] = [];
+        for (const id of chosen) {
+          const proj = await tx.project.findUnique({ where: { id } });
           if (!proj) throw new BadRequestException('Projeto não encontrado.');
           if (proj.cancelledAt) throw new BadRequestException(`O projeto ${proj.code} foi cancelado. Reative o projeto antes de criar o lote.`);
-        } else {
-          const code = body.newProject?.code?.trim();
-          const name = body.newProject?.name?.trim();
-          if (!code || !name) throw new BadRequestException('Escolha um projeto ou informe código e nome do novo projeto.');
+          ids.push(id);
+        }
+        const code = body.newProject?.code?.trim();
+        const name = body.newProject?.name?.trim();
+        if (code || name) {
+          if (!code || !name) throw new BadRequestException('Para criar um projeto novo, informe código e nome.');
           if (await tx.project.findUnique({ where: { code } })) throw new BadRequestException(`Já existe um projeto com o código ${code}.`);
           const p = await tx.project.create({
             data: { code, name, client: body.newProject?.client?.trim() || summary.clients.join(', ') || null },
           });
-          projectId = p.id;
+          ids.push(p.id);
           await this.audit.log({ userId, action: 'criar', entity: 'project', entityId: p.id, details: { code, name, origem: 'importacao' } }, tx);
         }
+        if (!ids.length) {
+          if (!body.noProject) throw new BadRequestException('Escolha um projeto, crie um novo ou marque "Sem projeto".');
+          // Lote sem projeto (ex.: reposição avulsa, peças de estoque): fica no projeto "Sem projeto" do sistema.
+          const none = await tx.project.upsert({ where: { code: NO_PROJECT_CODE }, update: {}, create: { code: NO_PROJECT_CODE, name: 'Sem projeto', notes: 'Lotes criados sem projeto.' } });
+          ids.push(none.id);
+        }
+        const projectId = ids[0];
 
         const lot = await tx.lot.create({
           data: {
@@ -276,6 +290,7 @@ export class ImportsService {
             importId,
             status: 'IMPORTADO',
             origin: imp.origin,
+            projects: { create: ids.map((id) => ({ projectId: id })) },
           },
         });
 

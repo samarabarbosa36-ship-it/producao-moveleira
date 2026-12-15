@@ -9,6 +9,7 @@ import EdgeEditor from '../EdgeEditor';
 import MachiningEditor from '../MachiningEditor';
 import ProductionLine, { PHASES, phaseIndex } from '../ProductionLine';
 import { LotStages } from '../production/StageProgress';
+import ProjectPicker from '../ProjectPicker';
 
 const PAGE = 100;
 
@@ -65,7 +66,7 @@ export default function LotDetail() {
           <div>
             <h1>Lote {lot.code} <LotKindBadge lot={lot} short /> <StatusBadge status={lot.status} /></h1>
             <div className="muted">
-              Projeto <Link to={`/projetos/${lot.project.id}`}>{lot.project.code}</Link> · {lot.project.name}{lot.client ? ` · ${lot.client}` : ''}
+              <LotProjects lot={lot} canEdit={can('lots.status')} onSaved={reload} />{lot.client ? ` · ${lot.client}` : ''}
             </div>
           </div>
           <div className="row">
@@ -263,5 +264,57 @@ export function PieceModal({ lotId, pieceId, onClose, onChanged }: { lotId: stri
         </>
       )}
     </Modal>
+  );
+}
+
+/** Projetos do lote (Michael 15/12: um lote pode ter vários projetos ou nenhum). */
+function LotProjects({ lot, canEdit, onSaved }: { lot: any; canEdit: boolean; onSaved: () => void }) {
+  const linked: any[] = (lot.projects ?? []).map((l: any) => l.project).filter((p: any) => p.code !== 'SEM-PROJETO');
+  // O principal primeiro.
+  linked.sort((a, b) => (a.id === lot.projectId ? -1 : b.id === lot.projectId ? 1 : 0));
+  const none = lot.project.code === 'SEM-PROJETO';
+  const [open, setOpen] = useState(false);
+  const [ids, setIds] = useState<string[]>([]);
+  const [all, setAll] = useState<any[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setErr(null);
+    setIds(none ? [] : linked.length ? linked.map((p) => p.id) : [lot.project.id]);
+    setOpen(true);
+    try { setAll(await api.get<any[]>('/projects')); } catch (e) { setErr((e as Error).message); }
+  };
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post(`/lots/${lot.id}/projects`, { projectIds: ids });
+      setOpen(false);
+      onSaved();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const shown = linked.length ? linked : none ? [] : [lot.project];
+  return (
+    <>
+      {shown.length === 0 ? <>Sem projeto</> : (
+        <>{shown.length > 1 ? 'Projetos ' : 'Projeto '}
+          {shown.map((p: any, i: number) => (
+            <span key={p.id}>{i > 0 && ', '}<Link to={`/projetos/${p.id}`}>{p.code}</Link> · {p.name}</span>
+          ))}
+        </>
+      )}
+      {canEdit && <> <button type="button" className="link small" onClick={start}>✎ projetos</button></>}
+      {open && (
+        <Modal title={`Projetos do lote ${lot.code}`} onClose={() => setOpen(false)}
+          actions={<>
+            <button onClick={() => setOpen(false)}>Cancelar</button>
+            <button className="primary" disabled={busy} onClick={save}>{ids.length ? 'Salvar' : 'Salvar sem projeto'}</button>
+          </>}>
+          <ErrorBox error={err} />
+          <ProjectPicker all={all} ids={ids} setIds={setIds} />
+          {!ids.length && <p className="muted small">Sem nenhum projeto, o lote fica em "Sem projeto".</p>}
+        </Modal>
+      )}
+    </>
   );
 }

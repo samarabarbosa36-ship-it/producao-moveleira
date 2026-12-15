@@ -131,4 +131,38 @@ describe('Lote manual e usinagens padrão (banco real)', () => {
     const g = (await api().get(`/api/cut-plans/${plan.id}/sheets/${full.sheets[0].index}/gcode`).set(as('ges')).expect(200)).body;
     expect(g.gcode ?? g.content ?? JSON.stringify(g)).toMatch(/G0|G1/);
   });
+  it('lote com vários projetos ou sem projeto (Michael 15/12)', async () => {
+    const pa = await prisma.project.create({ data: { code: 'VP-A', name: 'Cozinha A' } });
+    const pb = await prisma.project.create({ data: { code: 'VP-B', name: 'Quarto B' } });
+    const mk = async (code: string) => (await api().post('/api/lotes-manuais').set(as('ges'))
+      .send({ code, name: code, pieces: [{ name: 'Peça', materialId, length: 500, width: 300, quantity: 1 }] }).expect(201)).body.importId;
+    // Sem escolha nenhuma: recusa (não cria lote sem dizer).
+    const i1 = await mk('VP1');
+    await api().post(`/api/imports/${i1}/confirm`).set(as('ges')).send({}).expect(400);
+    const c1 = (await api().post(`/api/imports/${i1}/confirm`).set(as('ges')).send({ projectIds: [pb.id, pa.id] }).expect(201)).body;
+    let lot = (await api().get(`/api/lots/${c1.lotId}`).set(as('op')).expect(200)).body;
+    expect(lot.projectId).toBe(pb.id);
+    expect(lot.projects.map((l: any) => l.project.code).sort()).toEqual(['VP-A', 'VP-B']);
+    // O lote aparece nos dois projetos.
+    for (const p of [pa, pb]) {
+      const pr = (await api().get(`/api/projects/${p.id}`).set(as('adm')).expect(200)).body;
+      expect(pr.lots.map((l: any) => l.code)).toContain('VP1');
+    }
+    // Sem projeto.
+    const i2 = await mk('VP2');
+    const c2 = (await api().post(`/api/imports/${i2}/confirm`).set(as('ges')).send({ noProject: true }).expect(201)).body;
+    lot = (await api().get(`/api/lots/${c2.lotId}`).set(as('op')).expect(200)).body;
+    expect(lot.project.code).toBe('SEM-PROJETO');
+    // Ligar depois, na tela do lote; operador não pode.
+    await api().post(`/api/lots/${c2.lotId}/projects`).set(as('op')).send({ projectIds: [pa.id] }).expect(403);
+    await api().post(`/api/lots/${c2.lotId}/projects`).set(as('ges')).send({ projectIds: ['nao-existe'] }).expect(400);
+    await api().post(`/api/lots/${c2.lotId}/projects`).set(as('ges')).send({ projectIds: [pa.id] }).expect(201);
+    lot = (await api().get(`/api/lots/${c2.lotId}`).set(as('op')).expect(200)).body;
+    expect([lot.projectId, lot.projects.map((l: any) => l.projectId)]).toEqual([pa.id, [pa.id]]);
+    // E voltar a nenhum.
+    await api().post(`/api/lots/${c1.lotId}/projects`).set(as('ges')).send({ projectIds: [] }).expect(201);
+    lot = (await api().get(`/api/lots/${c1.lotId}`).set(as('op')).expect(200)).body;
+    expect(lot.project.code).toBe('SEM-PROJETO');
+    expect(lot.projects).toHaveLength(1);
+  });
 });

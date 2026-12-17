@@ -1104,6 +1104,8 @@ model BoardCard {
   saleValue    Decimal?     @db.Decimal(14, 2)
   // Quanto do valor do contrato já foi recebido (o resto aparece em "a receber" no painel de vendas).
   paidValue    Decimal?     @db.Decimal(14, 2)
+  // Quanto o cliente disse que quer investir (informado na medição; guia o projetista).
+  budgetValue  Decimal?     @db.Decimal(14, 2)
   // Data em que a venda fechou (entrou na coluna de venda ou foi informada no cartão).
   soldAt       DateTime?
   paymentTerms String?

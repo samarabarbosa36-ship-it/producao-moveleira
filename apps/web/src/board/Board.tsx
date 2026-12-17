@@ -1,6 +1,7 @@
 import { DragEvent, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../api';
+import { api, ApiError } from '../api';
+import BigAlert from '../BigAlert';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
@@ -372,31 +373,66 @@ function People({ data, cards, onOpen }: { data: BoardData; cards: CardSummary[]
 }
 
 function NewCard({ column, data, onClose, onCreated }: { column: Column; data: BoardData; onClose: () => void; onCreated: (id: string) => void }) {
-  const [f, setF] = useState({ title: '', clientName: '', city: '', sellerId: '', designerId: '', dueDate: '' });
+  const [f, setF] = useState({ title: '', clientName: '', city: '', environments: '', sellerId: '', designerId: '', dueDate: '', priority: '' });
+  const [files, setFiles] = useState<File[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [alert, setAlert] = useState<string[] | null>(null);
+  const [tried, setTried] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const envs = f.environments.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+  // Mesma lista do servidor: sem tudo isso o cartão não é criado.
+  const missing = [
+    !f.clientName.trim() && 'Cliente', !envs.length && 'Ambiente', !f.sellerId && 'Vendedor', !f.dueDate && 'Data de entrega',
+    !files.length && 'Pelo menos um anexo', !f.priority && 'Prioridade', !f.designerId && 'Projetista',
+  ].filter(Boolean) as string[];
+  const bad = (label: string) => (tried && missing.includes(label) ? 'field-missing' : '');
   async function save() {
+    setTried(true);
+    if (missing.length) return setAlert(missing);
     setBusy(true);
     try {
-      const c = await api.post('/board/cards', { ...f, columnId: column.id, sellerId: f.sellerId || null, designerId: f.designerId || null, dueDate: f.dueDate || null });
+      const form = new FormData();
+      form.append('dados', JSON.stringify({ ...f, title: f.title.trim() || `${f.clientName.trim()} - ${envs.join(', ')}`, columnId: column.id, environments: envs }));
+      for (const x of files) form.append('files', x, x.name);
+      const c = await api.upload<{ id: string }>('/board/cards', form);
       onCreated(c.id);
     } catch (e) {
-      setErr((e as Error).message);
+      const miss = (e as ApiError).data?.missing;
+      if (Array.isArray(miss) && miss.length) setAlert(miss);
+      else setErr((e as Error).message);
       setBusy(false);
     }
   }
   return (
-    <Modal title={`Novo projeto em "${column.name}"`} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !f.title.trim()} onClick={save}>Criar projeto</button></>}>
+    <Modal title={`Novo projeto em "${column.name}"`} onClose={onClose} wide actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Criando…' : 'Criar projeto'}</button></>}>
       <ErrorBox error={err} />
+      <p className="muted small" style={{ marginTop: 0 }}>Campos com <b className="err-text">*</b> são obrigatórios: sem eles o cartão não é criado.</p>
       <div className="form-grid two">
-        <label className="f" style={{ gridColumn: '1 / -1' }}>Nome do cartão (cliente / projeto)<input autoFocus value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ex.: Cozinha e painel da sala - Carla" /></label>
-        <label className="f">Cliente<input value={f.clientName} onChange={(e) => setF({ ...f, clientName: e.target.value })} /></label>
+        <label className="f" style={{ gridColumn: '1 / -1' }}>Nome do cartão <span className="muted small">(se deixar vazio: cliente - ambientes)</span><input autoFocus value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ex.: Cozinha e painel da sala - Carla" /></label>
+        <label className="f">Cliente <b className="err-text">*</b><input className={bad('Cliente')} value={f.clientName} onChange={(e) => setF({ ...f, clientName: e.target.value })} /></label>
         <label className="f">Cidade<input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></label>
-        <label className="f">Vendedor<PersonSelect value={f.sellerId} onChange={(v) => setF({ ...f, sellerId: v })} team={data.team} fn="VENDEDOR" fnLabel="Vendedores" /></label>
-        <label className="f">Projetista<PersonSelect value={f.designerId} onChange={(v) => setF({ ...f, designerId: v })} team={data.team} fn="PROJETISTA" fnLabel="Projetistas" /></label>
-        <label className="f">Entrega<input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></label>
+        <label className="f" style={{ gridColumn: '1 / -1' }}>Ambientes <b className="err-text">*</b><input className={bad('Ambiente')} value={f.environments} onChange={(e) => setF({ ...f, environments: e.target.value })} placeholder="Cozinha, Lavanderia (separe por vírgula)" /></label>
+        <label className={`f ${bad('Vendedor')}`}>Vendedor <b className="err-text">*</b><PersonSelect value={f.sellerId} onChange={(v) => setF({ ...f, sellerId: v })} team={data.team} fn="VENDEDOR" fnLabel="Vendedores" /></label>
+        <label className={`f ${bad('Projetista')}`}>Projetista <b className="err-text">*</b><PersonSelect value={f.designerId} onChange={(v) => setF({ ...f, designerId: v })} team={data.team} fn="PROJETISTA" fnLabel="Projetistas" /></label>
+        <label className="f">Data de entrega <b className="err-text">*</b><input className={bad('Data de entrega')} type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></label>
+        <label className="f">Prioridade <b className="err-text">*</b>
+          <select className={bad('Prioridade')} value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>
+            <option value="">Escolha…</option>
+            {(Object.keys(PRIORITY_LABEL) as (keyof typeof PRIORITY_LABEL)[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+          </select>
+        </label>
+        <div className={`f ${bad('Pelo menos um anexo')}`} style={{ gridColumn: '1 / -1', padding: 4, borderRadius: 8 }}>Anexos <b className="err-text">*</b> <span className="muted small">(documento de venda, fotos, medição…)</span>
+          <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+            <button type="button" onClick={() => fileRef.current?.click()}>📎 Escolher arquivos</button>
+            <input ref={fileRef} type="file" multiple hidden onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])].slice(0, 20)); e.target.value = ''; }} />
+            {files.map((x, i) => <span key={i} className="badge">{x.name} <button type="button" className="lbl-x" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label="Tirar">×</button></span>)}
+            {!files.length && <span className="muted small">Nenhum arquivo ainda.</span>}
+          </div>
+        </div>
       </div>
       <p className="muted small">O cartão já nasce com o checklist de venda e o de produção. O resto (material, puxadores, valor...) você completa ao abrir o cartão.</p>
+      {alert && <BigAlert title="O cartão não foi criado!" items={alert} onClose={() => setAlert(null)} />}
     </Modal>
   );
 }

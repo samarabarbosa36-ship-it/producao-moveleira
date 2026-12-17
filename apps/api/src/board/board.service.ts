@@ -110,6 +110,19 @@ function shapeSummary(c: Summary, values: boolean) {
 /** Quantos dias o cartão concluído continua aparecendo na coluna de concluídos do quadro. */
 const DONE_DAYS_ON_BOARD = 30;
 
+/** Campos que todo cartão novo feito por uma pessoa precisa ter (nome que aparece no aviso). */
+export const NEW_CARD_REQUIRED: [string, string][] = [
+  ['clientName', 'Cliente'], ['environments', 'Ambiente'], ['sellerId', 'Vendedor'], ['dueDate', 'Data de entrega'],
+  ['files', 'Pelo menos um anexo'], ['priority', 'Prioridade'], ['designerId', 'Projetista'],
+];
+
+/** Recusa o cartão novo se faltar algum obrigatório. A resposta traz a lista "missing" para o aviso grande na tela. */
+export function assertNewCard(body: any, files: number) {
+  const empty = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.filter((x) => String(x ?? '').trim()).length);
+  const missing = NEW_CARD_REQUIRED.filter(([k]) => (k === 'files' ? files < 1 : k === 'priority' ? !PRIORITIES.includes(body?.priority) : empty(body?.[k]))).map(([, label]) => label);
+  if (missing.length) throw new BadRequestException({ statusCode: 400, error: 'Campos obrigatórios', message: `O cartão não foi criado. Falta preencher: ${missing.join(', ')}.`, missing });
+}
+
 /** "48.500,00", "48500" ou número -> Decimal; vazio -> null. */
 export function moneyOf(v: unknown, label = 'Valor'): Prisma.Decimal | null {
   if (v === null || v === undefined || v === '') return null;
@@ -482,7 +495,7 @@ export class BoardService {
     return { ok: true };
   }
 
-  async addFiles(cardId: string, files: { name: string; mime: string; file: Express.Multer.File }[], userId: string) {
+  async addFiles(cardId: string, files: { name: string; mime: string; file: Express.Multer.File }[], userId: string, silent = false) {
     await this.mustCard(cardId);
     for (const f of files) {
       const storagePath = await keepUpload(f.file, f.name);
@@ -490,6 +503,7 @@ export class BoardService {
         data: { cardId, fileName: f.name, mimeType: f.mime, sizeBytes: f.file.size, storagePath, createdById: userId },
       });
     }
+    if (silent || !files.length) return { ok: true };
     const c = await this.mustCard(cardId);
     await this.events.notify(cardId, 'anexo', `Novo anexo em "${c.title}": ${files.map((f) => f.name).join(', ')}`, await this.actor(userId));
     return { ok: true };

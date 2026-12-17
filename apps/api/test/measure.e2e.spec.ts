@@ -69,12 +69,14 @@ describe('Medição (banco real)', () => {
     expect(opt.designers.map((d: any) => [d.name, d.column])).toEqual([['Samara', 'Projeto de venda Samara'], ['Vittor', 'PROJETO DE VENDA - VITTOR']]);
     expect(opt.meMemberId).toBe(id('Rafael'));
 
-    const dados = (o: object) => JSON.stringify({ clientName: 'Carla Mendes', phone: '(38) 99876-5432', city: 'Paracatu', environments: ['Cozinha', 'Lavanderia'], materials: 'MDF Branco, Freijó', budget: '45.000,00', sellerId: id('Rafael'), designerId: id('Vittor'), measures: [{ env: 'Cozinha', label: 'parede pia', mm: 3250 }], ...o });
+    const dados = (o: object) => JSON.stringify({ clientName: 'Carla Mendes', phone: '(38) 99876-5432', city: 'Paracatu', environments: ['Cozinha', 'Lavanderia'], materials: 'MDF Branco, Freijó', budget: '45.000,00', sellerId: id('Rafael'), designerId: id('Vittor'), dueDate: '2027-02-15', priority: 'ALTA', measures: [{ env: 'Cozinha', label: 'parede pia', mm: 3250 }], ...o });
     const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     // Sem arquivo, sem materiais ou sem projetista não salva.
     await api().post('/api/medicao').set(as('vend')).field('dados', dados({})).expect(400);
     await api().post('/api/medicao').set(as('vend')).field('dados', dados({ materials: '' })).attach('files', jpg, { filename: 'a.jpg', contentType: 'image/jpeg' }).expect(400);
     await api().post('/api/medicao').set(as('vend')).field('dados', dados({ designerId: '' })).attach('files', jpg, { filename: 'a.jpg', contentType: 'image/jpeg' }).expect(400);
+    const sem = await api().post('/api/medicao').set(as('vend')).field('dados', dados({ dueDate: '', priority: '' })).attach('files', jpg, { filename: 'a.jpg', contentType: 'image/jpeg' }).expect(400);
+    expect(sem.body.missing).toEqual(['Data de entrega', 'Prioridade']);
     await api().post('/api/medicao').set(as('op')).field('dados', dados({})).attach('files', jpg, { filename: 'a.jpg', contentType: 'image/jpeg' }).expect(403);
 
     const r = (await api().post('/api/medicao').set(as('vend')).field('dados', dados({}))
@@ -87,6 +89,8 @@ describe('Medição (banco real)', () => {
     expect(card!.materials).toBe('MDF Branco, Freijó');
     expect(Number(card!.budgetValue)).toBe(45000);
     expect(card!.sellerId).toBe(id('Rafael'));
+    expect(card!.priority).toBe('ALTA');
+    expect(card!.dueDate!.toISOString().slice(0, 10)).toBe('2027-02-15');
     expect(card!.description).toContain('Cozinha: parede pia 3250 mm');
     expect(card!.client).toMatchObject({ name: 'Carla Mendes', phone: '5538998765432', city: 'Paracatu', source: 'Medição' });
     expect(card!.attachments.map((a) => a.fileName).sort()).toEqual(['Cozinha - Croqui 1.jpg', 'parede.mp4']);

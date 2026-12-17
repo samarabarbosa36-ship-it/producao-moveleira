@@ -9,6 +9,7 @@ import { join } from 'path';
 import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+import { newCard } from './new-card';
 
 const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
 const DB_NAME = `producao_e2e_quadro_${process.pid}_${Date.now()}`;
@@ -71,9 +72,8 @@ describe('Quadro de projetos (banco real)', () => {
     const c2 = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Executivo', ownerIds: [id('Samara')] }).expect(201)).body;
 
     // Cartão com vendedor: o vendedor recebe aviso de que o cartão é dele.
-    const card = (await api().post('/api/board/cards').set(as('adm'))
-      .send({ columnId: c1.id, title: 'Cozinha Carla', sellerId: id('Rafael'), saleValue: '48.500,00' }).expect(201)).body;
-    expect(card.notify.map((p: any) => p.name)).toEqual(['Rafael']);
+    const card = (await newCard(app.getHttpServer(), as('adm'), prisma, { columnId: c1.id, title: 'Cozinha Carla', sellerId: id('Rafael'), saleValue: '48.500,00' }).expect(201)).body;
+    expect(card.notify.map((p: any) => p.name)).toEqual(['Rafael', 'Projetista Teste']);
     expect(card.saleValue).toBe(48500);
     expect(card.checklists).toHaveLength(2);
 
@@ -126,7 +126,7 @@ describe('Quadro de projetos (banco real)', () => {
     expect(caderno).toMatchObject({ queue: true, done: false, autoStages: ['APROVADO'] });
     expect((await prisma.boardColumn.findUniqueOrThrow({ where: { id: fila.id } })).autoStages).toEqual(['APROVADO']);
 
-    const card = (await api().post('/api/board/cards').set(as('vend')).send({ columnId: neg.id, title: 'Closet Bruna' }).expect(201)).body;
+    const card = (await newCard(app.getHttpServer(), as('vend'), prisma, { columnId: neg.id, title: 'Closet Bruna' }).expect(201)).body;
     const err = await api().post(`/api/board/cards/${card.id}/move`).set(as('vend')).send({ columnId: med.id }).expect(400);
     expect(err.body.message).toContain('Projeto no Dinabox, Valor do contrato');
 
@@ -194,7 +194,7 @@ describe('Quadro de projetos (banco real)', () => {
     // Cópia não conta no painel de vendas nem como cartão do projeto.
     expect((await api().get('/api/board/projeto/' + proj.id + '/cartoes').set(as('vend')).expect(200)).body.map((c: any) => c.id)).toEqual([card.id]);
     // Cartão antigo (aprovado antes da fila existir) vai para a fila à mão.
-    const old = (await api().post('/api/board/cards').set(as('vend')).send({ columnId: fila.id, title: 'Cozinha antiga' }).expect(201)).body;
+    const old = (await newCard(app.getHttpServer(), as('vend'), prisma, { columnId: fila.id, title: 'Cozinha antiga' }).expect(201)).body;
     const withQueue = (await api().post(`/api/board/cards/${old.id}/fila`).set(as('vend')).send({ columnId: caderno.id }).expect(201)).body;
     expect(withQueue.queueCopies).toHaveLength(1);
     await api().post(`/api/board/cards/${old.id}/fila`).set(as('vend')).send({ columnId: fila.id }).expect(400);
@@ -207,7 +207,7 @@ describe('Quadro de projetos (banco real)', () => {
     const team = (await api().get('/api/board/team').set(as('adm')).expect(200)).body as any[];
     const rafael = team.find((t) => t.name === 'Rafael').id;
     const mk = async (title: string, columnId: string, saleValue: string) =>
-      (await api().post('/api/board/cards').set(as('vend')).send({ columnId, title, sellerId: rafael, saleValue }).expect(201)).body;
+      (await newCard(app.getHttpServer(), as('vend'), prisma, { columnId, title, sellerId: rafael, saleValue }).expect(201)).body;
     const a = await mk('Cozinha Ana', ini.id, '20.000,00');
     await mk('Sala perdida', perd.id, '5.000,00');
     const c = await mk('Quarto Caio', ini.id, '10.000,00');
@@ -278,7 +278,7 @@ describe('Quadro de projetos (banco real)', () => {
     process.env.TRELLO_API_URL = `http://127.0.0.1:${(srv.address() as any).port}`;
     try {
       const col = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Anexos' }).expect(201)).body;
-      const card = (await api().post('/api/board/cards').set(as('adm')).send({ columnId: col.id, title: 'Cartão do Trello' }).expect(201)).body;
+      const card = (await newCard(app.getHttpServer(), as('adm'), prisma, { columnId: col.id, title: 'Cartão do Trello' }).expect(201)).body;
       const base = 'https://trello.com/1/cards/678e404a831d3ffa8044b3ac/attachments/';
       await prisma.boardAttachment.createMany({ data: [
         { cardId: card.id, fileName: 'projeto.pdf', url: `${base}68dacead05305c138751be40/download/projeto.pdf` },
@@ -380,7 +380,7 @@ describe('Quadro de projetos (banco real)', () => {
     const arch = app.get(BoardArchiveService);
     const work = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Montagem' }).expect(201)).body;
     const done = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Concluído', done: true }).expect(201)).body;
-    const mk = async (title: string) => (await api().post('/api/board/cards').set(as('vend')).send({ columnId: work.id, title, clientName: `Cliente ${title}` }).expect(201)).body;
+    const mk = async (title: string) => (await newCard(app.getHttpServer(), as('vend'), prisma, { columnId: work.id, title, clientName: `Cliente ${title}` }).expect(201)).body;
     const old = await mk('Closet Antigo');
     const recent = await mk('Cozinha Recente');
     const back = await mk('Sala Voltou');
@@ -429,5 +429,19 @@ describe('Quadro de projetos (banco real)', () => {
     await api().patch('/api/auth/perfil').set(as('proj')).send({ currentPassword: 'senha-forte-1', newPassword: 'nova-senha-123' }).expect(200);
     await api().post('/api/auth/login').send({ email: 'proj@teste', password: 'senha-forte-1' }).expect(401);
     await api().post('/api/auth/login').send({ email: 'proj@teste', password: 'nova-senha-123' }).expect(200);
+  });
+
+  it('cartão novo sem os obrigatórios não é criado e diz o que falta', async () => {
+    const col = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Obrigatórios' }).expect(201)).body;
+    const r = await api().post('/api/board/cards').set(as('vend')).send({ columnId: col.id, title: 'Só o nome' }).expect(400);
+    expect(r.body.missing).toEqual(['Cliente', 'Ambiente', 'Vendedor', 'Data de entrega', 'Pelo menos um anexo', 'Prioridade', 'Projetista']);
+    expect(r.body.message).toContain('O cartão não foi criado');
+    expect(await prisma.boardCard.count({ where: { columnId: col.id } })).toBe(0);
+    // Tudo preenchido mas sem anexo: ainda não.
+    const t = await prisma.teamMember.findMany({ take: 2 });
+    const r2 = await api().post('/api/board/cards').set(as('vend')).field('dados', JSON.stringify({
+      columnId: col.id, title: 'Cozinha', clientName: 'Ana', environments: ['Cozinha'], sellerId: t[0].id, designerId: t[1].id, dueDate: '2027-01-10', priority: 'ALTA',
+    })).expect(400);
+    expect(r2.body.missing).toEqual(['Pelo menos um anexo']);
   });
 });

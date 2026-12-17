@@ -4,7 +4,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { diskUpload, originalName } from '../common/file-storage';
-import { BoardService, moneyOf } from '../board/board.service';
+import { assertNewCard, BoardService, moneyOf } from '../board/board.service';
 import { phoneOf } from '../users/users.controller';
 
 const MAX_FILES = 40;
@@ -68,6 +68,8 @@ export class MeasureController {
       throw new BadRequestException('Dados da medição inválidos.');
     }
     if (!files.length) throw new BadRequestException('Tire pelo menos uma foto ou faça um desenho antes de salvar.');
+    // Mesmos obrigatórios de qualquer cartão novo (o aviso grande na tela lista o que falta).
+    assertNewCard({ ...d, clientName: d.clientId ? 'x' : d.clientName }, files.length);
     const environments = list(d.environments, 'os ambientes');
     const materials = list(d.materials, 'os materiais', 20);
     const designerId = String(d.designerId ?? '');
@@ -114,11 +116,11 @@ export class MeasureController {
       columnId: column.id, top: true,
       title: `${client.name} - ${environments.join(', ')}`.slice(0, 200),
       clientName: client.name, phone: client.phone, city: client.city,
-      environments, materials: materials.join(', '), designerId: designer.id, sellerId,
+      environments, materials: materials.join(', '), designerId: designer.id, sellerId, dueDate: d.dueDate, priority: d.priority,
       budgetValue: budget, description: lines.filter(Boolean).join('\n').slice(0, 20000),
     }, can(me, 'board.values'), me.id);
     await this.prisma.boardCard.update({ where: { id: card.id }, data: { clientId: client.id } });
-    await this.board.addFiles(card.id, files.map((f) => ({ name: originalName(f), mime: f.mimetype || 'application/octet-stream', file: f })), me.id);
+    await this.board.addFiles(card.id, files.map((f) => ({ name: originalName(f), mime: f.mimetype || 'application/octet-stream', file: f })), me.id, true);
     await this.audit.log({ userId: me.id, action: 'salvar-medicao', entity: 'board-card', entityId: card.id, details: { cliente: client.name, ambientes: environments, arquivos: files.length } });
     return { cardId: card.id, title: card.title, column: column.name, designer: designer.name, clientId: client.id, notify: card.notify, notifyText: card.notifyText };
   }

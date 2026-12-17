@@ -1493,3 +1493,28 @@ polyline.mop.aspire { fill: none; stroke: #7048e8; stroke-width: 2; vector-effec
 .upload-bar-text { font-size: 14px; margin-bottom: 6px; }
 .upload-bar-track { height: 8px; background: var(--accent-soft); border-radius: 4px; overflow: hidden; }
 .upload-bar-fill { height: 100%; background: var(--accent); transition: width .3s; }
+
+/* Documentos dos projetos */
+.docs-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.docs-search { flex: 1 1 280px; min-width: 200px; font-size: 16px; padding: 10px 12px; }
+.docs-two { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.docs-clients { padding: 6px; max-height: calc(100vh - 230px); overflow: auto; }
+.docs-client { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; border: 0; border-radius: 8px; background: transparent; padding: 8px 10px; }
+.docs-client:hover { background: #f6f6f6; }
+.docs-client.on { background: var(--accent-soft); }
+.docs-client-name { font-weight: 600; }
+.docs-back { display: none; }
+.docs-group { margin-top: 14px; }
+.docs-group-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; font-weight: 600; }
+.docs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.docs-file { border: 1px solid #e5e5e5; border-radius: 8px; padding: 6px; min-width: 0; }
+.docs-thumb { display: flex; align-items: center; justify-content: center; width: 100%; height: 100px; padding: 0; border: 0; border-radius: 6px; background: #f3f3f3; overflow: hidden; }
+.docs-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.doc-ico { font-size: 36px; }
+.docs-name { font-size: 13px; font-weight: 600; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 800px) {
+  .docs-two { grid-template-columns: 1fr; }
+  .docs-two.has-sel .docs-clients { display: none; }
+  .docs-two:not(.has-sel) .docs-files { display: none; }
+  .docs-back { display: inline-block; }
+}

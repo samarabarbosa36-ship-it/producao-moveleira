@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { UploadCleanupInterceptor } from './common/upload-cleanup.interceptor';
 import { DocumentsController } from './documents/documents.controller';
+import { MeasureController } from './measure/measure.controller';
 import { JwtModule } from '@nestjs/jwt';
 import { PrismaService } from './common/prisma.service';
 import { AuditService } from './common/audit.service';
@@ -77,6 +78,7 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
   imports: [JwtModule.register({ global: true, secret, signOptions: { expiresIn: '12h' } })],
   controllers: [
     DocumentsController,
+    MeasureController,
     AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, TvController, CutPlansController,
     OffcutsController, LabelsController, MachinesController, CamController, AspireController, DamagesController, TicketsController, OtherSideController,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { fmtSize, useBlobUrl } from '../tickets/attachments';
@@ -36,6 +37,7 @@ function Thumb({ d }: { d: Doc }) {
 
 /** Documentos dos projetos: todos os arquivos já enviados ao sistema, separados por cliente, com busca. */
 export default function Documents() {
+  const { can } = useAuth();
   const { data, error, loading } = useLoad<{ items: Doc[]; sources: Source[] }>(() => api.get('/documentos'), []);
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
@@ -106,6 +108,7 @@ export default function Documents() {
           <h1>Documentos dos projetos</h1>
           <p className="muted">Tudo o que já foi enviado ao sistema (quadro, chamados, pós-venda, agenda), separado por cliente.</p>
         </div>
+        {can('board.manage') && <Link className="button primary" to="/medicao">📏 Nova medição</Link>}
       </div>
       <ErrorBox error={error || err} />
       <Loading show={loading && !data} />

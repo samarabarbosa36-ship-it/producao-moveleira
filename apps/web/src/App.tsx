@@ -27,6 +27,7 @@ import Tickets from './tickets/Tickets';
 import TicketNew from './tickets/TicketNew';
 import TicketDetail from './tickets/TicketDetail';
 import Documents from './documents/Documents';
+import Measure from './measure/Measure';
 import DinaboxProjects from './dinabox/DinaboxProjects';
 import DinaboxProject from './dinabox/DinaboxProject';
 import DinaboxNeeds from './dinabox/DinaboxNeeds';
@@ -189,6 +190,7 @@ export default function App() {
       ['/crm', 'Funil de atendimento', can('crm.view')],
       ['/crm/retornos', 'Meus retornos', can('crm.view')],
       ['/crm/clientes', 'Clientes', can('crm.view')],
+      ['/medicao', 'Medição', can('board.manage')],
       ['/orcamentos', 'Orçamentos', can('crm.view') && can('board.values')],
       ['/assistencia', 'Assistência', can('service.view')],
       ['/assistencia/pos-venda', 'Pós-venda a fazer', can('service.view')],
@@ -300,6 +302,7 @@ export default function App() {
           <Route path="/outro-lado" element={<OtherSide />} />
           <Route path="/chamados" element={<Tickets />} />
           <Route path="/documentos" element={<Documents />} />
+          <Route path="/medicao" element={<Measure />} />
           <Route path="/chamados/novo" element={<TicketNew />} />
           <Route path="/chamados/:id" element={<TicketDetail />} />
           <Route path="/etiquetas" element={<LabelTemplates />} />

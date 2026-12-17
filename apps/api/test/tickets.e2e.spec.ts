@@ -4,6 +4,8 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { execSync } from 'child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
@@ -19,6 +21,8 @@ const dbUrl = (name: string) => {
 const TEST_DB = dbUrl(DB_NAME);
 process.env.DATABASE_URL = TEST_DB;
 process.env.JWT_SECRET = 'segredo-de-teste';
+const FILES = mkdtempSync(join(tmpdir(), 'arquivos-'));
+process.env.FILES_DIR = FILES;
 
 // PNG de 1x1 pixel.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -55,6 +59,7 @@ describe('Chamados (banco real)', () => {
     await prisma?.$disconnect();
     await adminDb?.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${DB_NAME}" WITH (FORCE)`);
     await adminDb?.$disconnect();
+    rmSync(FILES, { recursive: true, force: true });
   });
 
   const api = () => request(app.getHttpServer());
@@ -111,5 +116,52 @@ describe('Chamados (banco real)', () => {
     const t = (await api().get(`/api/tickets/${ticketId}`).set(auth('op')).expect(200)).body;
     await api().delete(`/api/tickets/${ticketId}/attachments/${t.attachments[0].id}`).set(auth('alm')).expect(403);
     await api().delete(`/api/tickets/${ticketId}/attachments/${t.attachments[0].id}`).set(auth('op')).expect(200);
+  });
+
+  it('vídeo grande vai para a pasta de arquivos, toca em pedaços e abre por link temporário', async () => {
+    const video = Buffer.alloc(3 * 1024 * 1024, 7);
+    video.write('inicio', 0);
+    await api().post(`/api/tickets/${ticketId}/attachments`).set(auth('op'))
+      .attach('files', video, { filename: 'obra cozinha.mp4', contentType: 'video/mp4' }).expect(201);
+    const t = (await api().get(`/api/tickets/${ticketId}`).set(auth('op')).expect(200)).body;
+    const a = t.attachments.find((x: any) => x.fileName === 'obra cozinha.mp4');
+    expect(a.sizeBytes).toBe(video.length);
+    const row = await prisma.ticketAttachment.findUnique({ where: { id: a.id } });
+    expect(row!.content).toBeNull();
+    expect(row!.storagePath).toMatch(/^\d{4}\/\d{2}\/[\w-]+\.mp4$/);
+    expect(existsSync(join(FILES, row!.storagePath!))).toBe(true);
+    expect(readdirSync(join(FILES, 'tmp'))).toEqual([]);
+
+    const url = `/api/tickets/${ticketId}/attachments/${a.id}`;
+    const part = await api().get(url).set(auth('op')).set('Range', 'bytes=0-5').buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    }).expect(206);
+    expect(part.headers['content-type']).toBe('video/mp4');
+    expect(part.headers['content-disposition']).toContain('inline');
+    expect(part.body.toString()).toBe('inicio');
+
+    // Link temporário: só GET, só aquele endereço, não serve como login.
+    const link = (await api().post('/api/auth/link-arquivo').set(auth('op')).send({ path: url }).expect(200)).body.url as string;
+    expect(link.startsWith(`${url}?ft=`)).toBe(true);
+    await api().head(link).expect(200);
+    const ft = decodeURIComponent(link.split('ft=')[1]);
+    await api().get(`/api/tickets/${ticketId}?ft=${encodeURIComponent(ft)}`).expect(401);
+    await api().get(`/api/tickets/${ticketId}`).set('Authorization', `Bearer ${ft}`).expect(401);
+    await api().post('/api/auth/link-arquivo').send({ path: url }).expect(401);
+    await api().post('/api/auth/link-arquivo').set(auth('op')).send({ path: '/outra/coisa' }).expect(400);
+    const dl = await api().get(`${link}&baixar=1`).expect(200);
+    expect(dl.headers['content-disposition']).toContain('attachment');
+
+    await api().delete(url).set(auth('op')).expect(200);
+    expect(existsSync(join(FILES, row!.storagePath!))).toBe(false);
+  });
+
+  it('envio recusado não deixa arquivo perdido', async () => {
+    await api().post('/api/tickets').set(auth('op')).field('clientName', 'X')
+      .attach('files', PNG, { filename: 'foto.png', contentType: 'image/png' }).expect(400);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(readdirSync(join(FILES, 'tmp'))).toEqual([]);
   });
 });

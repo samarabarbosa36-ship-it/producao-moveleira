@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, getToken } from '../api';
+import { api, getToken, MAX_UPLOAD_MB } from '../api';
 
 export interface Attachment {
   id: string;
@@ -55,6 +55,9 @@ function Audio({ url }: { url: string }) {
   return src ? <audio controls src={src} preload="metadata" /> : <span className="muted small">carregando áudio…</span>;
 }
 
+// Vídeos e PDFs abrem numa aba nova, tocando sem baixar tudo.
+const OPENABLE = /^(video\/(mp4|webm|quicktime|ogg|3gpp)|application\/pdf|image\/(jpeg|png|gif|webp))$/;
+
 /** Fotos em miniatura (clique amplia), áudios com player e demais arquivos para baixar. */
 export function AttachmentList({ base, items, canDelete, onDeleted }: { base: string; items: Attachment[]; canDelete: (a: Attachment) => boolean; onDeleted: () => void }) {
   const [big, setBig] = useState<string | null>(null);
@@ -84,9 +87,10 @@ export function AttachmentList({ base, items, canDelete, onDeleted }: { base: st
       )}
       {others.map((a) => (
         <div key={a.id} className="tk-file">
-          {a.kind === 'AUDIO' ? <Audio url={`${base}/${a.id}`} /> : <span>📎 {a.fileName}</span>}
+          {a.kind === 'AUDIO' ? <Audio url={`${base}/${a.id}`} /> : <span>{a.mimeType.startsWith('video/') ? '🎬' : '📎'} {a.fileName}</span>}
           <span className="muted small">{fmtSize(a.sizeBytes)} · {a.createdBy.name}</span>
-          <button type="button" className="link small" onClick={() => api.download(`${base}/${a.id}`, a.fileName)}>baixar</button>
+          {OPENABLE.test(a.mimeType) && <button type="button" className="link small" onClick={() => api.openFile(`${base}/${a.id}`).catch((e) => window.alert(e.message))}>{a.mimeType.startsWith('video/') ? '▶ assistir' : 'abrir'}</button>}
+          <button type="button" className="link small" onClick={() => api.saveFile(`${base}/${a.id}`, a.fileName).catch((e) => window.alert(e.message))}>baixar</button>
           {canDelete(a) && <button type="button" className="link err-text small" onClick={() => del(a)}>apagar</button>}
         </div>
       ))}
@@ -174,6 +178,7 @@ function Recorder({ onDone }: { onDone: (f: File) => void }) {
 /** Botões para tirar/escolher fotos, gravar áudio e anexar arquivos, com a lista do que vai ser enviado. */
 export function AttachmentPicker({ files, setFiles }: { files: File[]; setFiles: (f: File[]) => void }) {
   const photoRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [previews, setPreviews] = useState<string[]>([]);
@@ -207,9 +212,10 @@ export function AttachmentPicker({ files, setFiles }: { files: File[]; setFiles:
     setBusy(true);
     const out = await Promise.all([...list].map(shrink));
     setBusy(false);
-    const tooBig = out.filter((f) => f.size > 25 * 1024 * 1024);
-    if (tooBig.length) window.alert(`Arquivo acima de 25 MB não pode ser anexado: ${tooBig.map((f) => f.name).join(', ')}`);
-    setFiles([...latest.current, ...out.filter((f) => f.size <= 25 * 1024 * 1024)].slice(0, 10));
+    const max = MAX_UPLOAD_MB * 1024 * 1024;
+    const tooBig = out.filter((f) => f.size > max);
+    if (tooBig.length) window.alert(`Arquivo acima de ${MAX_UPLOAD_MB} MB não pode ser anexado: ${tooBig.map((f) => f.name).join(', ')}`);
+    setFiles([...latest.current, ...out.filter((f) => f.size <= max)].slice(0, 10));
   };
 
   addRef.current = add;
@@ -218,10 +224,13 @@ export function AttachmentPicker({ files, setFiles }: { files: File[]; setFiles:
     <div className="tk-picker">
       <div className="row" style={{ alignItems: 'center' }}>
         <button type="button" onClick={() => photoRef.current?.click()}>📷 Foto</button>
+        <button type="button" onClick={() => videoRef.current?.click()}>🎬 Vídeo</button>
         {canRec ? <Recorder onDone={(f) => add([f])} /> : <button type="button" className="tk-rec" onClick={() => audioRef.current?.click()}>🎙 Gravar áudio</button>}
         <button type="button" onClick={() => fileRef.current?.click()}>📎 Arquivo</button>
         {busy && <span className="muted small">preparando…</span>}
         <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+        {/* No celular abre a câmera ou a galeria de vídeos. */}
+        <input ref={videoRef} type="file" accept="video/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
         {/* No celular abre o gravador do aparelho; no computador, escolhe um áudio salvo. */}
         <input ref={audioRef} type="file" accept="audio/*" capture="user" hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
         <input ref={fileRef} type="file" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
@@ -232,12 +241,12 @@ export function AttachmentPicker({ files, setFiles }: { files: File[]; setFiles:
           No computador, o administrador libera com o script <b>liberar-microfone.ps1</b>.
         </p>
       )}
-      <p className="muted small" style={{ margin: '6px 0 0' }}>Dica: no computador dá para colar um print com Ctrl+V.</p>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>Dica: no computador dá para colar um print com Ctrl+V. Vídeos até {MAX_UPLOAD_MB} MB cada.</p>
       {files.length > 0 && (
         <div className="tk-pending">
           {files.map((f, i) => (
             <div key={i} className="tk-pend">
-              {f.type.startsWith('image/') && previews[i] ? <img src={previews[i]} alt="" /> : f.type.startsWith('audio/') && previews[i] ? <audio controls src={previews[i]} /> : <span>📎 {f.name}</span>}
+              {f.type.startsWith('image/') && previews[i] ? <img src={previews[i]} alt="" /> : f.type.startsWith('audio/') && previews[i] ? <audio controls src={previews[i]} /> : <span>{f.type.startsWith('video/') ? '🎬' : '📎'} {f.name}</span>}
               <span className="muted small">{fmtSize(f.size)}</span>
               <button type="button" className="link err-text small" onClick={() => setFiles(files.filter((_, j) => j !== i))}>tirar</button>
             </div>

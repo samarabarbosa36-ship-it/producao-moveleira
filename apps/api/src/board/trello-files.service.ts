@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import { keepBuffer } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
 import { decrypt, encrypt } from '../dinabox/dinabox.service';
 
@@ -9,7 +10,7 @@ const API = () => (process.env.TRELLO_API_URL ?? 'https://api.trello.com').repla
 const MAX_BYTES = 100 * 1024 * 1024;
 /** Só anexos enviados ao Trello (arquivo), não links para outros sites. */
 const TRELLO_FILE = /^https:\/\/trello\.com\/1\/cards\/[0-9a-f]{24}\/attachments\/[0-9a-f]{24}\/download\/[^?#]+$/;
-const where = { content: null, url: { startsWith: 'https://trello.com/1/cards/' }, fetchError: null } as const;
+const where = { content: null, storagePath: null, url: { startsWith: 'https://trello.com/1/cards/' }, fetchError: null } as const;
 
 /**
  * Baixa os anexos do Trello para dentro do sistema. O Trello só entrega o arquivo com a chave e o token da conta
@@ -59,7 +60,7 @@ export class TrelloFilesService {
 
   /** Tenta de novo os que deram erro. */
   async retry() {
-    const r = await this.prisma.boardAttachment.updateMany({ where: { content: null, fetchError: { not: null } }, data: { fetchError: null } });
+    const r = await this.prisma.boardAttachment.updateMany({ where: { content: null, storagePath: null, fetchError: { not: null } }, data: { fetchError: null } });
     return { reset: r.count, ...(await this.status()) };
   }
 
@@ -90,7 +91,7 @@ export class TrelloFilesService {
     let ok = 0;
     const errors: { fileName: string; error: string }[] = [];
     for (const a of list) {
-      const err = await this.fetchOne(a.id, a.url!, s.apiKey, token).catch((e: Error) => e.message || 'erro');
+      const err = await this.fetchOne(a.id, a.url!, a.fileName, s.apiKey, token).catch((e: Error) => e.message || 'erro');
       if (err === null) ok++;
       else {
         errors.push({ fileName: a.fileName, error: err });
@@ -106,7 +107,7 @@ export class TrelloFilesService {
     return { downloaded: ok, errors, ...(await this.status()) };
   }
 
-  private async fetchOne(id: string, url: string, apiKey: string, token: string): Promise<string | null> {
+  private async fetchOne(id: string, url: string, fileName: string, apiKey: string, token: string): Promise<string | null> {
     if (!TRELLO_FILE.test(url)) return 'não é um arquivo enviado ao Trello (fica como link)';
     const r = await this.call(url.replace('https://trello.com', API()), apiKey, token);
     if (r.status === 401 || r.status === 403) return `O Trello recusou o acesso ao arquivo (${r.status}). Confira se a conta do token participa do quadro.`;
@@ -117,9 +118,10 @@ export class TrelloFilesService {
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length > MAX_BYTES) return `arquivo grande demais (${Math.round(buf.length / 1048576)} MB): ficou como link`;
     const mimeType = (r.headers.get('content-type') ?? '').split(';')[0].trim() || null;
+    const storagePath = await keepBuffer(buf, fileName);
     await this.prisma.boardAttachment.update({
       where: { id },
-      data: { content: new Uint8Array(buf), sizeBytes: buf.length, mimeType, sourceUrl: url, url: null, fetchError: null },
+      data: { storagePath, sizeBytes: buf.length, mimeType, sourceUrl: url, url: null, fetchError: null },
     });
     return null;
   }

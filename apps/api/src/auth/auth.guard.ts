@@ -19,15 +19,19 @@ export class AuthGuard implements CanActivate {
 
     const req = ctx.switchToHttp().getRequest();
     const header: string | undefined = req.headers['authorization'];
-    const token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+    const bearer = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+    // Link temporário de arquivo (?ft=): só leitura (GET/HEAD) e só o endereço para o qual foi gerado.
+    const ft = !bearer && (req.method === 'GET' || req.method === 'HEAD') && typeof req.query?.ft === 'string' ? (req.query.ft as string) : undefined;
+    const token = bearer ?? ft;
     if (!token) throw new UnauthorizedException('Faça login para continuar.');
 
-    let payload: { sub: string };
+    let payload: { sub: string; ft?: boolean; p?: string };
     try {
       payload = await this.jwt.verifyAsync(token);
     } catch {
-      throw new UnauthorizedException('Sessão expirada. Faça login novamente.');
+      throw new UnauthorizedException(ft ? 'Link do arquivo vencido. Abra de novo pelo sistema.' : 'Sessão expirada. Faça login novamente.');
     }
+    if (!!payload.ft !== !!ft || (ft && payload.p !== String(req.originalUrl ?? req.url).split('?')[0])) throw new UnauthorizedException('Link de arquivo inválido.');
     // Busca o usuário a cada requisição: desativar ou mudar permissões vale na hora.
     const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
     if (!user || !user.active) throw new UnauthorizedException('Usuário inativo.');

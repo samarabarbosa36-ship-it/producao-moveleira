@@ -678,7 +678,9 @@ model TicketAttachment {
   fileName    String
   mimeType    String
   sizeBytes   Int
-  content     Bytes
+  content     Bytes?
+  // Caminho na pasta de arquivos do servidor (arquivos novos). Antigos ficam em content.
+  storagePath String?
   createdById String
   createdBy   User                 @relation(fields: [createdById], references: [id])
   createdAt   DateTime             @default(now())
@@ -1196,6 +1198,8 @@ model BoardAttachment {
   mimeType    String?
   sizeBytes   Int?
   content     Bytes?
+  // Caminho na pasta de arquivos do servidor (arquivos novos). Antigos ficam em content.
+  storagePath String?
   url         String?
   // De onde o arquivo foi baixado (anexo do Trello trazido para o sistema).
   sourceUrl   String?
@@ -1415,7 +1419,9 @@ model ServiceFile {
   fileName    String
   mimeType    String
   sizeBytes   Int
-  content     Bytes
+  content     Bytes?
+  // Caminho na pasta de arquivos do servidor (arquivos novos). Antigos ficam em content.
+  storagePath String?
   createdById String
   createdAt   DateTime    @default(now())
 
@@ -1663,7 +1669,9 @@ model ScheduleFile {
   fileName    String
   mimeType    String
   sizeBytes   Int
-  content     Bytes
+  content     Bytes?
+  // Caminho na pasta de arquivos do servidor (arquivos novos). Antigos ficam em content.
+  storagePath String?
   createdById String
   createdBy   User          @relation("ScheduleFileBy", fields: [createdById], references: [id])
   createdAt   DateTime      @default(now())

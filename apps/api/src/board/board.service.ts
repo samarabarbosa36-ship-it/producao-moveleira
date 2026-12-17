@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { CardPriority, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
+import { keepUpload, removeStored } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
 import { BoardFinanceService } from './finance.service';
 import { ProgressService } from '../projects/progress.service';
@@ -470,11 +471,12 @@ export class BoardService {
     return { ok: true };
   }
 
-  async addFiles(cardId: string, files: { name: string; mime: string; buf: Buffer }[], userId: string) {
+  async addFiles(cardId: string, files: { name: string; mime: string; file: Express.Multer.File }[], userId: string) {
     await this.mustCard(cardId);
     for (const f of files) {
+      const storagePath = await keepUpload(f.file, f.name);
       await this.prisma.boardAttachment.create({
-        data: { cardId, fileName: f.name, mimeType: f.mime, sizeBytes: f.buf.length, content: new Uint8Array(f.buf), createdById: userId },
+        data: { cardId, fileName: f.name, mimeType: f.mime, sizeBytes: f.file.size, storagePath, createdById: userId },
       });
     }
     const c = await this.mustCard(cardId);
@@ -498,7 +500,8 @@ export class BoardService {
   }
 
   async deleteAttachment(id: string) {
-    await this.prisma.boardAttachment.delete({ where: { id } });
+    const a = await this.prisma.boardAttachment.delete({ where: { id }, select: { storagePath: true } });
+    await removeStored(a.storagePath);
     return { ok: true };
   }
 

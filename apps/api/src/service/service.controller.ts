@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { diskUpload, sendStored } from '../common/file-storage';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { ServiceCaseService } from './service.service';
 
-const upload = FilesInterceptor('files', 10, { limits: { fileSize: 25 * 1024 * 1024 } });
+const upload = FilesInterceptor('files', 10, diskUpload(10));
 
 @Controller('assistencia')
 export class ServiceCaseController {
@@ -91,13 +92,9 @@ export class ServiceCaseController {
 
   @Get(':id/arquivos/:fid')
   @RequirePermissions('service.view')
-  async file(@Param('id') id: string, @Param('fid') fid: string, @Res() res: any) {
+  async file(@Param('id') id: string, @Param('fid') fid: string, @Req() req: any, @Res() res: any) {
     const f = await this.svc.file(id, fid);
-    res.setHeader('Content-Type', f.inline ? f.mimeType : 'application/octet-stream');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', `${f.inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.fileName)}`);
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.end(Buffer.from(f.content));
+    sendStored(req, res, f, { inline: f.inline });
   }
 
   @Delete(':id/arquivos/:fid')

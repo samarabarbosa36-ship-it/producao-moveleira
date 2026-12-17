@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
+import { canInline, keepUpload, originalName, removeStored } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
 import { BoardEventsService } from '../board/board-events.service';
 import { ServiceCaseService } from '../service/service.service';
@@ -20,8 +21,6 @@ export const STATUSES: Record<string, string> = {
   CANCELADO: 'Cancelado',
 };
 const DONE = ['CONCLUIDO', 'PENDENCIA'];
-const MAX_FILE = 15 * 1024 * 1024;
-const INLINE = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 const txt = (v: unknown, max: number) => {
@@ -344,11 +343,13 @@ export class AgendaService {
     if (!ev) throw new NotFoundException('Compromisso não encontrado.');
     await this.mustBeMember(ev, userId, canManage);
     if (!files.length) throw new BadRequestException('Nenhuma foto enviada.');
-    for (const f of files) if (f.size > MAX_FILE) throw new BadRequestException('Arquivo maior que 15 MB.');
-    const name = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin1').toString('utf8') || 'foto.jpg').replace(/[\r\n"\\/]/g, '_').slice(0, 200);
-    await this.prisma.scheduleFile.createMany({
-      data: files.map((f) => ({ eventId: id, fileName: name(f), mimeType: f.mimetype || 'application/octet-stream', sizeBytes: f.size, content: new Uint8Array(f.buffer), createdById: userId })),
-    });
+    const data = [];
+    for (const f of files) {
+      const fileName = originalName(f, 'foto.jpg');
+      const storagePath = await keepUpload(f, fileName);
+      data.push({ eventId: id, fileName, mimeType: f.mimetype || 'application/octet-stream', sizeBytes: f.size, storagePath, createdById: userId });
+    }
+    await this.prisma.scheduleFile.createMany({ data });
     const actor = await this.events.actor(userId);
     if (ev.cardId) await this.events.cardEvent(ev.cardId, `${files.length} foto(s) da ${KINDS[ev.kind].toLowerCase()} enviada(s) pelo celular (ver na agenda).`, actor);
     return this.get(id);
@@ -357,14 +358,15 @@ export class AgendaService {
   async file(id: string, fid: string) {
     const f = await this.prisma.scheduleFile.findFirst({ where: { id: fid, eventId: id } });
     if (!f) throw new NotFoundException('Arquivo não encontrado.');
-    return { ...f, inline: INLINE.has(f.mimeType) };
+    return { ...f, inline: canInline(f.mimeType) };
   }
 
   async removeFile(id: string, fid: string, userId: string, canManage: boolean) {
-    const f = await this.prisma.scheduleFile.findFirst({ where: { id: fid, eventId: id }, select: { id: true, createdById: true } });
+    const f = await this.prisma.scheduleFile.findFirst({ where: { id: fid, eventId: id }, select: { id: true, createdById: true, storagePath: true } });
     if (!f) throw new NotFoundException('Arquivo não encontrado.');
     if (!canManage && f.createdById !== userId) throw new ForbiddenException('Só quem tirou a foto ou quem organiza a agenda pode apagar.');
     await this.prisma.scheduleFile.delete({ where: { id: fid } });
+    await removeStored(f.storagePath);
     return this.get(id);
   }
 

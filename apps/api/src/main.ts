@@ -4,6 +4,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { AppModule } from './app.module';
+import { cleanTmp, FILES_DIR, MAX_UPLOAD_MB } from './common/file-storage';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -21,7 +22,13 @@ async function bootstrap() {
     });
   }
   const port = Number(process.env.PORT ?? 3000);
-  await app.listen(port);
+  const server = await app.listen(port);
+  // Vídeo grande pela internet do celular pode levar muitos minutos: sem limite de tempo por envio.
+  server.requestTimeout = 0;
+  server.timeout = 0;
+  void cleanTmp();
+  setInterval(() => void cleanTmp(), 6 * 3600 * 1000).unref();
   console.log(`API em http://localhost:${port}/api`);
+  console.log(`Arquivos enviados em ${FILES_DIR} (até ${MAX_UPLOAD_MB} MB cada)`);
 }
 bootstrap();

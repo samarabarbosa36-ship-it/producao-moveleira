@@ -10,7 +10,7 @@ import SheetEditor from './SheetEditor';
 import { clearDraft, loadDraft, saveDraft } from './draft';
 import { onReading } from './laser';
 import LaserBar from './LaserBar';
-import { cotaText, exportSheet, newCroqui, photoToSheet, Sheet, uid } from './sheet';
+import { exportSheet, fmtMm, measuresOf, newCroqui, photoToSheet, Sheet, uid } from './sheet';
 
 type Draft = { envs: string[]; env: string; sheets: Sheet[] };
 type Options = { designers: { id: string; name: string; column: string | null }[]; sellers: { id: string; name: string }[]; meMemberId: string | null; hasColumn: boolean };
@@ -64,8 +64,8 @@ export default function Measure() {
   const sheets = d.sheets.filter((s) => s.env === d.env);
   const cur = d.sheets.find((s) => s.id === editing) ?? null;
   const countIn = (env: string) => d.sheets.filter((s) => s.env === env).length;
-  const allCotas = useMemo(() => d.sheets.flatMap((s) => s.anns.filter((a) => a.t === 'cota').map((a) => ({ s, a: a as Extract<typeof a, { t: 'cota' }> }))), [d.sheets]);
-  const missing = allCotas.filter((c) => c.a.mm == null).length;
+  const allCotas = useMemo(() => d.sheets.flatMap((s) => measuresOf(s).map((m) => ({ s, m }))), [d.sheets]);
+  const missing = allCotas.filter((c) => c.m.mm == null).length;
 
   const update = (sh: Sheet) => setD((x) => ({ ...x, sheets: x.sheets.map((s) => (s.id === sh.id ? sh : s)) }));
   const addEnv = (name: string) => {
@@ -179,12 +179,12 @@ export default function Measure() {
           </div>
           <div className="docs-grid" style={{ marginTop: 10 }}>
             {sheets.map((s) => {
-              const cotas = s.anns.filter((a) => a.t === 'cota') as Extract<Sheet['anns'][number], { t: 'cota' }>[];
+              const cotas = measuresOf(s);
               return (
                 <div key={s.id} className="docs-file">
                   <button className="docs-thumb" onClick={() => s.kind !== 'arquivo' && setEditing(s.id)}><Thumb s={s} /></button>
                   <div className="docs-name">{s.name}</div>
-                  <div className="muted small">{s.kind === 'arquivo' ? fmtSize(s.blob?.size ?? 0) : `${cotas.length} cota(s)`}</div>
+                  <div className="muted small">{s.kind === 'arquivo' ? fmtSize(s.blob?.size ?? 0) : `${cotas.length} medida(s)`}</div>
                   <div className="row" style={{ gap: 8 }}>
                     {s.kind !== 'arquivo' && <button className="link small" onClick={() => setEditing(s.id)}>abrir</button>}
                     <button className="link small err-text" onClick={() => window.confirm(`Apagar "${s.name}"?`) && setD((x) => ({ ...x, sheets: x.sheets.filter((y) => y.id !== s.id) }))}>apagar</button>
@@ -201,7 +201,7 @@ export default function Measure() {
         <div className="panel">
           <h3 style={{ marginTop: 0 }}>Medidas <span className="muted small">{allCotas.length}{missing ? ` · ${missing} sem medida` : ''}</span></h3>
           {d.envs.filter((e) => allCotas.some((c) => c.s.env === e)).map((e) => (
-            <p key={e} style={{ margin: '4px 0' }}><b>{e}:</b> {allCotas.filter((c) => c.s.env === e).map((c) => <span key={c.a.id} className={c.a.mm == null ? 'err-text' : ''}>{cotaText(c.a)}{c.a.mm != null ? ' mm' : ''}; </span>)}</p>
+            <p key={e} style={{ margin: '4px 0' }}><b>{e}:</b> {allCotas.filter((c) => c.s.env === e).map((c) => <span key={`${c.m.annId}-${c.m.seg}`} className={c.m.mm == null ? 'err-text' : ''}>{c.m.label}: {fmtMm(c.m.mm)}{c.m.mm != null ? ' mm' : ''}; </span>)}</p>
           ))}
         </div>
       )}
@@ -261,7 +261,7 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
         if (s.kind === 'arquivo' && s.blob) form.append('files', s.blob, s.name);
         else form.append('files', await exportSheet(s), `${s.env} - ${s.name}.jpg`);
       }
-      const measures = draft.sheets.flatMap((s) => s.anns.filter((a) => a.t === 'cota' && a.mm != null).map((a) => ({ env: s.env, label: (a as any).label || s.name, mm: (a as any).mm })));
+      const measures = draft.sheets.flatMap((s) => measuresOf(s).filter((m) => m.mm != null).map((m) => ({ env: s.env, label: m.label || s.name, mm: m.mm })));
       form.append('dados', JSON.stringify({
         clientId: client?.id ?? null, clientName: name, phone: client ? undefined : phone, city: client ? undefined : city,
         environments: envs.split(/[,;]/).map((x) => x.trim()).filter(Boolean), materials, budget, sellerId: sellerId || null, designerId, dueDate, priority, notes, measures,

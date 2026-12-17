@@ -1,17 +1,16 @@
 import {
-  BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UploadedFile, UploadedFiles, UseInterceptors,
+  BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UploadedFiles, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { bool, str } from '../common/http';
+import { diskUpload, sendStored } from '../common/file-storage';
 import { BoardService } from './board.service';
 import { BoardFinanceService } from './finance.service';
 import { BoardArchiveService } from './archive.service';
 import { TrelloFilesService } from './trello-files.service';
 import { TrelloSyncService } from './trello-sync.service';
 
-const MAX_FILE = 25 * 1024 * 1024;
-const INLINE = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']);
 const values = (me: AuthUser) => (me.permissions as string[]).includes('board.values');
 const fileName = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin1').toString('utf8') || 'arquivo').replace(/[\r\n"\\/]/g, '_').slice(0, 200);
 
@@ -245,9 +244,9 @@ export class BoardController {
 
   @Post('cards/:id/attachments')
   @RequirePermissions('board.manage')
-  @UseInterceptors(FilesInterceptor('files', 10, { limits: { fileSize: MAX_FILE } }))
+  @UseInterceptors(FilesInterceptor('files', 10, diskUpload(10)))
   upload(@Param('id') id: string, @UploadedFiles() files: Express.Multer.File[], @Body() body: any, @CurrentUser() me: AuthUser) {
-    if (files?.length) return this.svc.addFiles(id, files.map((f) => ({ name: fileName(f), mime: f.mimetype || 'application/octet-stream', buf: f.buffer })), me.id);
+    if (files?.length) return this.svc.addFiles(id, files.map((f) => ({ name: fileName(f), mime: f.mimetype || 'application/octet-stream', file: f })), me.id);
     const url = str(body, 'url', { max: 2000 });
     if (!url) throw new BadRequestException('Escolha um arquivo ou cole um link.');
     return this.svc.addLink(id, url, str(body, 'name', { max: 200 }), me.id);
@@ -255,14 +254,10 @@ export class BoardController {
 
   @Get('attachments/:id')
   @RequirePermissions('board.view')
-  async file(@Param('id') id: string, @Res() res: any) {
+  async file(@Param('id') id: string, @Req() req: any, @Res() res: any) {
     const a = await this.svc.attachment(id);
-    if (!a.content) return res.redirect(a.url);
-    const inline = INLINE.has(a.mimeType ?? '');
-    res.setHeader('Content-Type', inline ? a.mimeType : 'application/octet-stream');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.fileName)}`);
-    res.send(Buffer.from(a.content));
+    if (!a.content && !a.storagePath) return res.redirect(a.url);
+    sendStored(req, res, a);
   }
 
   @Delete('attachments/:id')

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
+import { canInline, keepUpload, removeStored } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
 import { BoardEventsService } from '../board/board-events.service';
 
@@ -25,8 +26,6 @@ export const SOURCES = ['WhatsApp', 'Ligação', 'Montador', 'Visita', 'Vendedor
 /** Até quantos dias depois da montagem / conclusão o cartão aparece em "Pós-venda a fazer". */
 const POS_VENDA_DAYS = 180;
 
-const MAX_FILE = 25 * 1024 * 1024;
-const INLINE = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const kindOf = (mime: string) => (mime.startsWith('image/') ? 'FOTO' : mime.startsWith('audio/') || mime === 'video/webm' ? 'AUDIO' : 'ARQUIVO');
 const fileName = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin1').toString('utf8') || 'arquivo').replace(/[\r\n"\\/]/g, '_').slice(0, 200);
 
@@ -248,10 +247,12 @@ export class ServiceCaseService {
   async addFiles(id: string, files: Express.Multer.File[], userId: string) {
     if (!files.length) throw new BadRequestException('Nenhum arquivo enviado.');
     if (!(await this.prisma.serviceCase.findUnique({ where: { id }, select: { id: true } }))) throw new NotFoundException('Chamado não encontrado.');
-    for (const f of files) if (f.size > MAX_FILE) throw new BadRequestException('Arquivo maior que 25 MB.');
-    await this.prisma.serviceFile.createMany({
-      data: files.map((f) => ({ caseId: id, kind: kindOf(f.mimetype), fileName: fileName(f), mimeType: f.mimetype || 'application/octet-stream', sizeBytes: f.size, content: new Uint8Array(f.buffer), createdById: userId })),
-    });
+    const data = [];
+    for (const f of files) {
+      const storagePath = await keepUpload(f, fileName(f));
+      data.push({ caseId: id, kind: kindOf(f.mimetype), fileName: fileName(f), mimeType: f.mimetype || 'application/octet-stream', sizeBytes: f.size, storagePath, createdById: userId });
+    }
+    await this.prisma.serviceFile.createMany({ data });
     await this.note(id, `${files.length} arquivo(s) anexado(s): ${files.map(fileName).join(', ')}`, userId, 'sistema');
     return this.get(id);
   }
@@ -259,13 +260,14 @@ export class ServiceCaseService {
   async file(id: string, fid: string) {
     const f = await this.prisma.serviceFile.findFirst({ where: { id: fid, caseId: id } });
     if (!f) throw new NotFoundException('Arquivo não encontrado.');
-    return { ...f, inline: INLINE.has(f.mimeType) || f.kind === 'AUDIO' };
+    return { ...f, inline: canInline(f.mimeType) || f.kind === 'AUDIO' };
   }
 
   async removeFile(id: string, fid: string, userId: string) {
-    const f = await this.prisma.serviceFile.findFirst({ where: { id: fid, caseId: id }, select: { id: true, fileName: true } });
+    const f = await this.prisma.serviceFile.findFirst({ where: { id: fid, caseId: id }, select: { id: true, fileName: true, storagePath: true } });
     if (!f) throw new NotFoundException('Arquivo não encontrado.');
     await this.prisma.serviceFile.delete({ where: { id: fid } });
+    await removeStored(f.storagePath);
     await this.note(id, `Arquivo apagado: ${f.fileName}`, userId, 'sistema');
     return this.get(id);
   }

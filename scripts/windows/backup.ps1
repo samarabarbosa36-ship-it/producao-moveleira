@@ -10,7 +10,9 @@ param(
   [string]$PgBin = 'C:\Program Files\PostgreSQL\16\bin',
   [string]$Destino = 'C:\ProducaoMoveleira\backups',
   [string]$CopiaExtra = '',
-  [int]$ManterDias = 30
+  [int]$ManterDias = 30,
+  # Pasta dos arquivos enviados (fotos, vídeos, PDFs). Copiada inteira na 1ª vez; depois só o que é novo.
+  [string]$Arquivos = 'C:\ProducaoMoveleira\arquivos'
 )
 $ErrorActionPreference = 'Stop'
 $Api = (Resolve-Path (Join-Path $PSScriptRoot '..\..\apps\api')).Path
@@ -36,5 +38,13 @@ foreach ($pasta in @($Destino, $CopiaExtra) | Where-Object { $_ }) {
   Get-ChildItem $pasta -Filter 'producao_*.dump' |
     Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$ManterDias) } |
     Remove-Item
+}
+# Arquivos enviados ao sistema: cópia incremental (robocopy só copia o que mudou; apagados no sistema ficam no backup).
+if (Test-Path $Arquivos) {
+  foreach ($pasta in @($Destino, $CopiaExtra) | Where-Object { $_ }) {
+    & robocopy $Arquivos (Join-Path $pasta 'arquivos') /E /XD tmp /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { Write-Warning "Cópia dos arquivos para $pasta falhou (robocopy $LASTEXITCODE)" }
+  }
+  $global:LASTEXITCODE = 0
 }
 Write-Host "Backup gravado: $arquivo"

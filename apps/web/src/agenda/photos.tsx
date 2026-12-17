@@ -44,8 +44,8 @@ export function EventPhotos({ ev, canAdd, onChanged, big }: { ev: Ev; canAdd: bo
       {err && <div className="alert err">{err}</div>}
       {canAdd && (
         <>
-          <button type="button" className={big ? 'm-btn' : ''} disabled={busy} onClick={() => ref.current?.click()}>{busy ? 'Enviando…' : '📷 Tirar / enviar foto'}</button>
-          <input ref={ref} type="file" accept="image/*" multiple hidden onChange={(e) => { send(e.target.files); e.target.value = ''; }} />
+          <button type="button" className={big ? 'm-btn' : ''} disabled={busy} onClick={() => ref.current?.click()}>{busy ? 'Enviando…' : '📷 Foto ou vídeo'}</button>
+          <input ref={ref} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { send(e.target.files); e.target.value = ''; }} />
         </>
       )}
     </div>

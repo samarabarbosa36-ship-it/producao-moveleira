@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, Res,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, Req, Res,
   UploadedFiles, UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
@@ -9,11 +9,11 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser } from '../common/decorators';
 import { num, str } from '../common/http';
 import { effectivePermissions } from '../common/permissions';
+import { canInline, diskUpload, keepUpload, removeStored, sendStored } from '../common/file-storage';
 
-/** Tamanho máximo de cada anexo (foto, áudio ou arquivo) e quantos por envio. */
-export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/** Quantos anexos por envio. O tamanho máximo de cada um vem de file-storage (vídeos grandes). */
 const MAX_FILES = 10;
-const upload = FilesInterceptor('files', MAX_FILES, { limits: { fileSize: MAX_ATTACHMENT_BYTES } });
+const upload = FilesInterceptor('files', MAX_FILES, diskUpload(MAX_FILES));
 
 export const STATUS_LABEL: Record<TicketStatus, string> = {
   ABERTO: 'Aberto', EM_ANDAMENTO: 'Em andamento', CONCLUIDO: 'Concluído', CANCELADO: 'Cancelado',
@@ -21,8 +21,6 @@ export const STATUS_LABEL: Record<TicketStatus, string> = {
 const STATUSES = Object.keys(STATUS_LABEL) as TicketStatus[];
 const PRIORITIES: TicketPriority[] = ['NORMAL', 'URGENTE'];
 
-// Imagens que o navegador pode mostrar direto. SVG fica de fora (pode conter script).
-const INLINE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 
 function kindOf(mime: string): TicketAttachmentKind {
   if (mime.startsWith('image/')) return 'FOTO';
@@ -127,10 +125,11 @@ export class TicketsController {
     const data = this.fields(body, true) as Prisma.TicketUncheckedCreateInput;
     const assigneeId = str(body, 'assigneeId', { required: true })!;
     await this.checkAssignee(assigneeId);
+    const attachments = await Promise.all(files.map((f) => this.attachment(f, me.id)));
     const t = await this.prisma.ticket.create({
       data: {
         ...data, assigneeId, requestedById: me.id,
-        attachments: { create: files.map((f) => this.attachment(f, me.id)) },
+        attachments: { create: attachments },
       },
       select: { id: true, number: true },
     });
@@ -201,32 +200,29 @@ export class TicketsController {
     mustSee(me);
     if (!files.length) throw new BadRequestException('Nenhum arquivo enviado.');
     const t = await this.mustExist(id);
-    await this.prisma.ticketAttachment.createMany({ data: files.map((f) => ({ ...this.attachment(f, me.id), ticketId: id })) });
+    const data = await Promise.all(files.map(async (f) => ({ ...(await this.attachment(f, me.id)), ticketId: id })));
+    await this.prisma.ticketAttachment.createMany({ data });
     await this.audit.log({ userId: me.id, action: 'anexar_chamado', entity: 'ticket', entityId: id, details: { numero: t.number, arquivos: files.map(fileName) } });
     return { ok: true, count: files.length };
   }
 
   @Get(':id/attachments/:aid')
-  async file(@Param('id') id: string, @Param('aid') aid: string, @CurrentUser() me: AuthUser, @Res() res: any) {
+  async file(@Param('id') id: string, @Param('aid') aid: string, @CurrentUser() me: AuthUser, @Req() req: any, @Res() res: any) {
     mustSee(me);
     const a = await this.prisma.ticketAttachment.findFirst({ where: { id: aid, ticketId: id } });
     if (!a) throw new NotFoundException('Anexo não encontrado.');
-    const inline = INLINE_TYPES.has(a.mimeType) || a.kind === 'AUDIO';
-    res.setHeader('Content-Type', inline ? a.mimeType : 'application/octet-stream');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.fileName)}`);
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.end(Buffer.from(a.content));
+    sendStored(req, res, a, { inline: canInline(a.mimeType) || a.kind === 'AUDIO' });
   }
 
   /** Quem enviou o anexo pode apagá-lo; projetistas também. */
   @Delete(':id/attachments/:aid')
   async removeFile(@Param('id') id: string, @Param('aid') aid: string, @CurrentUser() me: AuthUser) {
     mustSee(me);
-    const a = await this.prisma.ticketAttachment.findFirst({ where: { id: aid, ticketId: id }, select: { id: true, createdById: true, fileName: true } });
+    const a = await this.prisma.ticketAttachment.findFirst({ where: { id: aid, ticketId: id }, select: { id: true, createdById: true, fileName: true, storagePath: true } });
     if (!a) throw new NotFoundException('Anexo não encontrado.');
     if (a.createdById !== me.id && !can(me, 'tickets.handle')) throw new ForbiddenException('Só quem enviou pode apagar este anexo.');
     await this.prisma.ticketAttachment.delete({ where: { id: aid } });
+    await removeStored(a.storagePath);
     await this.audit.log({ userId: me.id, action: 'apagar_anexo_chamado', entity: 'ticket', entityId: id, details: { arquivo: a.fileName } });
     return { ok: true };
   }
@@ -245,9 +241,10 @@ export class TicketsController {
     return u;
   }
 
-  private attachment(f: Express.Multer.File, userId: string) {
+  private async attachment(f: Express.Multer.File, userId: string) {
     const mimeType = (f.mimetype || 'application/octet-stream').split(';')[0].trim().toLowerCase();
-    return { kind: kindOf(mimeType), fileName: fileName(f), mimeType, sizeBytes: f.size, content: new Uint8Array(f.buffer), createdById: userId };
+    const storagePath = await keepUpload(f, fileName(f));
+    return { kind: kindOf(mimeType), fileName: fileName(f), mimeType, sizeBytes: f.size, storagePath, createdById: userId };
   }
 
   /** Campos do pedido. Na criação os obrigatórios são cliente, projeto, material e espessura. */

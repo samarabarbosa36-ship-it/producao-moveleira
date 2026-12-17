@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, getToken } from '../api';
+import { api } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ProjectSteps } from '../projects/Progress';
@@ -424,12 +424,10 @@ function Attachments({ c, manage, act }: { c: Full; manage: boolean; act: (fn: (
     await act(() => api.upload(`/board/cards/${c.id}/attachments`, form));
     setBusy(false);
   }
-  // Arquivo guardado no sistema abre com o login (token na URL não é usado): baixa via fetch.
+  // Arquivo guardado no sistema abre por um link temporário (vídeo toca sem baixar tudo).
   async function open(a: Full['attachments'][number]) {
     if (a.url) return window.open(a.url, '_blank', 'noopener');
-    const res = await fetch(`/api/board/attachments/${a.id}`, { headers: { Authorization: `Bearer ${getToken()}` } });
-    const blob = await res.blob();
-    window.open(URL.createObjectURL(blob), '_blank');
+    await api.openFile(`/board/attachments/${a.id}`).catch((e) => window.alert((e as Error).message));
   }
   return (
     <section>
@@ -444,7 +442,7 @@ function Attachments({ c, manage, act }: { c: Full; manage: boolean; act: (fn: (
         {c.attachments.map((a) => (
           <li key={a.id}>
             <button className="link" onClick={() => open(a)} title={a.url && a.url.includes('trello.com') ? 'Anexo do Trello: abre no Trello (precisa estar logado lá)' : undefined}>
-              {a.mimeType?.includes('pdf') || a.fileName.toLowerCase().endsWith('.pdf') ? '📄' : a.mimeType?.startsWith('image/') ? '🖼' : a.url ? '🔗' : '📎'} {a.fileName}
+              {a.mimeType?.includes('pdf') || a.fileName.toLowerCase().endsWith('.pdf') ? '📄' : a.mimeType?.startsWith('image/') ? '🖼' : a.mimeType?.startsWith('video/') ? '🎬' : a.url ? '🔗' : '📎'} {a.fileName}
             </button>
             {a.url?.includes('trello.com') && <span className="badge" style={{ marginLeft: 4 }}>Trello</span>}
             {manage && <button className="lbl-x" onClick={() => window.confirm(`Tirar o anexo "${a.fileName}"?`) && act(() => api.del(`/board/attachments/${a.id}`))} aria-label="Tirar anexo">×</button>}

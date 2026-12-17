@@ -1487,3 +1487,9 @@ polyline.mop.aspire { fill: none; stroke: #7048e8; stroke-width: 2; vector-effec
 .off-print td.num, .off-print th.num { text-align: right; }
 .off-print .off-check { text-align: center; font-size: 14px; width: 18mm; }
 .off-print tr { break-inside: avoid; }
+
+/* Envio de arquivos grandes: barra no rodapé */
+.upload-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 3000; width: min(520px, calc(100vw - 24px)); background: #fff; border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 10px 14px; }
+.upload-bar-text { font-size: 14px; margin-bottom: 6px; }
+.upload-bar-track { height: 8px; background: var(--accent-soft); border-radius: 4px; overflow: hidden; }
+.upload-bar-fill { height: 100%; background: var(--accent); transition: width .3s; }

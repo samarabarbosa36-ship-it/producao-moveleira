@@ -31,6 +31,20 @@ export class AuthController {
     return { token: await this.jwt.signAsync({ sub: user.id }) };
   }
 
+  /**
+   * Link temporário (2 h) para abrir um arquivo direto no navegador: vídeo tocando sem baixar tudo,
+   * download grande sem passar pela memória. Só vale para aquele endereço e só para GET;
+   * as permissões continuam sendo conferidas com o usuário de quem pediu.
+   */
+  @Post('link-arquivo')
+  @HttpCode(200)
+  async fileLink(@Body() body: any, @CurrentUser() me: AuthUser) {
+    const path = str(body, 'path', { required: true, max: 500 })!;
+    if (!/^\/api\/[\w\-./%]+$/.test(path) || path.includes('..')) throw new BadRequestException('Endereço inválido.');
+    const ft = await this.jwt.signAsync({ sub: me.id, ft: true, p: path }, { expiresIn: '2h' });
+    return { url: `${path}?ft=${encodeURIComponent(ft)}` };
+  }
+
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return user;

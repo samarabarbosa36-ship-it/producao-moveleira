@@ -53,7 +53,7 @@ type Full = {
   id: string; number: number; columnId: string; title: string; clientName: string | null; phone: string | null; city: string | null;
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null;
   cancelledAt: string | null; cancelReason: string | null;
-  handles: string | null; hardware: string | null; description: string | null; dinaboxCode: string | null; saleValue: number | null;
+  handles: string | null; hardware: string | null; description: string | null; dinaboxCode: string | null; saleValue: number | null; budgetValue?: number | null;
   paymentTerms: string | null; paidValue: number | null; soldAt: string | null; dueDate: string | null; priority: Priority; labels: string[]; archived: boolean; trelloUrl: string | null;
   createdAt: string; completedAt: string | null; projectId: string | null;
   financeMissing: string[] | null; finance: FinanceData | null;
@@ -78,6 +78,7 @@ function toForm(c: Full) {
   f.dueDate = c.dueDate ? c.dueDate.slice(0, 10) : '';
   const money = (v: number | null) => (v != null ? v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
   f.saleValue = money(c.saleValue);
+  f.budgetValue = money(c.budgetValue ?? null);
   f.soldAt = c.soldAt ? c.soldAt.slice(0, 10) : '';
   f.labels = c.labels;
   f.memberIds = c.memberIds;
@@ -199,6 +200,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                   <div><dt>Vendedor</dt><dd>{(c.sellerId && people.get(c.sellerId)?.name) || '—'}</dd></div>
                   <div><dt>Projetista</dt><dd>{(c.designerId && people.get(c.designerId)?.name) || '—'}</dd></div>
                   <div><dt>Entrega</dt><dd>{c.dueDate ? fmtDate(c.dueDate) : '—'}</dd></div>
+                  {c.budgetValue != null && <div><dt>Quer investir</dt><dd>{brl(c.budgetValue)}</dd></div>}
                   {showFin && <div><dt>Contrato</dt><dd>{c.saleValue != null ? brl(c.saleValue) : '—'}</dd></div>}
                   {showFin && <div><dt>Recebido</dt><dd>{c.finance ? brl(c.finance.received) : '—'}</dd></div>}
                   {c.dinaboxCode && <div><dt>Dinabox</dt><dd>{c.dinaboxCode}</dd></div>}
@@ -255,6 +257,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
 
                   <h3>Especificação</h3>
                   <div className="form-grid two">
+                    <label className="f">Quanto o cliente quer investir (R$)<input value={f.budgetValue} onChange={(e) => set('budgetValue', e.target.value)} placeholder="0,00" inputMode="decimal" /></label>
                     <label className="f">Material e cores<textarea rows={3} value={f.materials} onChange={(e) => set('materials', e.target.value)} placeholder="MDF Branco TX 18 mm, Freijó com manteiga de cacau…" /></label>
                     <label className="f">Puxadores<textarea rows={3} value={f.handles} onChange={(e) => set('handles', e.target.value)} placeholder="Cava 45°, perfil Gola preto, puxador ponto…" /></label>
                     <label className="f">Ferragens e acessórios<textarea rows={3} value={f.hardware} onChange={(e) => set('hardware', e.target.value)} placeholder="Corrediça telescópica, dobradiça com amortecedor, LED…" /></label>

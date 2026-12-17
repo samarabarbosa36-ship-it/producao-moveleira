@@ -1,0 +1,312 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, MAX_UPLOAD_MB } from '../api';
+import { useAuth } from '../auth';
+import { ErrorBox, Modal } from '../ui';
+import { fmtSize } from '../tickets/attachments';
+import SheetEditor from './SheetEditor';
+import { clearDraft, loadDraft, saveDraft } from './draft';
+import { onReading } from './laser';
+import LaserBar from './LaserBar';
+import { cotaText, exportSheet, newCroqui, photoToSheet, Sheet, uid } from './sheet';
+
+type Draft = { envs: string[]; env: string; sheets: Sheet[] };
+type Options = { designers: { id: string; name: string; column: string | null }[]; sellers: { id: string; name: string }[]; meMemberId: string | null; hasColumn: boolean };
+type ClientHit = { id: string; name: string; phone: string | null; city: string | null };
+const DRAFT_KEY = 'atual';
+const ENV_SUGGESTIONS = ['Cozinha', 'Lavanderia', 'Banheiro', 'Suíte', 'Quarto', 'Closet', 'Sala', 'Home theater', 'Escritório', 'Área gourmet'];
+
+function Thumb({ s }: { s: Sheet }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    if (s.kind === 'arquivo') return;
+    let url: string | null = null;
+    let alive = true;
+    exportSheet(s).then((b) => {
+      if (!alive) return;
+      url = URL.createObjectURL(b);
+      setSrc(url);
+    }).catch(() => undefined);
+    return () => {
+      alive = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [s]);
+  if (s.kind === 'arquivo') return <span className="doc-ico">{s.mime?.startsWith('video/') ? '🎬' : '📎'}</span>;
+  return src ? <img src={src} alt="" /> : <span className="muted small">…</span>;
+}
+
+/** Medição: ambientes, croquis e fotos com cotas; ao salvar vira cartão do projetista no Quadro de projetos. */
+export default function Measure() {
+  const { me } = useAuth();
+  const [d, setD] = useState<Draft>({ envs: [], env: '', sheets: [] });
+  const [loaded, setLoaded] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [last, setLast] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState<{ cardId: string; title: string; column: string; designer: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    loadDraft<Draft>(DRAFT_KEY).then((r) => { if (r?.sheets) setD(r); setLoaded(true); });
+  }, []);
+  useEffect(() => { if (loaded) void saveDraft(DRAFT_KEY, d); }, [d, loaded]);
+  const [pending, setPending] = useState<number | null>(null);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  // Medida feita com a lista aberta: espera a próxima cota.
+  useEffect(() => onReading((mm) => { setLast(mm); if (!editingRef.current) setPending(mm); }), []);
+
+  const sheets = d.sheets.filter((s) => s.env === d.env);
+  const cur = d.sheets.find((s) => s.id === editing) ?? null;
+  const countIn = (env: string) => d.sheets.filter((s) => s.env === env).length;
+  const allCotas = useMemo(() => d.sheets.flatMap((s) => s.anns.filter((a) => a.t === 'cota').map((a) => ({ s, a: a as Extract<typeof a, { t: 'cota' }> }))), [d.sheets]);
+  const missing = allCotas.filter((c) => c.a.mm == null).length;
+
+  const update = (sh: Sheet) => setD((x) => ({ ...x, sheets: x.sheets.map((s) => (s.id === sh.id ? sh : s)) }));
+  const addEnv = (name: string) => {
+    const n = name.trim().slice(0, 40);
+    if (!n) return;
+    setD((x) => (x.envs.some((e) => e.toLowerCase() === n.toLowerCase()) ? { ...x, env: x.envs.find((e) => e.toLowerCase() === n.toLowerCase())! } : { ...x, envs: [...x.envs, n], env: n }));
+  };
+  const removeEnv = (env: string) => {
+    if (countIn(env) && !window.confirm(`Apagar o ambiente "${env}" com ${countIn(env)} folha(s)?`)) return;
+    setD((x) => { const envs = x.envs.filter((e) => e !== env); return { envs, env: x.env === env ? envs[0] ?? '' : x.env, sheets: x.sheets.filter((s) => s.env !== env) }; });
+  };
+  const needEnv = () => {
+    if (d.env) return true;
+    setErr('Escolha ou crie o ambiente primeiro (Cozinha, Lavanderia…).');
+    return false;
+  };
+  const addCroqui = () => {
+    if (!needEnv()) return;
+    const s = newCroqui(d.env, sheets.filter((x) => x.kind === 'croqui').length + 1);
+    setD((x) => ({ ...x, sheets: [...x.sheets, s] }));
+    setEditing(s.id);
+  };
+  const addPhotos = async (list: FileList | null) => {
+    if (!list?.length || !needEnv()) return;
+    setErr(null);
+    let n = sheets.filter((x) => x.kind === 'foto').length;
+    const out: Sheet[] = [];
+    for (const f of [...list]) {
+      try {
+        out.push(await photoToSheet(f, d.env, ++n));
+      } catch {
+        setErr(`Não consegui abrir a foto ${f.name}.`);
+      }
+    }
+    setD((x) => ({ ...x, sheets: [...x.sheets, ...out] }));
+    if (out.length === 1) setEditing(out[0].id);
+  };
+  const addFiles = (list: FileList | null) => {
+    if (!list?.length || !needEnv()) return;
+    const big = [...list].filter((f) => f.size > MAX_UPLOAD_MB * 1024 * 1024);
+    if (big.length) setErr(`Arquivo acima de ${MAX_UPLOAD_MB} MB: ${big.map((f) => f.name).join(', ')}`);
+    const out: Sheet[] = [...list].filter((f) => !big.includes(f)).map((f) => ({ id: uid(), env: d.env, kind: 'arquivo', name: f.name, w: 0, h: 0, blob: f, mime: f.type || 'application/octet-stream', anns: [] }));
+    setD((x) => ({ ...x, sheets: [...x.sheets, ...out] }));
+  };
+  const reset = async () => {
+    if (!window.confirm('Começar uma medição nova? Esta será apagada do aparelho.')) return;
+    await clearDraft(DRAFT_KEY);
+    setD({ envs: [], env: '', sheets: [] });
+    setDone(null);
+  };
+
+  if (cur) return <SheetEditor sheet={cur} onChange={update} onClose={() => setEditing(null)} initialPending={pending} onPendingUsed={() => setPending(null)} last={last} />;
+
+  if (done) {
+    return (
+      <div className="ms-page">
+        <div className="panel ms-done">
+          <h1>✅ Medição salva</h1>
+          <p>O cartão <b>{done.title}</b> foi criado em <b>{done.column}</b>, com {done.designer}.</p>
+          <div className="row" style={{ gap: 8 }}>
+            <Link className="button primary" to={`/quadro?cartao=${done.cardId}`}>Abrir o cartão</Link>
+            <button onClick={() => { setDone(null); setD({ envs: [], env: '', sheets: [] }); }}>Nova medição</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="ms-page">
+      <div className="page-head">
+        <div>
+          <h1>📏 Medição</h1>
+          <p className="muted">Crie os ambientes, faça o croqui ou tire fotos e puxe as cotas. A medida da trena entra direto na cota. Fica salvo no aparelho até você salvar.</p>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          {d.sheets.length > 0 && <button onClick={reset}>Nova medição</button>}
+          <button className="primary" disabled={!d.sheets.length} onClick={() => setSaving(true)}>Salvar e enviar ao projetista</button>
+        </div>
+      </div>
+      <ErrorBox error={err} />
+      <LaserBar last={last} />
+
+      <div className="panel">
+        <h3 style={{ marginTop: 0 }}>Ambientes</h3>
+        <div className="ms-envs">
+          {d.envs.map((e) => (
+            <span key={e} className={`ms-env${e === d.env ? ' on' : ''}`}>
+              <button onClick={() => setD((x) => ({ ...x, env: e }))}>{e} <span className="muted small">{countIn(e)}</span></button>
+              <button className="lbl-x" onClick={() => removeEnv(e)} aria-label={`Tirar ${e}`}>×</button>
+            </span>
+          ))}
+          <form onSubmit={(e) => { e.preventDefault(); const i = (e.currentTarget.elements.namedItem('env') as HTMLInputElement); addEnv(i.value); i.value = ''; }} className="row" style={{ gap: 4 }}>
+            <input name="env" placeholder="Novo ambiente" list="ms-env-list" style={{ width: 160 }} />
+            <datalist id="ms-env-list">{ENV_SUGGESTIONS.map((x) => <option key={x} value={x} />)}</datalist>
+            <button type="submit">+ Ambiente</button>
+          </form>
+        </div>
+        {!d.envs.length && <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>{ENV_SUGGESTIONS.slice(0, 6).map((x) => <button key={x} className="small-btn" onClick={() => addEnv(x)}>+ {x}</button>)}</div>}
+      </div>
+
+      {d.env && (
+        <div className="panel">
+          <div className="row" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0 }}>{d.env}</h3>
+            <button onClick={addCroqui}>✏️ Croqui</button>
+            <button onClick={() => photoRef.current?.click()}>📷 Foto</button>
+            <button onClick={() => fileRef.current?.click()}>📎 Vídeo / arquivo</button>
+            <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
+            <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+          </div>
+          <div className="docs-grid" style={{ marginTop: 10 }}>
+            {sheets.map((s) => {
+              const cotas = s.anns.filter((a) => a.t === 'cota') as Extract<Sheet['anns'][number], { t: 'cota' }>[];
+              return (
+                <div key={s.id} className="docs-file">
+                  <button className="docs-thumb" onClick={() => s.kind !== 'arquivo' && setEditing(s.id)}><Thumb s={s} /></button>
+                  <div className="docs-name">{s.name}</div>
+                  <div className="muted small">{s.kind === 'arquivo' ? fmtSize(s.blob?.size ?? 0) : `${cotas.length} cota(s)`}</div>
+                  <div className="row" style={{ gap: 8 }}>
+                    {s.kind !== 'arquivo' && <button className="link small" onClick={() => setEditing(s.id)}>abrir</button>}
+                    <button className="link small err-text" onClick={() => window.confirm(`Apagar "${s.name}"?`) && setD((x) => ({ ...x, sheets: x.sheets.filter((y) => y.id !== s.id) }))}>apagar</button>
+                  </div>
+                </div>
+              );
+            })}
+            {!sheets.length && <p className="muted small">Nada neste ambiente ainda.</p>}
+          </div>
+        </div>
+      )}
+
+      {allCotas.length > 0 && (
+        <div className="panel">
+          <h3 style={{ marginTop: 0 }}>Medidas <span className="muted small">{allCotas.length}{missing ? ` · ${missing} sem medida` : ''}</span></h3>
+          {d.envs.filter((e) => allCotas.some((c) => c.s.env === e)).map((e) => (
+            <p key={e} style={{ margin: '4px 0' }}><b>{e}:</b> {allCotas.filter((c) => c.s.env === e).map((c) => <span key={c.a.id} className={c.a.mm == null ? 'err-text' : ''}>{cotaText(c.a)}{c.a.mm != null ? ' mm' : ''}; </span>)}</p>
+          ))}
+        </div>
+      )}
+
+      {saving && <SaveModal draft={d} meName={me?.name ?? ''} onClose={() => setSaving(false)} onSaved={async (r) => { setSaving(false); await clearDraft(DRAFT_KEY); setDone(r); }} />}
+    </div>
+  );
+}
+
+/** Dados obrigatórios: cliente, ambientes, materiais e projetista. Valor que o cliente quer investir é opcional. */
+function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; onClose: () => void; onSaved: (r: { cardId: string; title: string; column: string; designer: string }) => void }) {
+  const [opt, setOpt] = useState<Options | null>(null);
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<ClientHit[]>([]);
+  const [client, setClient] = useState<ClientHit | null>(null);
+  const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('');
+  const [envs, setEnvs] = useState(draft.envs.filter((e) => draft.sheets.some((s) => s.env === e)).join(', '));
+  const [materials, setMaterials] = useState('');
+  const [budget, setBudget] = useState('');
+  const [sellerId, setSellerId] = useState('');
+  const [designerId, setDesignerId] = useState('');
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.get<Options>('/medicao/opcoes').then((o) => { setOpt(o); if (o.meMemberId && o.sellers.some((s) => s.id === o.meMemberId)) setSellerId(o.meMemberId); }).catch((e) => setErr(e.message));
+  }, []);
+  useEffect(() => {
+    if (client || q.trim().length < 2) return setHits([]);
+    const t = setTimeout(() => api.get<ClientHit[]>(`/medicao/clientes?q=${encodeURIComponent(q.trim())}`).then(setHits).catch(() => undefined), 250);
+    return () => clearTimeout(t);
+  }, [q, client]);
+
+  const MATS = ['MDF Branco', 'MDF Amadeirado', 'MDF Cinza', 'Laca', 'Vidro', 'Espelho', 'Granito/Pedra'];
+  const toggleMat = (m: string) => {
+    const l = materials.split(',').map((x) => x.trim()).filter(Boolean);
+    setMaterials((l.includes(m) ? l.filter((x) => x !== m) : [...l, m]).join(', '));
+  };
+  const name = client?.name ?? q.trim();
+  const ok = name && envs.trim() && materials.trim() && designerId;
+
+  async function save() {
+    setErr(null);
+    if (!ok) return setErr('Preencha cliente, ambientes, materiais e escolha o projetista.');
+    setBusy(true);
+    try {
+      const form = new FormData();
+      for (const s of draft.sheets) {
+        if (s.kind === 'arquivo' && s.blob) form.append('files', s.blob, s.name);
+        else form.append('files', await exportSheet(s), `${s.env} - ${s.name}.jpg`);
+      }
+      const measures = draft.sheets.flatMap((s) => s.anns.filter((a) => a.t === 'cota' && a.mm != null).map((a) => ({ env: s.env, label: (a as any).label || s.name, mm: (a as any).mm })));
+      form.append('dados', JSON.stringify({
+        clientId: client?.id ?? null, clientName: name, phone: client ? undefined : phone, city: client ? undefined : city,
+        environments: envs.split(/[,;]/).map((x) => x.trim()).filter(Boolean), materials, budget, sellerId: sellerId || null, designerId, notes, measures,
+      }));
+      onSaved(await api.upload('/medicao', form));
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Salvar medição" onClose={onClose} wide actions={<><button onClick={onClose}>Voltar</button><button className="primary" disabled={busy || !ok} onClick={save}>{busy ? 'Enviando…' : 'Salvar e criar cartão'}</button></>}>
+      <ErrorBox error={err} />
+      {opt && !opt.hasColumn && <div className="alert err">Não existe a lista "Projeto de venda" no Quadro de projetos. Crie a coluna antes de salvar.</div>}
+      <div className="form-grid two">
+        <label className="f span2">Cliente *
+          {client ? (
+            <div className="row" style={{ gap: 8, alignItems: 'center' }}><b>{client.name}</b><span className="muted small">{client.phone ?? ''} {client.city ?? ''}</span><button className="link small" onClick={() => { setClient(null); setQ(''); }}>trocar</button></div>
+          ) : (
+            <>
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome do cliente (procura no cadastro)" autoFocus />
+              {hits.length > 0 && <div className="ms-hits">{hits.map((h) => <button key={h.id} type="button" onClick={() => setClient(h)}>{h.name} <span className="muted small">{h.phone ?? ''} {h.city ?? ''}</span></button>)}</div>}
+            </>
+          )}
+        </label>
+        {!client && <label className="f">WhatsApp<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(38) 99999-1234" inputMode="tel" /></label>}
+        {!client && <label className="f">Cidade<input value={city} onChange={(e) => setCity(e.target.value)} /></label>}
+        <label className="f span2">Ambientes *<input value={envs} onChange={(e) => setEnvs(e.target.value)} placeholder="Cozinha, Lavanderia" /></label>
+        <label className="f span2">Materiais *
+          <input value={materials} onChange={(e) => setMaterials(e.target.value)} placeholder="MDF Branco, Amadeirado Freijó…" />
+          <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 4 }}>{MATS.map((m) => <button key={m} type="button" className={`small-btn${materials.split(',').map((x) => x.trim()).includes(m) ? ' primary' : ''}`} onClick={() => toggleMat(m)}>{m}</button>)}</div>
+        </label>
+        <label className="f">Quanto o cliente quer investir (R$)<input value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="opcional" inputMode="decimal" /></label>
+        <label className="f">Vendedor
+          <select value={sellerId} onChange={(e) => setSellerId(e.target.value)}>
+            <option value="">—</option>
+            {opt?.sellers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>
+        <div className="f span2">Projetista * <span className="muted small">(o cartão vai para a lista dele)</span>
+          <div className="ms-designers">
+            {opt?.designers.map((p) => (
+              <button key={p.id} type="button" className={designerId === p.id ? 'on' : ''} onClick={() => setDesignerId(p.id)}>
+                <b>{p.name}</b><span className="muted small">{p.column ?? 'sem lista'}</span>
+              </button>
+            ))}
+            {opt && !opt.designers.length && <span className="muted small">Ninguém marcado como projetista em Colunas e equipe.</span>}
+          </div>
+        </div>
+        <label className="f span2">Observações<textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Prazo que o cliente quer, estilo, eletros…" /></label>
+      </div>
+      <p className="muted small">{draft.sheets.length} arquivo(s) vão para o cartão e para Documentos dos projetos.</p>
+    </Modal>
+  );
+}

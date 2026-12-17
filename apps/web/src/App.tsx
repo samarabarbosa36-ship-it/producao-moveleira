@@ -26,6 +26,8 @@ import LabelPrint from './labels/LabelPrint';
 import Tickets from './tickets/Tickets';
 import TicketNew from './tickets/TicketNew';
 import TicketDetail from './tickets/TicketDetail';
+import Documents from './documents/Documents';
+import Measure from './measure/Measure';
 import DinaboxProjects from './dinabox/DinaboxProjects';
 import DinaboxProject from './dinabox/DinaboxProject';
 import DinaboxNeeds from './dinabox/DinaboxNeeds';
@@ -167,6 +169,7 @@ export default function App() {
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.
   if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <MobileApp />;
 
+  const seeDocs = can('board.view') || seeTickets || can('service.view') || can('agenda.view');
   // Navegação por módulos: abas no topo; o menu do lado mostra só as telas do módulo aberto.
   type Item = [string, string, boolean];
   const modules: { key: string; label: string; icon: string; items: Item[]; tab: boolean }[] = [
@@ -187,6 +190,7 @@ export default function App() {
       ['/crm', 'Funil de atendimento', can('crm.view')],
       ['/crm/retornos', 'Meus retornos', can('crm.view')],
       ['/crm/clientes', 'Clientes', can('crm.view')],
+      ['/medicao', 'Medição', can('board.manage')],
       ['/orcamentos', 'Orçamentos', can('crm.view') && can('board.values')],
       ['/assistencia', 'Assistência', can('service.view')],
       ['/assistencia/pos-venda', 'Pós-venda a fazer', can('service.view')],
@@ -206,6 +210,7 @@ export default function App() {
       ['/projetos', 'Todos os projetos', can('projects.view')],
       ['/cancelamentos', 'Cancelamentos', can('projects.cancel.request')],
       ['/chamados', 'Chamados', seeTickets],
+      ['/documentos', 'Documentos dos projetos', seeDocs],
     ] },
     { key: 'lotes', label: 'Lotes', icon: 'lotes', tab: true, items: [
       ['/', 'Painel da produção', can('lots.view')],
@@ -296,6 +301,8 @@ export default function App() {
           <Route path="/avarias" element={<Damages />} />
           <Route path="/outro-lado" element={<OtherSide />} />
           <Route path="/chamados" element={<Tickets />} />
+          <Route path="/documentos" element={<Documents />} />
+          <Route path="/medicao" element={<Measure />} />
           <Route path="/chamados/novo" element={<TicketNew />} />
           <Route path="/chamados/:id" element={<TicketDetail />} />
           <Route path="/etiquetas" element={<LabelTemplates />} />

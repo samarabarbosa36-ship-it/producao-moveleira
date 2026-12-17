@@ -110,6 +110,14 @@ function shapeSummary(c: Summary, values: boolean) {
 /** Quantos dias o cartão concluído continua aparecendo na coluna de concluídos do quadro. */
 const DONE_DAYS_ON_BOARD = 30;
 
+/** "48.500,00", "48500" ou número -> Decimal; vazio -> null. */
+export function moneyOf(v: unknown, label = 'Valor'): Prisma.Decimal | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).replace(/[R$\s]/g, '').replace(/\./g, '').replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0) throw new BadRequestException(`${label}: valor inválido.`);
+  return new Prisma.Decimal(n.toFixed(2));
+}
+
 @Injectable()
 export class BoardService {
   constructor(
@@ -210,6 +218,7 @@ export class BoardService {
       finance: values && !c.sourceCardId ? await this.finance.list(c.id) : null,
       saleValue: values && c.saleValue != null ? Number(c.saleValue) : null,
       paidValue: values && c.paidValue != null ? Number(c.paidValue) : null,
+      budgetValue: c.budgetValue != null ? Number(c.budgetValue) : null,
       soldAt: values ? c.soldAt : null,
       paymentTerms: values ? c.paymentTerms : null,
       production,
@@ -274,6 +283,8 @@ export class BoardService {
       else if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) data.dueDate = new Date(`${v}T00:00:00Z`);
       else throw new BadRequestException('Data de entrega inválida (AAAA-MM-DD).');
     }
+    // Quanto o cliente quer investir: todos do quadro veem (o projetista desenha dentro do valor).
+    if ('budgetValue' in (body ?? {})) data.budgetValue = moneyOf(body.budgetValue, 'Valor que o cliente quer investir');
     // Valor e pagamento: quem não tem board.values não vê nem altera (os campos são ignorados).
     if (values) {
       if ('saleValue' in (body ?? {})) {

@@ -8,6 +8,7 @@ import { join } from 'path';
 import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+import { newCard } from './new-card';
 
 const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
 const DB_NAME = `producao_e2e_assist_${process.pid}_${Date.now()}`;
@@ -62,7 +63,7 @@ describe('Assistência (banco real)', () => {
     const id = (n: string) => team.find((t) => t.name === n).id;
     const col = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Concluído', done: true }).expect(201)).body;
     const cli = (await api().post('/api/crm/clientes').set(as('vend')).send({ name: 'Carla Souza', phone: '38998761111', city: 'Paracatu', address: 'Rua A, 10' }).expect(201)).body;
-    const card = (await api().post('/api/board/cards').set(as('vend')).send({ columnId: col.id, title: 'Cozinha Carla', dinaboxCode: 'P100' }).expect(201)).body;
+    const card = (await newCard(app.getHttpServer(), as('vend'), prisma, { columnId: col.id, title: 'Cozinha Carla', dinaboxCode: 'P100' }).expect(201)).body;
     await prisma.boardCard.update({ where: { id: card.id }, data: { clientId: cli.id, completedAt: new Date(Date.now() - 40 * 86400000) } });
 
     // Projeto com uma peça (para pedir reposição).

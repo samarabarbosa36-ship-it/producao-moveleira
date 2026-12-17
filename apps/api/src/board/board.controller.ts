@@ -5,7 +5,7 @@ import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { bool, str } from '../common/http';
 import { diskUpload, sendStored } from '../common/file-storage';
-import { BoardService } from './board.service';
+import { assertNewCard, BoardService } from './board.service';
 import { BoardFinanceService } from './finance.service';
 import { BoardArchiveService } from './archive.service';
 import { TrelloFilesService } from './trello-files.service';
@@ -112,10 +112,26 @@ export class BoardController {
     return this.svc.card(id, values(me));
   }
 
+  /**
+   * Novo cartão feito por uma pessoa: cliente, ambiente, vendedor, entrega, prioridade, projetista
+   * e pelo menos um anexo são obrigatórios. Aceita JSON ou formulário com arquivos (campo "dados" em JSON).
+   */
   @Post('cards')
   @RequirePermissions('board.manage')
-  create(@Body() body: any, @CurrentUser() me: AuthUser) {
-    return this.svc.createCard(body, values(me), me.id);
+  @UseInterceptors(FilesInterceptor('files', 20, diskUpload(20)))
+  async create(@Body() raw: any, @UploadedFiles() files: Express.Multer.File[] = [], @CurrentUser() me: AuthUser) {
+    let body = raw ?? {};
+    if (typeof raw?.dados === 'string') {
+      try {
+        body = JSON.parse(raw.dados);
+      } catch {
+        throw new BadRequestException('Dados do cartão inválidos.');
+      }
+    }
+    assertNewCard(body, files.length);
+    const card = await this.svc.createCard(body, values(me), me.id);
+    await this.svc.addFiles(card.id, files.map((f) => ({ name: fileName(f), mime: f.mimetype || 'application/octet-stream', file: f })), me.id, true);
+    return card;
   }
 
   @Patch('cards/:id')

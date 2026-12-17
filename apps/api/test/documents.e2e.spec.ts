@@ -10,6 +10,7 @@ import { join } from 'path';
 import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+import { newCard } from './new-card';
 
 const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
 const DB_NAME = `producao_e2e_docs_${process.pid}_${Date.now()}`;
@@ -61,7 +62,7 @@ describe('Documentos dos projetos (banco real)', () => {
 
   it('junta quadro e chamados do mesmo cliente e esconde o que a pessoa não pode ver', async () => {
     const col = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Projeto de venda' }).expect(201)).body;
-    const card = (await api().post('/api/board/cards').set(as('adm')).send({ columnId: col.id, title: 'Cozinha', clientName: 'João Silva' }).expect(201)).body;
+    const card = (await newCard(app.getHttpServer(), as('adm'), prisma, { columnId: col.id, title: 'Cozinha', clientName: 'João Silva' }).expect(201)).body;
     await api().post(`/api/board/cards/${card.id}/attachments`).set(as('adm'))
       .attach('files', Buffer.from('%PDF-1.4'), { filename: 'projeto venda.pdf', contentType: 'application/pdf' }).expect(201);
     await api().post(`/api/board/cards/${card.id}/attachments`).set(as('adm')).send({ url: 'https://drive.google.com/x', name: 'Planta' }).expect(201);
@@ -71,7 +72,7 @@ describe('Documentos dos projetos (banco real)', () => {
 
     const all = (await api().get('/api/documentos').set(as('adm')).expect(200)).body;
     expect(all.sources).toEqual(['quadro', 'chamado', 'posvenda', 'agenda']);
-    expect(all.items).toHaveLength(3);
+    expect(all.items).toHaveLength(4); // + o anexo obrigatório do cartão novo
     expect(new Set(all.items.map((d: any) => d.clientKey))).toEqual(new Set(['n:joao silva']));
     const pdf = all.items.find((d: any) => d.fileName === 'projeto venda.pdf');
     expect(pdf).toMatchObject({ source: 'quadro', context: 'Cozinha', to: `/quadro?cartao=${card.id}`, path: `/board/attachments/${pdf.id}` });

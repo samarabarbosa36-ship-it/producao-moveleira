@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, MAX_UPLOAD_MB } from '../api';
+import { api, ApiError, MAX_UPLOAD_MB } from '../api';
+import BigAlert from '../BigAlert';
+import { PRIORITY_LABEL } from '../board/common';
 import { useAuth } from '../auth';
 import { ErrorBox, Modal } from '../ui';
 import { fmtSize } from '../tickets/attachments';
@@ -8,7 +10,7 @@ import SheetEditor from './SheetEditor';
 import { clearDraft, loadDraft, saveDraft } from './draft';
 import { onReading } from './laser';
 import LaserBar from './LaserBar';
-import { cotaText, exportSheet, newCroqui, photoToSheet, Sheet, uid } from './sheet';
+import { exportSheet, fmtMm, measuresOf, newCroqui, photoToSheet, Sheet, uid } from './sheet';
 
 type Draft = { envs: string[]; env: string; sheets: Sheet[] };
 type Options = { designers: { id: string; name: string; column: string | null }[]; sellers: { id: string; name: string }[]; meMemberId: string | null; hasColumn: boolean };
@@ -62,8 +64,8 @@ export default function Measure() {
   const sheets = d.sheets.filter((s) => s.env === d.env);
   const cur = d.sheets.find((s) => s.id === editing) ?? null;
   const countIn = (env: string) => d.sheets.filter((s) => s.env === env).length;
-  const allCotas = useMemo(() => d.sheets.flatMap((s) => s.anns.filter((a) => a.t === 'cota').map((a) => ({ s, a: a as Extract<typeof a, { t: 'cota' }> }))), [d.sheets]);
-  const missing = allCotas.filter((c) => c.a.mm == null).length;
+  const allCotas = useMemo(() => d.sheets.flatMap((s) => measuresOf(s).map((m) => ({ s, m }))), [d.sheets]);
+  const missing = allCotas.filter((c) => c.m.mm == null).length;
 
   const update = (sh: Sheet) => setD((x) => ({ ...x, sheets: x.sheets.map((s) => (s.id === sh.id ? sh : s)) }));
   const addEnv = (name: string) => {
@@ -177,12 +179,12 @@ export default function Measure() {
           </div>
           <div className="docs-grid" style={{ marginTop: 10 }}>
             {sheets.map((s) => {
-              const cotas = s.anns.filter((a) => a.t === 'cota') as Extract<Sheet['anns'][number], { t: 'cota' }>[];
+              const cotas = measuresOf(s);
               return (
                 <div key={s.id} className="docs-file">
                   <button className="docs-thumb" onClick={() => s.kind !== 'arquivo' && setEditing(s.id)}><Thumb s={s} /></button>
                   <div className="docs-name">{s.name}</div>
-                  <div className="muted small">{s.kind === 'arquivo' ? fmtSize(s.blob?.size ?? 0) : `${cotas.length} cota(s)`}</div>
+                  <div className="muted small">{s.kind === 'arquivo' ? fmtSize(s.blob?.size ?? 0) : `${cotas.length} medida(s)`}</div>
                   <div className="row" style={{ gap: 8 }}>
                     {s.kind !== 'arquivo' && <button className="link small" onClick={() => setEditing(s.id)}>abrir</button>}
                     <button className="link small err-text" onClick={() => window.confirm(`Apagar "${s.name}"?`) && setD((x) => ({ ...x, sheets: x.sheets.filter((y) => y.id !== s.id) }))}>apagar</button>
@@ -199,7 +201,7 @@ export default function Measure() {
         <div className="panel">
           <h3 style={{ marginTop: 0 }}>Medidas <span className="muted small">{allCotas.length}{missing ? ` · ${missing} sem medida` : ''}</span></h3>
           {d.envs.filter((e) => allCotas.some((c) => c.s.env === e)).map((e) => (
-            <p key={e} style={{ margin: '4px 0' }}><b>{e}:</b> {allCotas.filter((c) => c.s.env === e).map((c) => <span key={c.a.id} className={c.a.mm == null ? 'err-text' : ''}>{cotaText(c.a)}{c.a.mm != null ? ' mm' : ''}; </span>)}</p>
+            <p key={e} style={{ margin: '4px 0' }}><b>{e}:</b> {allCotas.filter((c) => c.s.env === e).map((c) => <span key={`${c.m.annId}-${c.m.seg}`} className={c.m.mm == null ? 'err-text' : ''}>{c.m.label}: {fmtMm(c.m.mm)}{c.m.mm != null ? ' mm' : ''}; </span>)}</p>
           ))}
         </div>
       )}
@@ -223,6 +225,9 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
   const [sellerId, setSellerId] = useState('');
   const [designerId, setDesignerId] = useState('');
   const [notes, setNotes] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [priority, setPriority] = useState('');
+  const [alert, setAlert] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -241,11 +246,14 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
     setMaterials((l.includes(m) ? l.filter((x) => x !== m) : [...l, m]).join(', '));
   };
   const name = client?.name ?? q.trim();
-  const ok = name && envs.trim() && materials.trim() && designerId;
+  const missing = [
+    !name && 'Cliente', !envs.trim() && 'Ambiente', !materials.trim() && 'Materiais', !sellerId && 'Vendedor',
+    !dueDate && 'Data de entrega', !priority && 'Prioridade', !designerId && 'Projetista',
+  ].filter(Boolean) as string[];
 
   async function save() {
     setErr(null);
-    if (!ok) return setErr('Preencha cliente, ambientes, materiais e escolha o projetista.');
+    if (missing.length) return setAlert(missing);
     setBusy(true);
     try {
       const form = new FormData();
@@ -253,20 +261,22 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
         if (s.kind === 'arquivo' && s.blob) form.append('files', s.blob, s.name);
         else form.append('files', await exportSheet(s), `${s.env} - ${s.name}.jpg`);
       }
-      const measures = draft.sheets.flatMap((s) => s.anns.filter((a) => a.t === 'cota' && a.mm != null).map((a) => ({ env: s.env, label: (a as any).label || s.name, mm: (a as any).mm })));
+      const measures = draft.sheets.flatMap((s) => measuresOf(s).filter((m) => m.mm != null).map((m) => ({ env: s.env, label: m.label || s.name, mm: m.mm })));
       form.append('dados', JSON.stringify({
         clientId: client?.id ?? null, clientName: name, phone: client ? undefined : phone, city: client ? undefined : city,
-        environments: envs.split(/[,;]/).map((x) => x.trim()).filter(Boolean), materials, budget, sellerId: sellerId || null, designerId, notes, measures,
+        environments: envs.split(/[,;]/).map((x) => x.trim()).filter(Boolean), materials, budget, sellerId: sellerId || null, designerId, dueDate, priority, notes, measures,
       }));
       onSaved(await api.upload('/medicao', form));
     } catch (e) {
-      setErr((e as Error).message);
+      const miss = (e as ApiError).data?.missing;
+      if (Array.isArray(miss) && miss.length) setAlert(miss);
+      else setErr((e as Error).message);
       setBusy(false);
     }
   }
 
   return (
-    <Modal title="Salvar medição" onClose={onClose} wide actions={<><button onClick={onClose}>Voltar</button><button className="primary" disabled={busy || !ok} onClick={save}>{busy ? 'Enviando…' : 'Salvar e criar cartão'}</button></>}>
+    <Modal title="Salvar medição" onClose={onClose} wide actions={<><button onClick={onClose}>Voltar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Enviando…' : 'Salvar e criar cartão'}</button></>}>
       <ErrorBox error={err} />
       {opt && !opt.hasColumn && <div className="alert err">Não existe a lista "Projeto de venda" no Quadro de projetos. Crie a coluna antes de salvar.</div>}
       <div className="form-grid two">
@@ -288,7 +298,14 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
           <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 4 }}>{MATS.map((m) => <button key={m} type="button" className={`small-btn${materials.split(',').map((x) => x.trim()).includes(m) ? ' primary' : ''}`} onClick={() => toggleMat(m)}>{m}</button>)}</div>
         </label>
         <label className="f">Quanto o cliente quer investir (R$)<input value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="opcional" inputMode="decimal" /></label>
-        <label className="f">Vendedor
+        <label className="f">Data de entrega *<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
+        <label className="f">Prioridade *
+          <select value={priority} onChange={(e) => setPriority(e.target.value)}>
+            <option value="">Escolha…</option>
+            {(Object.keys(PRIORITY_LABEL) as (keyof typeof PRIORITY_LABEL)[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+          </select>
+        </label>
+        <label className="f">Vendedor *
           <select value={sellerId} onChange={(e) => setSellerId(e.target.value)}>
             <option value="">—</option>
             {opt?.sellers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -307,6 +324,7 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
         <label className="f span2">Observações<textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Prazo que o cliente quer, estilo, eletros…" /></label>
       </div>
       <p className="muted small">{draft.sheets.length} arquivo(s) vão para o cartão e para Documentos dos projetos.</p>
+      {alert && <BigAlert title="A medição não foi salva!" items={alert} onClose={() => setAlert(null)} />}
     </Modal>
   );
 }

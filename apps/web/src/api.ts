@@ -17,7 +17,7 @@ export function setToken(t: string | null) {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public data?: any) {
     super(message);
   }
 }
@@ -29,13 +29,14 @@ async function handle(res: Response) {
   }
   if (!res.ok) {
     let msg = `Erro ${res.status}`;
+    let data: any;
     try {
-      const body = await res.json();
-      msg = Array.isArray(body.message) ? body.message.join(' ') : body.message ?? msg;
+      data = await res.json();
+      msg = Array.isArray(data.message) ? data.message.join(' ') : data.message ?? msg;
     } catch {
       /* resposta sem JSON */
     }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, data);
   }
   const type = res.headers.get('content-type') ?? '';
   return type.includes('application/json') ? res.json() : res.text();

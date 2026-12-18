@@ -70,6 +70,7 @@ model User {
   payablesPaid       Payable[]              @relation("PayablePaidBy")
   quotesCreated      Quote[]                @relation("QuoteCreatedBy")
   scheduleFiles      ScheduleFile[]         @relation("ScheduleFileBy")
+  companyAccess      CompanyAccess[]
 }
 
 model AuditLog {
@@ -1246,9 +1247,35 @@ model BoardNotification {
 // ---------- CRM ----------
 
 // Cliente (pessoa ou empresa). Um cliente pode ter vários atendimentos e vários projetos no quadro.
+// Empresa do grupo (Paracatu Madeiras, MD Ambientes, PHP Ambientes Planejados...). Cada uma tem o seu CRM:
+// clientes, atendimentos, retornos e orçamentos separados; só entra quem tem acesso (CompanyAccess) ou é admin.
+model Company {
+  id        String          @id @default(uuid())
+  name      String          @unique
+  active    Boolean         @default(true)
+  // Dados do cabeçalho do orçamento desta empresa (nome, CNPJ, telefone...). Vazio = usa os dados gerais.
+  quoteInfo Json?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  clients   Client[]
+  quotes    Quote[]
+  access    CompanyAccess[]
+}
+
+model CompanyAccess {
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, companyId])
+}
+
 model Client {
   id          String      @id @default(uuid())
   number      Int         @unique @default(autoincrement())
+  companyId   String
+  company     Company     @relation(fields: [companyId], references: [id])
   name        String
   kind        String      @default("PF") // PF ou PJ
   phone       String? // só dígitos com 55 (WhatsApp)
@@ -1277,6 +1304,7 @@ model Client {
 
   @@index([name])
   @@index([phone])
+  @@index([companyId])
 }
 
 // Atendimento (oportunidade): do primeiro contato até virar projeto (ganho) ou ser perdido.
@@ -1629,6 +1657,9 @@ enum QuoteStatus {
 model Quote {
   id           String      @id @default(uuid())
   number       Int         @unique @default(autoincrement())
+  // Empresa do CRM em que o orçamento foi feito (cabeçalho com os dados dela).
+  companyId    String?
+  company      Company?    @relation(fields: [companyId], references: [id], onDelete: SetNull)
   status       QuoteStatus @default(RASCUNHO)
   clientId     String?
   client       Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)

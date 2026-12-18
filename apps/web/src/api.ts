@@ -42,9 +42,20 @@ async function handle(res: Response) {
   return type.includes('application/json') ? res.json() : res.text();
 }
 
+/** Empresa do CRM escolhida (Paracatu, MD...): vai em todo pedido; o servidor confere o acesso. */
+export const COMPANY_KEY = 'crm.empresa';
+export const getCompany = (): { id: string; name: string } | null => {
+  try { return JSON.parse(localStorage.getItem(COMPANY_KEY) ?? 'null'); } catch { return null; }
+};
+export const setCompany = (c: { id: string; name: string } | null) => {
+  if (c) localStorage.setItem(COMPANY_KEY, JSON.stringify(c)); else localStorage.removeItem(COMPANY_KEY);
+  window.dispatchEvent(new Event('pm-empresa'));
+};
+
 function headers(extra: Record<string, string> = {}) {
   const t = getToken();
-  return { ...(t ? { Authorization: `Bearer ${t}` } : {}), ...extra };
+  const co = getCompany();
+  return { ...(t ? { Authorization: `Bearer ${t}` } : {}), ...(co ? { 'x-empresa': co.id } : {}), ...extra };
 }
 
 export const api = {
@@ -118,6 +129,8 @@ function uploadWithProgress<T>(url: string, form: FormData): Promise<T> {
     xhr.open('POST', `/api${url}`);
     const t = getToken();
     if (t) xhr.setRequestHeader('Authorization', `Bearer ${t}`);
+    const co = getCompany();
+    if (co) xhr.setRequestHeader('x-empresa', co.id);
     xhr.upload.onprogress = (e) => e.lengthComputable && emit({ id, loaded: e.loaded, total: e.total });
     xhr.onload = () => {
       emit({ id, done: true });

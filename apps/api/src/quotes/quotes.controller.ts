@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Qu
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
 import { ItemInput, QuoteInput, QuotesService } from './quotes.service';
+import { CompaniesService, Empresa } from '../companies/companies';
 
 const num = (v: unknown, what: string) => {
   if (v === null || v === undefined || v === '') return 0;
@@ -48,24 +49,29 @@ function input(b: any): QuoteInput {
 /** Orçamentos: quem vê valores (board.values) e mexe no CRM (crm.manage) faz e manda proposta. */
 @Controller('orcamentos')
 export class QuotesController {
-  constructor(private readonly svc: QuotesService) {}
+  constructor(private readonly svc: QuotesService, private readonly companies: CompaniesService) {}
+
+  /** Empresa do CRM (cabeçalho x-empresa). Sem empresa (ex.: orçamento aberto pelo cartão do quadro) não filtra. */
+  private async co(e: string | null, me: AuthUser) {
+    return e ? (await this.companies.resolve(e, me)).id : null;
+  }
 
   @Get()
   @RequirePermissions('board.values', 'crm.view')
-  list(@Query('status') status?: string, @Query('cliente') clientId?: string, @Query('cartao') cardId?: string, @Query('atendimento') dealId?: string) {
-    return this.svc.list({ status, clientId, cardId, dealId });
+  async list(@CurrentUser() me: AuthUser, @Empresa() e: string | null, @Query('status') status?: string, @Query('cliente') clientId?: string, @Query('cartao') cardId?: string, @Query('atendimento') dealId?: string) {
+    return this.svc.list({ status, clientId, cardId, dealId }, await this.co(e, me));
   }
 
   @Get('config')
   @RequirePermissions('board.values', 'crm.view')
-  config() {
-    return this.svc.config();
+  async config(@CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.config(await this.co(e, me));
   }
 
   @Put('config')
   @RequirePermissions('board.setup')
-  saveConfig(@Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.saveConfig({ company: b?.company, defaults: b?.defaults }, me.id);
+  async saveConfig(@Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.saveConfig({ company: b?.company, defaults: b?.defaults }, me.id, await this.co(e, me));
   }
 
   @Get('dinabox/:code')
@@ -82,8 +88,8 @@ export class QuotesController {
 
   @Post()
   @RequirePermissions('board.values', 'crm.manage')
-  create(@Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.create(input(b), me.id);
+  async create(@Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.create(input(b), me.id, await this.co(e, me));
   }
 
   @Patch(':id')

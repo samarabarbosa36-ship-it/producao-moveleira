@@ -110,13 +110,13 @@ export class CrmService {
   }
 
   /** Outro cliente com o mesmo telefone (evita cadastro repetido). */
-  private async samePhone(p: string | null | undefined, exceptId?: string) {
+  private async samePhone(co: string, p: string | null | undefined, exceptId?: string) {
     if (!p) return null;
-    return this.prisma.client.findFirst({ where: { OR: [{ phone: p }, { phone2: p }], ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true, name: true, number: true } });
+    return this.prisma.client.findFirst({ where: { companyId: co, OR: [{ phone: p }, { phone2: p }], ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true, name: true, number: true } });
   }
 
-  async clients(q: { q?: string; sellerId?: string; arquivados?: string; page?: string }) {
-    const where: Prisma.ClientWhereInput = { archived: q.arquivados === '1' };
+  async clients(co: string, q: { q?: string; sellerId?: string; arquivados?: string; page?: string }) {
+    const where: Prisma.ClientWhereInput = { companyId: co, archived: q.arquivados === '1' };
     if (q.sellerId) where.sellerId = q.sellerId === '-' ? null : q.sellerId;
     const s = (q.q ?? '').trim();
     if (s) {
@@ -143,9 +143,9 @@ export class CrmService {
     return { total, page, rows };
   }
 
-  async client(id: string, values: boolean) {
-    const c = await this.prisma.client.findUnique({
-      where: { id },
+  async client(co: string, id: string, values: boolean) {
+    const c = await this.prisma.client.findFirst({
+      where: { id, companyId: co },
       include: {
         seller: member,
         deals: { orderBy: { createdAt: 'desc' }, include: { seller: member, card: { select: { id: true, number: true, title: true, column: { select: { name: true } } } } } },
@@ -162,31 +162,31 @@ export class CrmService {
     };
   }
 
-  async createClient(b: any, userId: string, values: boolean) {
+  async createClient(co: string, b: any, userId: string, values: boolean) {
     const data = this.clientData(b, true) as Prisma.ClientUncheckedCreateInput;
-    const dup = await this.samePhone(data.phone);
+    const dup = await this.samePhone(co, data.phone);
     if (dup && !b?.force) throw new BadRequestException(`Já existe o cliente nº ${dup.number} "${dup.name}" com este telefone.`);
     if (!data.sellerId) data.sellerId = (await this.me(userId))?.id ?? null;
-    const c = await this.prisma.client.create({ data: { ...data, createdById: userId } });
+    const c = await this.prisma.client.create({ data: { ...data, companyId: co, createdById: userId } });
     await this.audit.log({ userId, action: 'criar-cliente', entity: 'client', entityId: c.id, details: { nome: c.name } });
-    return this.client(c.id, values);
+    return this.client(co, c.id, values);
   }
 
-  async updateClient(id: string, b: any, userId: string, values: boolean) {
-    await this.mustClient(id);
+  async updateClient(co: string, id: string, b: any, userId: string, values: boolean) {
+    await this.mustClient(co, id);
     const data = this.clientData(b, false) as Prisma.ClientUncheckedUpdateInput;
     if (typeof data.phone === 'string') {
-      const dup = await this.samePhone(data.phone, id);
+      const dup = await this.samePhone(co, data.phone, id);
       if (dup && !b?.force) throw new BadRequestException(`Já existe o cliente nº ${dup.number} "${dup.name}" com este telefone.`);
     }
     await this.prisma.client.update({ where: { id }, data });
-    return this.client(id, values);
+    return this.client(co, id, values);
   }
 
   /** Junta um cliente repetido em outro: atendimentos, contatos e cartões passam para quem fica. */
-  async mergeClient(id: string, intoId: string, userId: string) {
+  async mergeClient(co: string, id: string, intoId: string, userId: string) {
     if (id === intoId) throw new BadRequestException('Escolha outro cliente.');
-    const [a, b] = await Promise.all([this.mustClient(id), this.mustClient(intoId)]);
+    const [a, b] = await Promise.all([this.mustClient(co, id), this.mustClient(co, intoId)]);
     await this.prisma.$transaction([
       this.prisma.deal.updateMany({ where: { clientId: id }, data: { clientId: intoId } }),
       this.prisma.clientInteraction.updateMany({ where: { clientId: id }, data: { clientId: intoId } }),
@@ -205,18 +205,19 @@ export class CrmService {
     return { ok: true };
   }
 
-  private async mustClient(id: string) {
-    const c = await this.prisma.client.findUnique({ where: { id } });
+  private async mustClient(co: string, id: string) {
+    const c = await this.prisma.client.findFirst({ where: { id, companyId: co } });
     if (!c) throw new NotFoundException('Cliente não encontrado.');
     return c;
   }
 
   // ---------- Atendimentos (funil) ----------
 
-  async deals(q: { sellerId?: string; dias?: string }, values: boolean) {
+  async deals(co: string, q: { sellerId?: string; dias?: string }, values: boolean) {
     const days = Math.min(Math.max(Number(q.dias) || 30, 1), 365);
     const since = new Date(Date.now() - days * 86400000);
     const where: Prisma.DealWhereInput = {
+      client: { companyId: co },
       OR: [{ stage: { in: OPEN_STAGES } }, { closedAt: { gte: since } }],
       ...(q.sellerId ? { sellerId: q.sellerId === '-' ? null : q.sellerId } : {}),
     };
@@ -230,10 +231,10 @@ export class CrmService {
     });
     // Conversão dos últimos 90 dias.
     const d90 = new Date(Date.now() - 90 * 86400000);
-    const closed = await this.prisma.deal.groupBy({ by: ['stage'], where: { closedAt: { gte: d90 }, stage: { in: ['GANHO', 'PERDIDO'] } }, _count: true });
+    const closed = await this.prisma.deal.groupBy({ by: ['stage'], where: { client: { companyId: co }, closedAt: { gte: d90 }, stage: { in: ['GANHO', 'PERDIDO'] } }, _count: true });
     const won = closed.find((c) => c.stage === 'GANHO')?._count ?? 0;
     const lost = closed.find((c) => c.stage === 'PERDIDO')?._count ?? 0;
-    const reasons = await this.prisma.deal.groupBy({ by: ['lostReason'], where: { closedAt: { gte: d90 }, stage: 'PERDIDO' }, _count: true });
+    const reasons = await this.prisma.deal.groupBy({ by: ['lostReason'], where: { client: { companyId: co }, closedAt: { gte: d90 }, stage: 'PERDIDO' }, _count: true });
     return {
       days,
       deals: rows.map((d) => ({ ...d, value: values && d.value != null ? Number(d.value) : null, lastContact: d.interactions[0]?.at ?? null, interactions: undefined })),
@@ -245,13 +246,13 @@ export class CrmService {
     await this.prisma.clientInteraction.create({ data: { clientId, dealId, type, text, userId } });
   }
 
-  async createDeal(b: any, userId: string, values: boolean) {
+  async createDeal(co: string, b: any, userId: string, values: boolean) {
     let clientId = String(b?.clientId ?? '');
     if (!clientId) {
       // Cliente novo junto com o atendimento (o caminho mais comum: chegou um contato).
       if (!b?.client) throw new BadRequestException('Escolha o cliente ou cadastre um novo.');
-      clientId = (await this.createClient({ ...b.client, sellerId: b.client.sellerId ?? b.sellerId }, userId, values)).id;
-    } else await this.mustClient(clientId);
+      clientId = (await this.createClient(co, { ...b.client, sellerId: b.client.sellerId ?? b.sellerId }, userId, values)).id;
+    } else await this.mustClient(co, clientId);
     const title = txt(b?.title, 200);
     if (!title) throw new BadRequestException('Diga o que o cliente quer (ex.: cozinha e closet).');
     const wanted = OLD_STAGES[b?.stage] ?? b?.stage;
@@ -266,17 +267,17 @@ export class CrmService {
     if (d.source) await this.prisma.client.updateMany({ where: { id: clientId, source: null }, data: { source: d.source } });
     await this.log(clientId, d.id, `Atendimento #${d.number} aberto: ${title}.`, userId);
     await this.audit.log({ userId, action: 'criar-atendimento', entity: 'deal', entityId: d.id, details: { titulo: title } });
-    return this.deal(d.id, values);
+    return this.deal(co, d.id, values);
   }
 
-  async deal(id: string, values: boolean) {
-    const d = await this.prisma.deal.findUnique({ where: { id }, include: { client: true, seller: member, card: { select: { id: true, number: true, title: true, column: { select: { name: true } } } } } });
+  async deal(co: string, id: string, values: boolean) {
+    const d = await this.prisma.deal.findFirst({ where: { id, client: { companyId: co } }, include: { client: true, seller: member, card: { select: { id: true, number: true, title: true, column: { select: { name: true } } } } } });
     if (!d) throw new NotFoundException('Atendimento não encontrado.');
     return { ...d, value: values && d.value != null ? Number(d.value) : null };
   }
 
-  async updateDeal(id: string, b: any, userId: string, values: boolean) {
-    const d = await this.prisma.deal.findUnique({ where: { id } });
+  async updateDeal(co: string, id: string, b: any, userId: string, values: boolean) {
+    const d = await this.prisma.deal.findFirst({ where: { id, client: { companyId: co } } });
     if (!d) throw new NotFoundException('Atendimento não encontrado.');
     const data: Prisma.DealUncheckedUpdateInput = {};
     const title = txt(b?.title, 200);
@@ -315,12 +316,12 @@ export class CrmService {
       await this.log(d.clientId, d.id, `Atendimento #${d.number}: ${STAGES[d.stage]} → ${STAGES[b.stage]}${b.stage === 'PERDIDO' ? ` (motivo: ${data.lostReason})` : ''}.`, userId);
     }
     await this.prisma.deal.update({ where: { id }, data });
-    return this.deal(id, values);
+    return this.deal(co, id, values);
   }
 
   /** Atendimento vira projeto: cria o cartão no quadro, já com o cliente, vendedor e valor. */
-  async toProject(id: string, b: any, userId: string, values: boolean) {
-    const d = await this.prisma.deal.findUnique({ where: { id }, include: { client: true, card: true } });
+  async toProject(co: string, id: string, b: any, userId: string, values: boolean) {
+    const d = await this.prisma.deal.findFirst({ where: { id, client: { companyId: co } }, include: { client: true, card: true } });
     if (!d) throw new NotFoundException('Atendimento não encontrado.');
     if (d.card) throw new BadRequestException(`Este atendimento já é o cartão #${d.card.number} do quadro.`);
     const col = b?.columnId
@@ -334,13 +335,13 @@ export class CrmService {
     await this.prisma.boardCard.update({ where: { id: card.id }, data: { clientId: d.clientId, dealId: d.id } });
     if (OPEN_STAGES.indexOf(d.stage) < OPEN_STAGES.indexOf('PROJETO')) await this.prisma.deal.update({ where: { id }, data: { stage: 'PROJETO', stageAt: new Date() } });
     await this.log(d.clientId, d.id, `Virou o cartão #${card.number} no quadro de projetos ("${col.name}").`, userId);
-    return { ...(await this.deal(id, values)), notify: card.notify, notifyText: card.notifyText };
+    return { ...(await this.deal(co, id, values)), notify: card.notify, notifyText: card.notifyText };
   }
 
   // ---------- Histórico de contatos ----------
 
-  async addInteraction(clientId: string, b: any, userId: string) {
-    await this.mustClient(clientId);
+  async addInteraction(co: string, clientId: string, b: any, userId: string) {
+    await this.mustClient(co, clientId);
     const type = String(b?.type ?? 'ANOTACAO');
     if (!INTERACTION_TYPES[type] || type === 'SISTEMA') throw new BadRequestException('Tipo de contato inválido.');
     const text = txt(b?.text, 5000);
@@ -357,8 +358,8 @@ export class CrmService {
     return { ok: true };
   }
 
-  async deleteInteraction(id: string, userId: string) {
-    const i = await this.prisma.clientInteraction.findUnique({ where: { id } });
+  async deleteInteraction(co: string, id: string, userId: string) {
+    const i = await this.prisma.clientInteraction.findFirst({ where: { id, client: { companyId: co } } });
     if (!i) throw new NotFoundException('Contato não encontrado.');
     if (i.type === 'SISTEMA' || i.userId !== userId) throw new BadRequestException('Só quem registrou pode apagar este contato.');
     await this.prisma.clientInteraction.delete({ where: { id } });
@@ -368,29 +369,29 @@ export class CrmService {
   // ---------- Retornos ----------
 
   /** Retornos combinados: atrasados, hoje e próximos 7 dias. De quem está logado, ou de todos. */
-  async followUps(userId: string, all: boolean, values: boolean) {
+  async followUps(co: string, userId: string, all: boolean, values: boolean) {
     const me = await this.me(userId);
     const end = new Date(Date.now() + 8 * 86400000);
     const rows = await this.prisma.deal.findMany({
-      where: { stage: { in: OPEN_STAGES }, nextAt: { not: null, lt: end }, ...(all ? {} : { sellerId: me?.id ?? '-' }) },
+      where: { client: { companyId: co }, stage: { in: OPEN_STAGES }, nextAt: { not: null, lt: end }, ...(all ? {} : { sellerId: me?.id ?? '-' }) },
       orderBy: { nextAt: 'asc' },
       include: { client: { select: { id: true, number: true, name: true, phone: true } }, seller: member },
     });
     return { meMemberId: me?.id ?? null, rows: rows.map((d) => ({ ...d, value: values && d.value != null ? Number(d.value) : null })) };
   }
 
-  async followUpCount(userId: string) {
+  async followUpCount(co: string | null, userId: string) {
     const me = await this.me(userId);
     if (!me) return { due: 0 };
     const end = new Date();
     end.setUTCHours(26, 59, 59, 999); // fim do dia em Brasília (UTC-3)
-    return { due: await this.prisma.deal.count({ where: { stage: { in: OPEN_STAGES }, sellerId: me.id, nextAt: { lte: end } } }) };
+    return { due: await this.prisma.deal.count({ where: { ...(co ? { client: { companyId: co } } : {}), stage: { in: OPEN_STAGES }, sellerId: me.id, nextAt: { lte: end } } }) };
   }
 
   // ---------- Clientes a partir do quadro ----------
 
   /** Cria clientes a partir dos cartões do quadro que têm nome do cliente (junta pelo telefone ou pelo nome). */
-  async fromBoard(userId: string, fromTitle = false) {
+  async fromBoard(co: string, userId: string, fromTitle = false) {
     const cards = await this.prisma.boardCard.findMany({
       where: { clientId: null, archived: false, sourceCardId: null, ...(fromTitle ? {} : { clientName: { not: null } }) },
       select: { id: true, clientName: true, title: true, phone: true, city: true, sellerId: true },
@@ -403,7 +404,7 @@ export class CrmService {
       k.clientName = guess;
       await this.prisma.boardCard.update({ where: { id: k.id }, data: { clientName: guess } });
     }
-    const clients = await this.prisma.client.findMany({ select: { id: true, name: true, phone: true, phone2: true } });
+    const clients = await this.prisma.client.findMany({ where: { companyId: co }, select: { id: true, name: true, phone: true, phone2: true } });
     const byPhone = new Map<string, string>();
     const byName = new Map<string, string>();
     for (const c of clients) {
@@ -420,7 +421,7 @@ export class CrmService {
       try { p = phone(k.phone) ?? null; } catch { p = null; }
       let id = (p && byPhone.get(p)) || byName.get(norm(name));
       if (!id) {
-        const c = await this.prisma.client.create({ data: { name, phone: p, city: k.city, sellerId: k.sellerId, createdById: userId } });
+        const c = await this.prisma.client.create({ data: { companyId: co, name, phone: p, city: k.city, sellerId: k.sellerId, createdById: userId } });
         id = c.id;
         created++;
         if (p) byPhone.set(p, id);
@@ -434,8 +435,8 @@ export class CrmService {
   }
 
   /** Liga um cartão do quadro a um cliente (ou desliga). */
-  async linkCard(cardId: string, clientId: string | null) {
-    if (clientId) await this.mustClient(clientId);
+  async linkCard(co: string, cardId: string, clientId: string | null) {
+    if (clientId) await this.mustClient(co, clientId);
     await this.prisma.boardCard.update({ where: { id: cardId }, data: { clientId } });
     return { ok: true };
   }

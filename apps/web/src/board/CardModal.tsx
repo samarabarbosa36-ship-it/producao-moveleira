@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
@@ -64,7 +64,7 @@ type Full = {
   sourceCard: { id: string; number: number; title: string; column: { name: string } } | null;
   queueCopies: { id: string; number: number; queueDoneAt: string | null; archived: boolean; column: { id: string; name: string } }[];
   checklists: { id: string; name: string; items: Item[] }[];
-  comments: { id: string; type: string; text: string; createdAt: string; authorName: string | null; user: { name: string } | null }[];
+  comments: { id: string; type: string; text: string; createdAt: string; authorName: string | null; user: { id: string; name: string } | null }[];
   attachments: { id: string; fileName: string; mimeType: string | null; sizeBytes: number | null; url: string | null; createdAt: string; createdBy: { name: string } | null }[];
   production: any;
 };
@@ -456,26 +456,63 @@ function Attachments({ c, manage, act }: { c: Full; manage: boolean; act: (fn: (
   );
 }
 
+/** Conversa do cartão no jeito do WhatsApp: o que eu mandei fica à direita (verde), o resto à esquerda;
+ *  avisos automáticos (movido, fábrica, financeiro) aparecem como faixa cinza; mais antigo em cima, campo embaixo. */
 function Comments({ c, act }: { c: Full; act: (fn: () => Promise<unknown>) => void }) {
+  const { me } = useAuth();
   const [t, setT] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const list = [...c.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const norm = (x?: string | null) => (x ?? '').trim().toLowerCase();
+  const mine = (m: Full['comments'][number]) => !!me && (m.user ? m.user.id === me.id : m.type === 'trello' && norm(m.authorName) === norm(me.name));
+  const auto = (m: Full['comments'][number]) => m.type !== 'comentario' && m.type !== 'trello';
+  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [list.length]);
+  const send = () => { const text = t.trim(); if (!text) return; setT(''); act(() => api.post(`/board/cards/${c.id}/comments`, { text })); };
+  const day = (d: string) => {
+    const x = new Date(d); const today = new Date(); const y = new Date(); y.setDate(today.getDate() - 1);
+    if (x.toDateString() === today.toDateString()) return 'Hoje';
+    if (x.toDateString() === y.toDateString()) return 'Ontem';
+    return x.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  };
+  let lastDay = '';
   return (
     <section>
       <h3>Conversa e histórico</h3>
-      <form onSubmit={(e) => { e.preventDefault(); if (t.trim()) { const text = t.trim(); setT(''); act(() => api.post(`/board/cards/${c.id}/comments`, { text })); } }}>
-        <textarea rows={2} value={t} onChange={(e) => setT(e.target.value)} placeholder="Escreva um comentário…" style={{ width: '100%' }} />
-        <button className="primary small" disabled={!t.trim()} style={{ marginTop: 4 }}>Comentar</button>
-      </form>
-      <ul className="cm-comments">
-        {c.comments.map((m) => (
-          <li key={m.id} className={m.type === 'movido' ? 'moved' : ''}>
-            <div className="small muted">
-              <strong>{m.user?.name ?? m.authorName ?? 'Sistema'}</strong> · {new Date(m.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
-              {m.type === 'trello' && ' · do Trello'}
+      <div className="chat-box" ref={box}>
+        {list.length === 0 && <div className="chat-empty">Nenhuma mensagem ainda. Escreva a primeira aqui embaixo.</div>}
+        {list.map((m, i) => {
+          const d = day(m.createdAt); const showDay = d !== lastDay; lastDay = d;
+          const hora = new Date(m.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+          const who = m.user?.name ?? m.authorName ?? 'Sistema';
+          const prev = list[i - 1];
+          const sameAuthor = !showDay && prev && !auto(prev) && !auto(m) && (prev.user?.id ?? prev.authorName) === (m.user?.id ?? m.authorName);
+          const side = auto(m) ? 'auto' : mine(m) ? 'me' : 'other';
+          return (
+            <div key={m.id}>
+              {showDay && <div className="chat-day"><span>{d}</span></div>}
+              {side === 'auto' ? (
+                <div className="chat-row other"><div className="chat-bubble auto">
+                  <div className="chat-who">⚙️ {who === 'Sistema' ? 'Sistema' : `${who} (sistema)`}</div>
+                  <div className="chat-text">{m.text}</div>
+                  <div className="chat-time">{hora}</div>
+                </div></div>
+              ) : (
+                <div className={`chat-row ${side}${sameAuthor ? ' cont' : ''}`}><div className={`chat-bubble ${side}`}>
+                  {side === 'other' && !sameAuthor && <div className="chat-who">{who}</div>}
+                  <div className="chat-text">{m.text}</div>
+                  <div className="chat-time">{m.type === 'trello' && <span className="chat-tag">Trello</span>}{hora}</div>
+                </div></div>
+              )}
             </div>
-            <div className="cm-text">{m.text}</div>
-          </li>
-        ))}
-      </ul>
+          );
+        })}
+      </div>
+      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <textarea rows={2} value={t} onChange={(e) => setT(e.target.value)} placeholder="Escreva uma mensagem…"
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} />
+        <button className="primary" disabled={!t.trim()} title="Enviar (Enter). Shift + Enter pula linha.">Enviar ➤</button>
+      </form>
+      <p className="small muted" style={{ margin: '4px 0 0' }}>Enter envia · Shift + Enter pula linha</p>
     </section>
   );
 }

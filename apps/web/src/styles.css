@@ -773,10 +773,28 @@ a.step:hover { text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .att-list li { display: flex; align-items: center; gap: 4px; }
 .att-list li button.link { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 label.btn.small-btn, button.small { padding: 4px 10px; font-size: calc(12px * var(--fs)); cursor: pointer; }
-.cm-comments { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
-.cm-comments li.moved .cm-text { color: var(--muted); font-size: calc(12px * var(--fs)); }
-.cm-text { white-space: pre-wrap; font-size: calc(13px * var(--fs)); background: var(--dk-bg-f9fafb, #f9fafb); border-radius: 8px; padding: 6px 8px; margin-top: 2px; }
-.cm-comments li.moved .cm-text { background: none; padding: 0 8px; }
+/* Conversa do cartão no jeito do WhatsApp */
+.chat-box { background: var(--chat-bg, #efeae2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 10px 6px; max-height: 420px; min-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.chat-empty { margin: auto; color: var(--muted); font-size: calc(13px * var(--fs)); text-align: center; }
+.chat-day { text-align: center; margin: 8px 0 6px; }
+.chat-day span { background: var(--chat-day, #fff); color: var(--muted); font-size: calc(11.5px * var(--fs)); padding: 3px 10px; border-radius: 8px; box-shadow: 0 1px 1px rgba(0,0,0,.08); }
+.chat-row { display: flex; margin-top: 6px; }
+.chat-row.cont { margin-top: 2px; }
+.chat-row.me { justify-content: flex-end; }
+.chat-row.other { justify-content: flex-start; }
+.chat-bubble { max-width: 78%; padding: 6px 9px 4px; border-radius: 10px; box-shadow: 0 1px 1px rgba(0,0,0,.12); font-size: calc(13.5px * var(--fs)); line-height: 1.35; overflow-wrap: anywhere; }
+.chat-bubble.me { background: var(--chat-me, #d9fdd3); color: var(--chat-me-text, #111b21); border-top-right-radius: 3px; }
+.chat-bubble.other { background: var(--chat-other, #fff); color: var(--chat-other-text, #111b21); border-top-left-radius: 3px; }
+.chat-row.cont .chat-bubble { border-radius: 10px; }
+.chat-bubble.auto { background: var(--chat-auto, #f1f5f9); color: var(--chat-auto-text, #475569); border-top-left-radius: 3px; font-size: calc(12.5px * var(--fs)); }
+.chat-who { font-weight: 600; font-size: calc(12px * var(--fs)); color: var(--accent); margin-bottom: 1px; }
+.chat-bubble.auto .chat-who { color: var(--chat-auto-text, #64748b); font-weight: 600; }
+.chat-text { white-space: pre-wrap; }
+.chat-time { text-align: right; font-size: calc(10.5px * var(--fs)); opacity: .6; margin-top: 2px; display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.chat-tag { border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; font-size: calc(9.5px * var(--fs)); }
+.chat-input { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+.chat-input textarea { flex: 1; resize: vertical; border-radius: 18px; padding: 8px 14px; min-height: 42px; }
+.chat-input button { border-radius: 20px; min-height: 42px; padding: 0 16px; }
 @media (max-width: 900px) { .cm-body { grid-template-columns: 1fr; } .cm-side { border-left: none; padding-left: 0; } }
 
 .setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -1738,6 +1756,7 @@ a.btn.small { padding: 4px 10px; font-size: calc(13px * var(--fs)); }
 
 /* ===== Modo noturno (18/12): botão 🌙 no topo; data-theme="dark" no <html> ===== */
 :root[data-theme="dark"] {
+  --chat-bg: #0b141a; --chat-day: #182229; --chat-me: #005c4b; --chat-me-text: #e9edef; --chat-other: #202c33; --chat-other-text: #e9edef; --chat-auto: #1e293b; --chat-auto-text: #94a3b8;
   color-scheme: dark;
   --bg: #0f172a;
   --panel: #1e293b;

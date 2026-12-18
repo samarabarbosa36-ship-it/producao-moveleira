@@ -5,9 +5,13 @@
  * Tudo em milímetros. As regras de construção são simples e ficam todas neste arquivo.
  */
 
-export type MatPrice = { id: string; name: string; manufacturer: string | null; thicknessMm: number; costPerSheet: number | null; sheetLengthMm: number; sheetWidthMm: number };
+export type MatPrice = {
+  id: string; name: string; manufacturer: string | null; thicknessMm: number; costPerSheet: number | null; sheetLengthMm: number; sheetWidthMm: number;
+  /** 'dinabox' = custo tirado dos projetos do Dinabox já buscados (costM2 = custo por m²). */
+  source?: 'dinabox'; costM2?: number;
+};
 export type ProdPrice = { id: string; code: string; name: string; unit: string; category: string | null; cost: number };
-export type Precos = { materials: MatPrice[]; products: ProdPrice[] };
+export type Precos = { materials: MatPrice[]; products: ProdPrice[]; dinabox: { projects: number; lastCode: string; lastAt: string } | null };
 
 export type ModTipo = 'balcao' | 'aereo' | 'torre' | 'roupeiro' | 'gaveteiro' | 'nicho' | 'painel' | 'prateleira' | 'tampo';
 export type PortaTipo = 'nenhuma' | 'giro' | 'correr' | 'basculante';
@@ -206,7 +210,7 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   const pushChapa = (m: MatPrice | undefined, n: number, area: number, quem: string) => {
     if (!m || n <= 0) return;
     const unit = m.costPerSheet ?? 0;
-    if (!unit) avisos.push(`O material "${m.name}" está sem custo da chapa (cadastre em Materiais).`);
+    if (!unit) avisos.push(`O material "${m.name}" está sem custo da chapa (cadastre em Materiais ou escolha o do Dinabox).`);
     linhas.push({ grupo: 'Chapas', nome: `${m.name} (${quem}, ${r2(area).toLocaleString('pt-BR')} m² de peças)`, q: r2(n), un: 'chapa', unit, total: r2(n * unit), falta: !unit });
   };
   if (same) pushChapa(mi, chapas.int, m2.int + m2.ext, 'caixa e frentes');

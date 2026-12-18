@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
-import { ErrorBox, Loading } from '../ui';
+import { ErrorBox, Loading, Modal } from '../ui';
 
 const TOOL_TYPES: [string, string, string][] = [
   ['BROCA', 'Broca', 'red'],
@@ -38,6 +38,83 @@ const MACHINING: [string, string, 'text' | 'bool' | string[]][] = [
 ];
 
 type Tab = 'info' | 'otimizacao' | 'usinagem' | 'ferramentas';
+
+export const MACHINE_KINDS: [string, string][] = [
+  ['NESTING_CNC', 'Nesting CNC'], ['SECCIONADORA', 'Seccionadora'], ['GUILHOTINA', 'Guilhotina'],
+  ['COLADEIRA', 'Coladeira de borda'], ['FURADEIRA', 'Furadeira'], ['OUTRA', 'Outra'],
+];
+const KIND = Object.fromEntries(MACHINE_KINDS);
+
+/** Desenho simples de cada tipo de máquina (sem imagem de fabricante). */
+function MachinePic({ kind }: { kind: string }) {
+  const S = { fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  return (
+    <svg viewBox="0 0 160 100" className="mc-pic" aria-hidden>
+      {kind === 'NESTING_CNC' && <><rect x="20" y="52" width="120" height="30" rx="3" {...S} /><path d="M28 82v12M132 82v12M20 52l10-12h100l10 12" {...S} /><rect x="70" y="14" width="22" height="26" rx="2" {...S} /><path d="M81 40v10M40 34h80" {...S} /><rect x="4" y="40" width="12" height="34" rx="2" {...S} /></>}
+      {kind === 'SECCIONADORA' && <><rect x="10" y="50" width="140" height="16" rx="2" {...S} /><path d="M20 66v26M140 66v26M10 40h140M78 20v30M70 20h16" {...S} /><circle cx="78" cy="58" r="6" {...S} /></>}
+      {kind === 'GUILHOTINA' && <><path d="M15 55h130l-10 12H25zM25 67v26M135 67v26M30 55l-8-18h40l-6 18M100 55l6-18h34l-8 18" {...S} /><rect x="64" y="22" width="34" height="14" rx="2" {...S} /></>}
+      {kind === 'COLADEIRA' && <><rect x="10" y="44" width="140" height="28" rx="3" {...S} /><path d="M20 72v20M140 72v20M10 56h140" {...S} /><circle cx="40" cy="36" r="8" {...S} /><circle cx="80" cy="36" r="8" {...S} /><circle cx="120" cy="36" r="8" {...S} /></>}
+      {kind === 'FURADEIRA' && <><rect x="20" y="58" width="120" height="14" rx="2" {...S} /><path d="M30 72v20M130 72v20M40 20h80M50 20v24M80 20v24M110 20v24M46 44h8M76 44h8M106 44h8" {...S} /></>}
+      {kind === 'OUTRA' && <><rect x="30" y="30" width="100" height="50" rx="6" {...S} /><circle cx="80" cy="55" r="12" {...S} /><path d="M40 80v12M120 80v12" {...S} /></>}
+    </svg>
+  );
+}
+
+/** Máquinas da fábrica em cartões (como no Dinabox). A padrão é a usada no plano de corte e no G-code. */
+function MachineGallery({ list, current, edit, onPick, onChanged }: { list: any[]; current: string; edit: boolean; onPick: (id: string) => void; onChanged: (id?: string) => void }) {
+  const [add, setAdd] = useState<{ name: string; kind: string; copy: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const create = async () => {
+    setErr(null);
+    try {
+      const r = await api.post<any>('/machines', { name: add!.name, kind: add!.kind, copyToolsFrom: add!.copy || undefined });
+      setAdd(null);
+      onChanged(r.id);
+    } catch (e) { setErr((e as Error).message); }
+  };
+  const makeDefault = async (id: string) => {
+    setErr(null);
+    try { await api.patch(`/machines/${id}`, { isDefault: true }); onChanged(id); } catch (e) { setErr((e as Error).message); }
+  };
+  return (
+    <div className="mc-gallery">
+      <ErrorBox error={err} />
+      <div className="mc-cards">
+        {list.map((x) => (
+          <div key={x.id} className={`mc-card${x.id === current ? ' on' : ''}${x.isDefault ? ' def' : ''}`} onClick={() => onPick(x.id)} role="button" tabIndex={0}>
+            <div className="mc-name">{x.name}</div>
+            <MachinePic kind={x.kind ?? 'NESTING_CNC'} />
+            <div className="mc-kind">{KIND[x.kind] ?? x.kind}</div>
+            <div className="muted small">{x._count?.tools ?? 0} ferramenta(s)</div>
+            {x.isDefault ? <span className="mc-default">★ Padrão</span> : edit && <button className="small" onClick={(e) => { e.stopPropagation(); makeDefault(x.id); }}>Definir como padrão</button>}
+          </div>
+        ))}
+        {edit && (
+          <button className="mc-card mc-add" onClick={() => setAdd({ name: '', kind: 'NESTING_CNC', copy: '' })}>
+            <span className="mc-plus">＋</span>Adicionar máquina
+          </button>
+        )}
+      </div>
+      <p className="muted small">A máquina <b>padrão</b> (★) é a usada no plano de corte e no G-code. Clique numa máquina para ver e mudar as configurações dela.</p>
+      {add && (
+        <Modal title="Adicionar máquina" onClose={() => setAdd(null)} actions={<><button onClick={() => setAdd(null)}>Cancelar</button><button className="primary" disabled={!add.name.trim()} onClick={create}>Adicionar</button></>}>
+          <ErrorBox error={err} />
+          <label className="f">Nome da máquina<input value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} placeholder="Ex.: Guilhotina Usikraft" autoFocus /></label>
+          <label className="f">Tipo
+            <select value={add.kind} onChange={(e) => setAdd({ ...add, kind: e.target.value })}>{MACHINE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          </label>
+          <label className="f">Ferramentas
+            <select value={add.copy} onChange={(e) => setAdd({ ...add, copy: e.target.value })}>
+              <option value="">Começar sem ferramentas</option>
+              {list.map((x) => <option key={x.id} value={x.id}>Copiar as ferramentas da {x.name}</option>)}
+            </select>
+          </label>
+          <p className="muted small">Chapa, refilo, fresa e retalho mínimo começam iguais aos da máquina padrão. Dá para mudar depois.</p>
+        </Modal>
+      )}
+    </div>
+  );
+}
 
 // Mesmos padrões de apps/api/src/cutting/gcode.ts (LACUT_DEFAULTS), conferidos na configuração da CNC no Lacut.
 const GCODE: [string, string, number][] = [
@@ -75,7 +152,7 @@ const GCODE: [string, string, number][] = [
 export default function MachineSettings() {
   const { can } = useAuth();
   const edit = can('machines.manage');
-  const def = useLoad(() => api.get<any>('/machines/default'), []);
+  const machines = useLoad(() => api.get<any[]>('/machines'), []);
   const [m, setM] = useState<any | null>(null);
   const [tab, setTab] = useState<Tab>('info');
   const [err, setErr] = useState<string | null>(null);
@@ -86,11 +163,27 @@ export default function MachineSettings() {
 
   const load = async (id: string) => setM(await api.get(`/machines/${id}`));
   useEffect(() => {
-    if (def.data) load(def.data.id).catch((e) => setErr((e as Error).message));
-  }, [def.data]);
+    if (machines.data && !m) load((machines.data.find((x) => x.isDefault) ?? machines.data[0]).id).catch((e) => setErr((e as Error).message));
+  }, [machines.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (id: string) => {
+    if (dirty && !window.confirm('Há mudanças não salvas nesta máquina. Trocar mesmo assim?')) return;
+    setDirty(false); setOk(null); setTab('info'); setToolEdit(null);
+    load(id).catch((e) => setErr((e as Error).message));
+  };
+  const changed = async (id?: string) => { machines.reload(); if (id) pick(id); };
+  const remove = async () => {
+    if (!window.confirm(`Excluir a máquina ${m.name} e as ferramentas dela?`)) return;
+    setErr(null);
+    try {
+      await api.del(`/machines/${m.id}`);
+      setM(null);
+      setDirty(false);
+      machines.reload();
+    } catch (e) { setErr((e as Error).message); }
+  };
 
-  if (def.error) return <ErrorBox error={def.error} />;
-  if (!m) return <Loading show />;
+  if (machines.error) return <ErrorBox error={machines.error} />;
+  if (!m || !machines.data) return <Loading show />;
 
   const set = (k: string, v: unknown) => { setM({ ...m, [k]: v }); setDirty(true); setOk(null); };
   const setMach = (k: string, v: unknown) => set('machining', { ...m.machining, [k]: v });
@@ -103,6 +196,7 @@ export default function MachineSettings() {
       setApplyMats(false);
       setOk(r.materialsUpdated !== undefined ? `Salvo e aplicado a ${r.materialsUpdated} material(is).` : 'Configurações salvas.');
       await load(id);
+      machines.reload();
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -115,8 +209,14 @@ export default function MachineSettings() {
     <>
       <div className="page-head">
         <div>
-          <h1>Configuração da máquina: {m.name}</h1>
-          <p className="muted">Padrões usados no plano de corte e no cadastro de materiais novos.</p>
+          <h1>Máquinas e ferramentas</h1>
+          <p className="muted">Todas as máquinas da fábrica. A padrão (★) define o plano de corte, o G-code e os materiais novos.</p>
+        </div>
+      </div>
+      <MachineGallery list={machines.data} current={m.id} edit={edit} onPick={pick} onChanged={changed} />
+      <div className="page-head" style={{ marginTop: 18 }}>
+        <div>
+          <h2 style={{ margin: 0 }}>{m.name} <span className="muted small">· {KIND[m.kind] ?? m.kind}{m.isDefault ? ' · ★ padrão' : ''}</span></h2>
         </div>
         <div className="row" style={{ alignItems: 'center' }}>
           {dirty && <span className="badge warn">não salvo</span>}
@@ -136,6 +236,9 @@ export default function MachineSettings() {
           <h2>Detalhes</h2>
           <div className="form-grid">
             {inp('name', 'Nome da máquina')}
+            <label className="f">Tipo
+              <select value={m.kind ?? 'NESTING_CNC'} disabled={!edit} onChange={(e) => set('kind', e.target.value)}>{MACHINE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            </label>
             {inp('manufacturer', 'Fabricante')}
             {inp('model', 'Modelo')}
           </div>
@@ -145,6 +248,7 @@ export default function MachineSettings() {
             {inp('axisZMm', 'Eixo Z (mm)', { inputMode: 'decimal' })}
           </div>
           <label className="f" style={{ marginTop: 12 }}>Observações<textarea rows={3} value={m.notes ?? ''} disabled={!edit} onChange={(e) => set('notes', e.target.value)} /></label>
+          {edit && !m.isDefault && <button className="danger" style={{ marginTop: 12 }} onClick={remove}>Excluir esta máquina</button>}
         </div>
       )}
 

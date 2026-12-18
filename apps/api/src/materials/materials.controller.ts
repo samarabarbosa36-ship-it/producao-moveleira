@@ -115,6 +115,39 @@ export class MaterialsController {
     });
   }
 
+  /**
+   * Opções das listas da janela do material: o que já foi digitado em outros materiais (fabricante, linha por fabricante,
+   * fornecedor, cor, padrão, unidade, espessura) + fornecedores de Compras + espessuras comuns.
+   */
+  @Get('options')
+  @RequirePermissions('materials.view')
+  async options() {
+    const [mats, sups] = await Promise.all([
+      this.prisma.material.findMany({ select: { manufacturer: true, line: true, supplier: true, color: true, pattern: true, unit: true, thicknessMm: true } }),
+      this.prisma.supplier.findMany({ select: { name: true } }),
+    ]);
+    const uniq = (xs: (string | null | undefined)[]) =>
+      [...new Map(xs.map((x) => (x ?? '').trim()).filter(Boolean).map((x) => [x.toLocaleLowerCase('pt-BR'), x])).values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const lines: Record<string, string[]> = {};
+    for (const m of mats) {
+      const k = (m.manufacturer ?? '').trim();
+      if (m.line?.trim()) (lines[k] ??= []).push(m.line);
+    }
+    for (const k of Object.keys(lines)) lines[k] = uniq(lines[k]);
+    const esp = new Set<number>([3, 6, 9, 12, 15, 18, 25]);
+    mats.forEach((m) => esp.add(Number(m.thicknessMm)));
+    return {
+      manufacturer: uniq(mats.map((m) => m.manufacturer)),
+      line: uniq(mats.map((m) => m.line)),
+      lineByManufacturer: lines,
+      supplier: uniq([...mats.map((m) => m.supplier), ...sups.map((s) => s.name)]),
+      color: uniq(mats.map((m) => m.color)),
+      pattern: uniq(mats.map((m) => m.pattern)),
+      unit: uniq(['chapa', 'm²', ...mats.map((m) => m.unit)]),
+      thicknessMm: [...esp].filter((x) => x > 0).sort((a, b) => a - b),
+    };
+  }
+
   /** Fabricante, linha e foto da chapa a partir dos projetos do Dinabox já importados (só completa o que está em branco). */
   @Post('from-dinabox')
   @RequirePermissions('materials.manage')

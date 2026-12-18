@@ -3,6 +3,7 @@ import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
+import { Combo } from '../quotes/md/Combo';
 import { useBlobUrl } from '../tickets/attachments';
 
 const GRAIN: Record<string, string> = { NONE: 'Sem veio (gira livre)', LENGTH: 'No comprimento da chapa', WIDTH: 'Na largura da chapa' };
@@ -261,7 +262,7 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
   const m = material ?? (machine ? { marginMm: Number(machine.marginMm), kerfMm: Number(machine.kerfMm), sheetFormats: [{ lengthMm: machine.sheetLengthMm, widthMm: machine.sheetWidthMm }] } : {});
   const [f, setF] = useState<Record<string, any>>({
     code: m.code ?? '', name: m.name ?? '', manufacturer: m.manufacturer ?? '', line: m.line ?? '', supplier: m.supplier ?? '',
-    color: m.color ?? '', pattern: m.pattern ?? '', thicknessMm: m.thicknessMm ?? '', unit: m.unit ?? 'chapa',
+    color: m.color ?? '', pattern: m.pattern ?? '', thicknessMm: m.thicknessMm != null ? String(Number(m.thicknessMm)) : '', unit: m.unit ?? 'chapa',
     costPerSheet: m.costPerSheet ?? '', grain: m.grain ?? '', marginMm: m.marginMm ?? '0', kerfMm: m.kerfMm ?? '0',
     stockSheets: m.stockSheets ?? 0, minStockSheets: m.minStockSheets ?? 0, notes: m.notes ?? '',
   });
@@ -302,14 +303,31 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
   const inp = (k: string, label: string, props: Record<string, unknown> = {}) => (
     <label className="f" style={{ flex: '1 1 140px' }}>{label}<input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} {...props} /></label>
   );
+  // Listas para escolher (o que já existe nos outros materiais) + "Cadastrar" quando não tem.
+  const opts = useLoad(() => api.get<any>('/materials/options'), []);
+  const lineOpts: string[] = (f.manufacturer.trim() && opts.data?.lineByManufacturer?.[f.manufacturer.trim()]) || opts.data?.line || [];
+  const pick = (k: string, label: string, list: string[], fix?: (v: string) => string) => {
+    const cur = String(f[k] ?? '');
+    const all = cur && !list.includes(cur) ? [cur, ...list] : list;
+    return (
+      <div className="f" style={{ flex: '1 1 140px' }}>
+        <span>{label}</span>
+        <Combo label={label} value={cur} options={all} create clear onChange={(v) => setF({ ...f, [k]: fix ? fix(v) : v })} />
+      </div>
+    );
+  };
+  const espList: string[] = (opts.data?.thicknessMm ?? []).map((x: number) => String(x));
 
   return (
     <Modal title={material ? `Editar ${material.code}` : 'Novo material'} onClose={onClose}
       actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
       <ErrorBox error={error} />
       <PhotoField material={material} query={f} file={photo} setFile={setPhoto} removed={photoRemoved} setRemoved={setPhotoRemoved} />
-      <div className="row">{inp('code', 'Código')}{inp('name', 'Nome')}{inp('thicknessMm', 'Espessura (mm)', { inputMode: 'decimal' })}</div>
-      <div className="row" style={{ marginTop: 8 }}>{inp('manufacturer', 'Fabricante')}{inp('line', 'Linha / coleção')}{inp('supplier', 'Fornecedor')}{inp('color', 'Cor')}{inp('pattern', 'Padrão')}</div>
+      <div className="row">{inp('code', 'Código')}{inp('name', 'Nome')}{pick('thicknessMm', 'Espessura (mm)', espList, (v) => v.replace(',', '.').replace(/[^0-9.]/g, ''))}</div>
+      <div className="row" style={{ marginTop: 8 }}>
+        {pick('manufacturer', 'Fabricante', opts.data?.manufacturer ?? [])}{pick('line', 'Linha / coleção', lineOpts)}{pick('supplier', 'Fornecedor', opts.data?.supplier ?? [])}
+      </div>
+      <div className="row" style={{ marginTop: 8 }}>{pick('color', 'Cor', opts.data?.color ?? [])}{pick('pattern', 'Padrão', opts.data?.pattern ?? [])}</div>
       <div className="row" style={{ marginTop: 8 }}>
         {inp('costPerSheet', 'Custo por chapa (R$)', { inputMode: 'decimal' })}
         {inp('marginMm', 'Margem de segurança (mm)', { inputMode: 'decimal' })}
@@ -322,7 +340,7 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
         </label>
       </div>
       <div className="row" style={{ marginTop: 8 }}>
-        {inp('unit', 'Unidade')}{inp('stockSheets', 'Estoque (chapas)', { inputMode: 'numeric' })}{inp('minStockSheets', 'Estoque mínimo', { inputMode: 'numeric' })}
+        {pick('unit', 'Unidade', opts.data?.unit ?? ['chapa'])}{inp('stockSheets', 'Estoque (chapas)', { inputMode: 'numeric' })}{inp('minStockSheets', 'Estoque mínimo', { inputMode: 'numeric' })}
       </div>
       <h3 style={{ marginTop: 16 }}>Preço para orçamento</h3>
       <PriceFields p={price} set={setPrice} area={sheetArea({ sheetFormats: formats.filter((x) => Number(x.lengthMm) && Number(x.widthMm)) })} />

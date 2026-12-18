@@ -40,6 +40,33 @@ export const PRECO_LABEL: Record<PrecoKey, [string, string]> = {
   maoObra: ['Mão de obra', 'por chapa usada'],
 };
 
+/** Faixas de espessura do MDF e larguras de fita da tabela de preços (como na tela de precificação do Dinabox). */
+export const FAIXAS_MDF: { k: string; nome: string; de: number; ate: number }[] = [
+  { k: 'ge25', nome: 'MDF maior ou igual a 25 mm', de: 25, ate: 999 },
+  { k: 'e18', nome: 'MDF entre 18 mm e 24,9 mm', de: 18, ate: 24.99 },
+  { k: 'e15', nome: 'MDF entre 15 mm e 17,9 mm', de: 15, ate: 17.99 },
+  { k: 'e9', nome: 'MDF entre 9 mm e 14,9 mm', de: 9, ate: 14.99 },
+  { k: 'e6', nome: 'MDF entre 6 mm e 8,9 mm', de: 6, ate: 8.99 },
+  { k: 'le3', nome: 'MDF até 5,9 mm', de: 0, ate: 5.99 },
+];
+export const FITAS = [19, 22, 29, 35, 45, 64];
+/** Largura da fita para a espessura da chapa (sobra para refilar): 15 mm → 19, 18 mm → 22, 25 mm → 29... */
+export const fitaPara = (esp: number) => FITAS.find((w) => w >= esp + 4) ?? FITAS[FITAS.length - 1];
+
+export type Tabela = {
+  on: boolean;
+  modo: 'm2' | 'chapa'; // valor do MDF por metro quadrado ou por chapa
+  mdf: Record<string, number>;
+  fita: Record<string, number>;
+  fitaUn: 'm' | 'rolo'; // valor da fita por metro ou por rolo
+  rolo: number; // metros do rolo
+  mMdf: number; // margem de lucro do MDF (%)
+  mFita: number; // margem de lucro da fita (%)
+  espFita: '' | '0.45' | '1.0'; // espessura da fita usada (acréscimo)
+  acr045: number; acr10: number; // acréscimo (%) para fita 0,45 / 1,0 mm
+};
+export const TAB0: Tabela = { on: false, modo: 'm2', mdf: {}, fita: {}, fitaUn: 'm', rolo: 50, mMdf: 0, mFita: 0, espFita: '', acr045: 0, acr10: 0 };
+
 /** Configuração guardada em Configurações do orçamento (quoteOptions.calc), uma por empresa. */
 export type CalcCfg = {
   precos: Record<PrecoKey, Preco>;
@@ -48,6 +75,7 @@ export type CalcCfg = {
   perdaFita: number; // % de sobra da fita
   arred: number; // arredondar o preço de venda para múltiplos de (R$)
   matInt?: string; matExt?: string; // materiais que vêm escolhidos
+  tabela?: Tabela;
 };
 export const CFG0: CalcCfg = {
   precos: Object.fromEntries(PRECO_KEYS.map((k) => [k, { v: 0 }])) as Record<PrecoKey, Preco>,
@@ -55,7 +83,7 @@ export const CFG0: CalcCfg = {
 };
 export function withCfg(c: Partial<CalcCfg> | null | undefined): CalcCfg {
   const x = c ?? {};
-  return { ...CFG0, ...x, precos: { ...CFG0.precos, ...(x.precos ?? {}) } };
+  return { ...CFG0, ...x, precos: { ...CFG0.precos, ...(x.precos ?? {}) }, tabela: { ...TAB0, ...(x.tabela ?? {}) } };
 }
 
 /** O que fica guardado no ambiente do orçamento, para abrir de novo na calculadora. */
@@ -172,10 +200,11 @@ export function precoDe(k: PrecoKey, cfg: CalcCfg, prods: ProdPrice[]) {
   return x?.v ?? 0;
 }
 
-export type Linha = { grupo: string; nome: string; q: number; un: string; unit: number; total: number; falta?: boolean };
+/** mult: o que multiplica o custo para virar venda (margem do MDF, da fita ou o fator geral). */
+export type Linha = { grupo: string; nome: string; q: number; un: string; unit: number; total: number; falta?: boolean; mult?: 'mdf' | 'fita' };
 export type Resultado = {
   linhas: Linha[]; pecas: Peca[]; chapas: { int: number; ext: number }; m2: { int: number; ext: number };
-  custo: number; venda: number; fator: number; avisos: string[];
+  custo: number; venda: number; fator: number; avisos: string[]; mults: { mdf: number; fita: number; geral: number };
 };
 
 export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
@@ -196,8 +225,18 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
     fundo += r.fundoM2 * q;
   }
   const m2 = { int: 0, ext: 0 };
-  let fitaM = 0;
-  allP.forEach((x) => { m2[x.mat] += (x.c * x.l * x.q) / 1e6; fitaM += x.fita * x.q; });
+  const fitaMat = { int: 0, ext: 0 };
+  allP.forEach((x) => { m2[x.mat] += (x.c * x.l * x.q) / 1e6; fitaMat[x.mat] += x.fita * x.q; });
+  const fitaM = fitaMat.int + fitaMat.ext;
+  const tab = cfg.tabela?.on ? cfg.tabela : null;
+  /** Valor da tabela para a espessura (por chapa); null = sem valor na faixa, usa o do material. */
+  const tabChapa = (m: MatPrice) => {
+    if (!tab) return null;
+    const f = FAIXAS_MDF.find((x) => m.thicknessMm >= x.de && m.thicknessMm <= x.ate);
+    const v = f ? tab.mdf[f.k] : 0;
+    if (!v) return null;
+    return tab.modo === 'm2' ? v * (m.sheetLengthMm * m.sheetWidthMm) / 1e6 : v;
+  };
   // Mesmo material na caixa e nas frentes: soma as áreas numa conta só.
   const same = !!mi && !!me && mi.id === me.id;
   const sheetM2 = (m?: MatPrice) => (m ? (m.sheetLengthMm * m.sheetWidthMm) / 1e6 : 2.75 * 1.84);
@@ -209,9 +248,10 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   const linhas: Linha[] = [];
   const pushChapa = (m: MatPrice | undefined, n: number, area: number, quem: string) => {
     if (!m || n <= 0) return;
-    const unit = m.costPerSheet ?? 0;
-    if (!unit) avisos.push(`O material "${m.name}" está sem custo da chapa (cadastre em Materiais ou escolha o do Dinabox).`);
-    linhas.push({ grupo: 'Chapas', nome: `${m.name} (${quem}, ${r2(area).toLocaleString('pt-BR')} m² de peças)`, q: r2(n), un: 'chapa', unit, total: r2(n * unit), falta: !unit });
+    const t = tabChapa(m);
+    const unit = r2(t ?? m.costPerSheet ?? 0);
+    if (!unit) avisos.push(`O material "${m.name}" está sem custo da chapa (cadastre em Materiais, escolha o do Dinabox ou preencha a tabela por espessura).`);
+    linhas.push({ grupo: 'Chapas', nome: `${m.name} (${quem}, ${r2(area).toLocaleString('pt-BR')} m² de peças${t != null ? ', valor da tabela' : ''})`, q: r2(n), un: 'chapa', unit, total: r2(n * unit), falta: !unit, mult: 'mdf' });
   };
   if (same) pushChapa(mi, chapas.int, m2.int + m2.ext, 'caixa e frentes');
   else { pushChapa(mi, chapas.int, m2.int, 'caixa'); pushChapa(me, chapas.ext, m2.ext, 'frentes'); }
@@ -222,7 +262,31 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
     const unit = P(k);
     linhas.push({ grupo, nome: PRECO_LABEL[k][0], q: r2(q), un: PRECO_LABEL[k][1].replace('por ', ''), unit, total: r2(q * unit), falta: !unit });
   };
-  add('Fita e fundo', 'fita', fitaM * (1 + Math.max(0, cfg.perdaFita) / 100));
+  const sobraFita = 1 + Math.max(0, cfg.perdaFita) / 100;
+  if (tab) {
+    // Fita pela tabela: largura conforme a espessura da chapa de cada parte, + acréscimo da espessura da fita.
+    const acr = 1 + (tab.espFita === '0.45' ? tab.acr045 : tab.espFita === '1.0' ? tab.acr10 : 0) / 100;
+    const partes: [number, MatPrice | undefined, string][] = same ? [[fitaM, mi, '']] : [[fitaMat.int, mi, 'caixa'], [fitaMat.ext, me, 'frentes']];
+    const porLarg = new Map<number, { m: number; quem: string[] }>();
+    partes.forEach(([mts, mat, quem]) => {
+      if (mts <= 0) return;
+      const w = fitaPara(mat?.thicknessMm || esp);
+      const cur = porLarg.get(w) ?? { m: 0, quem: [] };
+      cur.m += mts;
+      if (quem) cur.quem.push(quem);
+      porLarg.set(w, cur);
+    });
+    porLarg.forEach((x, w) => {
+      const v = tab.fita[String(w)] ?? 0;
+      const unit = r2((tab.fitaUn === 'rolo' ? v / Math.max(1, tab.rolo || 1) : v) * acr * 10000) / 10000;
+      const q = x.m * sobraFita;
+      linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${w} mm${x.quem.length ? ` (${x.quem.join(' e ')})` : ''}${tab.espFita ? ` ${tab.espFita.replace('.', ',')} mm` : ''}`, q: r2(q), un: 'metro', unit, total: r2(q * unit), falta: !unit, mult: 'fita' });
+    });
+  } else {
+    add('Fita e fundo', 'fita', fitaM * sobraFita);
+    const lf = linhas[linhas.length - 1];
+    if (lf?.nome === PRECO_LABEL.fita[0]) lf.mult = 'fita';
+  }
   add('Fita e fundo', 'fundo', fundo);
   (['dobradica', 'corredica', 'puxador', 'pistao', 'kitCorrer', 'suporte', 'pe', 'cabideiro'] as PrecoKey[]).forEach((k) => add('Ferragens', k, ferr.get(k) ?? 0));
   a.extras.filter((x) => x.n.trim() && x.v).forEach((x) => linhas.push({ grupo: 'Outros', nome: x.n, q: 1, un: 'un', unit: x.v, total: r2(x.v) }));
@@ -230,10 +294,13 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
 
   const custo = r2(linhas.reduce((s, x) => s + x.total, 0));
   const fator = a.fator && a.fator > 0 ? a.fator : cfg.fator;
+  // Com a tabela ligada, chapa e fita vendem com a margem delas; o resto com o fator de venda.
+  const mults = { mdf: tab ? 1 + Math.max(0, tab.mMdf) / 100 : fator, fita: tab ? 1 + Math.max(0, tab.mFita) / 100 : fator, geral: fator };
+  const bruto = linhas.reduce((s, x) => s + x.total * (x.mult ? mults[x.mult] : fator), 0);
   const arred = cfg.arred > 0 ? cfg.arred : 0.01;
-  const venda = r2(Math.ceil((custo * fator) / arred) * arred);
+  const venda = r2(Math.ceil(bruto / arred) * arred);
   if (linhas.some((x) => x.falta)) avisos.push('Há itens com preço zero (em amarelo). Preencha em "Preços e fator".');
-  return { linhas, pecas: allP, chapas: { int: r2(chapas.int), ext: r2(chapas.ext) }, m2: { int: r2(m2.int), ext: r2(m2.ext) }, custo, venda, fator, avisos };
+  return { linhas, pecas: allP, chapas: { int: r2(chapas.int), ext: r2(chapas.ext) }, m2: { int: r2(m2.int), ext: r2(m2.ext) }, custo, venda, fator, avisos, mults };
 }
 
 const PORTA_TXT: Record<PortaTipo, string> = { nenhuma: '', giro: 'PORTAS DE GIRO', correr: 'PORTAS DE CORRER', basculante: 'PORTAS BASCULANTES' };

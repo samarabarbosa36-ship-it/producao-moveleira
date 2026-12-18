@@ -2249,3 +2249,11 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .calc-prompt { width: 100%; min-height: 140px; font-size: calc(12px * var(--fs)); }
 @media (max-width: 900px) { .calc-ai-ways { grid-template-columns: 1fr; } }
 .calc-ai label.btn { font-size: calc(14px * var(--fs)); padding: 6px 12px; }
+.calc-tab { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; }
+.calc-tab.on { background: var(--panel); }
+.calc-tab-g { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+.calc-tab-r { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: calc(13px * var(--fs)); }
+.calc-tab-r input { width: 120px; }
+.calc-tab-r select { min-width: 190px; }
+.calc-tab-u { display: flex; align-items: center; gap: 4px; }
+@media (max-width: 900px) { .calc-tab-g { grid-template-columns: 1fr; } }

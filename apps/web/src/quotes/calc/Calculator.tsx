@@ -4,7 +4,7 @@ import { useLoad } from '../../hooks';
 import { ErrorBox, Loading, Modal } from '../../ui';
 import { ImagesTab, QImg } from './Images';
 import {
-  CAIXA, CalcAmb, CalcCfg, calcular, MatPrice, Mod, ModTipo, nMod, PortaTipo, Precos, PRECO_KEYS, PRECO_LABEL, PrecoKey, precoDe, ProdPrice, R, r2, resumo, TIPOS, uid,
+  CAIXA, CalcAmb, CalcCfg, calcular, FAIXAS_MDF, FITAS, Tabela, TAB0, MatPrice, Mod, ModTipo, nMod, PortaTipo, Precos, PRECO_KEYS, PRECO_LABEL, PrecoKey, precoDe, ProdPrice, R, r2, resumo, TIPOS, uid,
 } from './calcModel';
 
 const n0 = (s: string) => { const t = String(s).trim(); const x = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return Number.isFinite(x) ? x : 0; };
@@ -101,6 +101,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
               </table>
               <div className="calc-sum">
                 <div><span>Custo</span><b>{R(res.custo)}</b></div>
+                {cfg.tabela?.on && <small className="muted">Chapas × {String(r2(res.mults.mdf)).replace('.', ',')} (margem MDF) · fita × {String(r2(res.mults.fita)).replace('.', ',')} (margem fita) · resto × fator</small>}
                 <div>
                   <span>Fator de venda</span>
                   <input className="calc-num" inputMode="decimal" value={a.fator ? String(a.fator).replace('.', ',') : ''} placeholder={String(cfg.fator).replace('.', ',')}
@@ -207,6 +208,8 @@ function PrecosTab({ cfg, set, prods, mats, dinabox }: { cfg: CalcCfg; set: (c: 
         <MatSel label="Material da caixa que já vem escolhido" mats={mats} value={cfg.matInt ?? ''} onChange={(v) => set({ ...cfg, matInt: v || undefined })} />
         <MatSel label="Material das frentes que já vem escolhido" mats={mats} value={cfg.matExt ?? ''} onChange={(v) => set({ ...cfg, matExt: v || undefined })} empty="Igual à caixa" />
       </div>
+      <TabelaBox cfg={cfg} set={set} />
+      <h3 className="mdq-h">Ferragens, fundo e mão de obra{cfg.tabela?.on ? '' : ' (e fita, se a tabela estiver desligada)'}</h3>
       <table className="calc-t calc-precos">
         <thead><tr><th>Item</th><th>Valor (R$)</th><th>ou custo do Estoque / Dinabox</th></tr></thead>
         <tbody>
@@ -225,6 +228,59 @@ function PrecosTab({ cfg, set, prods, mats, dinabox }: { cfg: CalcCfg; set: (c: 
         </tbody>
       </table>
     </>
+  );
+}
+
+const fmt = (v: number | undefined) => (v ? String(v).replace('.', ',') : '');
+
+/** Tabela de preços por espessura do MDF e largura da fita, com margens (mesma ideia da precificação do Dinabox). */
+function TabelaBox({ cfg, set }: { cfg: CalcCfg; set: (c: CalcCfg) => void }) {
+  const t: Tabela = { ...TAB0, ...(cfg.tabela ?? {}) };
+  const st = (p: Partial<Tabela>) => set({ ...cfg, tabela: { ...t, ...p } });
+  return (
+    <section className={`calc-tab${t.on ? ' on' : ''}`}>
+      <label className="calc-ck" style={{ fontSize: 'inherit' }}>
+        <input type="checkbox" checked={t.on} onChange={(e) => st({ on: e.target.checked })} />
+        <b>Usar tabela de preços por espessura (MDF e fita), como no Dinabox</b>
+      </label>
+      {t.on && <>
+        <p className="muted small">Faixa vazia usa o custo do material escolhido. Com a tabela ligada, a chapa e a fita vendem com a margem de lucro delas, e o resto (ferragens, fundo, mão de obra, outros) com o fator de venda.</p>
+        <div className="calc-tab-g">
+          <div>
+            <div className="calc-tab-r"><span>Política de precificação</span>
+              <select value={t.modo} onChange={(e) => st({ modo: e.target.value as Tabela['modo'] })}><option value="m2">Por metro quadrado</option><option value="chapa">Por chapa</option></select>
+            </div>
+            {FAIXAS_MDF.map((f) => (
+              <div className="calc-tab-r" key={f.k}><span>{f.nome}</span>
+                <input inputMode="decimal" value={fmt(t.mdf[f.k])} placeholder={t.modo === 'm2' ? 'R$/m²' : 'R$/chapa'} onChange={(e) => st({ mdf: { ...t.mdf, [f.k]: n0(e.target.value) } })} />
+              </div>
+            ))}
+            <div className="calc-tab-r"><span>Margem de lucro para MDF (%)</span><input inputMode="decimal" value={fmt(t.mMdf)} onChange={(e) => st({ mMdf: n0(e.target.value) })} /></div>
+            <div className="calc-tab-r"><span>Margem de desperdício (%)</span><input inputMode="decimal" value={fmt(cfg.perda)} onChange={(e) => set({ ...cfg, perda: n0(e.target.value), tabela: t })} /></div>
+          </div>
+          <div>
+            <div className="calc-tab-r"><span>Valor da fita</span>
+              <span className="calc-tab-u">
+                <select value={t.fitaUn} onChange={(e) => st({ fitaUn: e.target.value as Tabela['fitaUn'] })}><option value="m">por metro</option><option value="rolo">por rolo de</option></select>
+                {t.fitaUn === 'rolo' && <><input inputMode="numeric" value={fmt(t.rolo)} onChange={(e) => st({ rolo: n0(e.target.value) })} style={{ width: 60 }} /> m</>}
+              </span>
+            </div>
+            {FITAS.map((w) => (
+              <div className="calc-tab-r" key={w}><span>Fita de borda {w} mm</span>
+                <input inputMode="decimal" value={fmt(t.fita[String(w)])} placeholder={t.fitaUn === 'm' ? 'R$/m' : 'R$/rolo'} onChange={(e) => st({ fita: { ...t.fita, [String(w)]: n0(e.target.value) } })} />
+              </div>
+            ))}
+            <div className="calc-tab-r"><span>Margem de lucro para fita (%)</span><input inputMode="decimal" value={fmt(t.mFita)} onChange={(e) => st({ mFita: n0(e.target.value) })} /></div>
+            <div className="calc-tab-r"><span>Acréscimo para espessura 0,45 mm (%)</span><input inputMode="decimal" value={fmt(t.acr045)} onChange={(e) => st({ acr045: n0(e.target.value) })} /></div>
+            <div className="calc-tab-r"><span>Acréscimo para espessura 1,0 mm (%)</span><input inputMode="decimal" value={fmt(t.acr10)} onChange={(e) => st({ acr10: n0(e.target.value) })} /></div>
+            <div className="calc-tab-r"><span>Espessura da fita usada</span>
+              <select value={t.espFita} onChange={(e) => st({ espFita: e.target.value as Tabela['espFita'] })}><option value="">sem acréscimo</option><option value="0.45">0,45 mm</option><option value="1.0">1,0 mm</option></select>
+            </div>
+          </div>
+        </div>
+        <p className="muted small">A largura da fita sai da espessura da chapa: 15 mm usa a de 19 mm, 18 mm usa a de 22 mm, 25 mm usa a de 29 mm, e assim por diante.</p>
+      </>}
+    </section>
   );
 }
 

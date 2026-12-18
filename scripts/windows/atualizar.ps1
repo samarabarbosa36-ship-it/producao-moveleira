@@ -22,7 +22,7 @@ if ((Test-Path (Join-Path $Raiz '.git')) -and (Get-Command git -ErrorAction Sile
 }
 
 Write-Host '==> Backup de segurança antes de atualizar' -ForegroundColor Cyan
-& (Join-Path $PSScriptRoot 'backup.ps1') -PgBin $PgBin -Destino $PastaBackup
+& (Join-Path $PSScriptRoot 'backup.ps1') -PgBin $PgBin -Destino $PastaBackup -SemNuvem
 
 Write-Host '==> Parando o sistema' -ForegroundColor Cyan
 Stop-ScheduledTask -TaskName 'ProducaoMoveleira' -ErrorAction SilentlyContinue

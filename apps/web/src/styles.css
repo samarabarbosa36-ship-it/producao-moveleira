@@ -1626,6 +1626,18 @@ polyline.mop.aspire { fill: none; stroke: #7048e8; stroke-width: 2; vector-effec
   .cad-hint { font-size: 11px; }
 }
 
+/* Máquinas (vários cartões, como no Dinabox) */
+.mc-cards { display: flex; gap: 14px; flex-wrap: wrap; }
+.mc-card { width: 220px; background: #fff; border: 2px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; box-shadow: var(--shadow); font: inherit; color: inherit; }
+.mc-card:hover { border-color: #f3b38f; }
+.mc-card.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.mc-card.def { background: #f0fdf4; }
+.mc-name { font-weight: 800; font-size: 16px; align-self: flex-start; }
+.mc-pic { width: 150px; height: 90px; color: #475569; }
+.mc-kind { color: var(--accent); font-weight: 700; font-size: 15px; }
+.mc-default { background: var(--accent); color: #fff; border-radius: 8px; padding: 6px 14px; font-weight: 700; }
+.mc-add { justify-content: center; border-style: dashed; color: var(--accent); font-size: 16px; font-weight: 700; min-height: 230px; }
+.mc-plus { font-size: 44px; line-height: 1; }
 /* Criar lote (como no Dinabox) */
 .cl-head { background: var(--accent); color: #fff; border-radius: var(--radius); padding: 14px 18px; margin-bottom: 14px; }
 .cl-head h1 { margin: 0 0 4px; color: #fff; font-size: 24px; }

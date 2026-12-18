@@ -18,6 +18,7 @@ import { Accessories } from './Accessories';
 import type { Template } from './contratoModel';
 import { Calculator } from '../calc/Calculator';
 import { withCfg } from '../calc/calcModel';
+import { useImgUrls } from '../calc/Images';
 import '@fontsource/raleway/300.css';
 import '@fontsource/raleway/400.css';
 import '@fontsource/raleway/500.css';
@@ -157,6 +158,9 @@ export default function QuoteMd() {
     say(k === 'pay' ? 'Modelo salvo' : k === 'prz' ? 'Prazo salvo' : k === 'alu' ? 'Combinação salva' : 'Cadastrado');
   };
 
+  const imgIds = d ? (d.vers[d.av]?.items ?? []).flatMap((it) => (it.imgs ?? []).map((x) => x.id)) : [];
+  const imgUrls = useImgUrls(imgIds);
+
   if (!q || !d || !o) return <><ErrorBox error={error ?? cfg.error} /><Loading show={loading || cfg.loading || !d} /></>;
 
   const v = d.vers[d.av];
@@ -290,7 +294,7 @@ export default function QuoteMd() {
               {d.vers.map((x, i) => <button key={x.id} className={`mdq-tab${i === d.av ? ' on' : ''}`} onClick={() => setD({ ...d, av: i })}>{x.nome || 'Versão ' + (i + 1)}<small>{fd(x.data || d.data)} · {R(tot(x))}</small></button>)}
             </div>
           )}
-          <Proposal ref={paper} d={d} v={v} pags={v.pags} cliente={cliente} o={o} head={head} />
+          <Proposal ref={paper} d={d} v={v} pags={v.pags} cliente={cliente} o={o} head={head} imgs={imgUrls} />
         </div>
       </div>
 
@@ -301,11 +305,11 @@ export default function QuoteMd() {
         saveTpl={(t: Template) => saveOptions({ ...o, ct: t })} onClose={() => setCt(null)} />}
       {calcAt !== null && (() => {
         const cur = calcAt === 'new' ? undefined : v.items[calcAt];
-        return <Calculator amb={cur?.amb ?? ''} start={cur?.calc} cfg={withCfg(o.calc)} onCfg={(c) => saveOptions({ ...o, calc: c })} onClose={() => setCalcAt(null)}
+        return <Calculator quoteId={q.id} amb={cur?.amb ?? ''} start={cur?.calc} startImgs={cur?.imgs} readOnly={!editable} cfg={withCfg(o.calc)} onCfg={(c) => saveOptions({ ...o, calc: c })} onClose={() => setCalcAt(null)}
           onApply={(r) => {
             setCalcAt(null);
             const p: Partial<Item> = {
-              amb: r.amb.trim() || cur?.amb || '', calc: r.calc, calcCusto: r.custo, valor: r.venda.toFixed(2).replace('.', ','), ext2: r.resumo,
+              amb: r.amb.trim() || cur?.amb || '', calc: r.calc, calcCusto: r.custo, imgs: r.imgs, valor: r.venda.toFixed(2).replace('.', ','), ext2: r.resumo,
               // A proposta já escreve "MDF" antes do acabamento: tira do nome do material para não repetir.
               ...(r.matExt ? { ext: r.matExt.replace(/^mdf\s+/i, ''), int: r.matInt && r.matInt !== r.matExt ? r.matInt.replace(/^mdf\s+/i, '') : INT0 } : {}),
             };

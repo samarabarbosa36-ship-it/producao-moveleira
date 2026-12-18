@@ -1697,9 +1697,24 @@ model Quote {
   decidedAt    DateTime?
   decisionNote String?
   items        QuoteItem[]
+  images       QuoteImage[]
 
   @@index([status])
   @@index([clientId])
+}
+
+// Imagens dos ambientes do orçamento: vista 3D dos módulos da calculadora e foto realista feita pela IA.
+model QuoteImage {
+  id          String   @id @default(uuid())
+  quoteId     String
+  quote       Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  kind        String // "3d" ou "ia"
+  mimeType    String
+  content     Bytes
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([quoteId])
 }
 
 model QuoteItem {

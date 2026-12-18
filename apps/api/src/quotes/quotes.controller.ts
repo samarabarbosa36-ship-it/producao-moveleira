@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
 import { checkDoc, ItemInput, QuoteInput, QuotesService } from './quotes.service';
 import { CompaniesService, Empresa } from '../companies/companies';
+import { QuoteImagesService } from './quote-images.service';
 
 const num = (v: unknown, what: string) => {
   if (v === null || v === undefined || v === '') return 0;
@@ -50,7 +51,7 @@ function input(b: any): QuoteInput {
 /** Orçamentos: quem vê valores (board.values) e mexe no CRM (crm.manage) faz e manda proposta. */
 @Controller('orcamentos')
 export class QuotesController {
-  constructor(private readonly svc: QuotesService, private readonly companies: CompaniesService) {}
+  constructor(private readonly svc: QuotesService, private readonly companies: CompaniesService, private readonly imgs: QuoteImagesService) {}
 
   /** Empresa do CRM (cabeçalho x-empresa). Sem empresa (ex.: orçamento aberto pelo cartão do quadro) não filtra. */
   private async co(e: string | null, me: AuthUser) {
@@ -86,6 +87,53 @@ export class QuotesController {
   @RequirePermissions('board.values', 'crm.view')
   precos() {
     return this.svc.precos();
+  }
+
+  // ---------- Imagens do ambiente (3D e IA) ----------
+
+  private sendImg(res: any, img: { mime: string; buf: Buffer }, cache: string) {
+    res.setHeader('Content-Type', img.mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', cache);
+    res.send(img.buf);
+  }
+
+  /** Foto da chapa para o 3D da calculadora (vendedor não precisa da permissão de Materiais). */
+  @Get('foto-material/:id')
+  @RequirePermissions('board.values', 'crm.view')
+  async materialPhoto(@Param('id') id: string, @Res() res: any) {
+    this.sendImg(res, await this.imgs.materialPhoto(id), 'private, max-age=86400');
+  }
+
+  @Get('imagens/:imgId')
+  @RequirePermissions('board.values', 'crm.view')
+  async image(@Param('imgId') id: string, @Res() res: any) {
+    this.sendImg(res, await this.imgs.get(id), 'private, max-age=604800, immutable');
+  }
+
+  @Get('ia/config')
+  @RequirePermissions('board.values', 'crm.view')
+  aiInfo() {
+    return this.imgs.aiInfo();
+  }
+
+  /** Chave da IA do Google: só quem configura o quadro (administrador). */
+  @Put('ia/config')
+  @RequirePermissions('board.setup')
+  saveAi(@Body() b: any, @CurrentUser() me: AuthUser) {
+    return this.imgs.saveAi(b ?? {}, me.id);
+  }
+
+  @Post('ia/imagem')
+  @RequirePermissions('board.values', 'crm.manage')
+  realistic(@Body() b: any, @CurrentUser() me: AuthUser) {
+    return this.imgs.realistic(b ?? {}, me.id);
+  }
+
+  @Post(':id/imagens')
+  @RequirePermissions('board.values', 'crm.manage')
+  saveImage(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
+    return this.imgs.save(id, String(b?.kind ?? ''), b?.data, me.id);
   }
 
   @Get('dinabox/:code')

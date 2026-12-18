@@ -9,7 +9,7 @@ import { cleanTmp, FILES_DIR, MAX_UPLOAD_MB } from './common/file-storage';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix('api');
-  app.useBodyParser('json', { limit: '5mb' });
+  app.useBodyParser('json', { limit: '15mb' }); // fotos do ambiente para a IA de imagem
 
   // Em produção, a API também serve a interface web já compilada (apps/web/dist).
   const web = process.env.WEB_DIST ?? join(__dirname, '../../web/dist');

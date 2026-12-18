@@ -10,8 +10,10 @@ export const logoFor = (o: Options) => (isLight(o.hdr) ? o.logo : o.logoLight ||
  * A proposta, igual à do app da MD: cabeçalho com logo, cliente/vendedor/data, versão, tabela de ambientes,
  * total geral, formas de pagamento e condições. A estrutura (filhos diretos) é a que o gerador de páginas usa.
  */
-export const Proposal = forwardRef<HTMLDivElement, { d: Doc; v: Versao; pags: Pag[]; cliente: string; o: Options; head: Head; pre?: React.ReactNode }>(
-  function Proposal({ d, v, pags, cliente, o, head, pre }, ref) {
+export const Proposal = forwardRef<HTMLDivElement, { d: Doc; v: Versao; pags: Pag[]; cliente: string; o: Options; head: Head; pre?: React.ReactNode; imgs?: Record<string, string> }>(
+  function Proposal({ d, v, pags, cliente, o, head, pre, imgs }, ref) {
+    // Imagens dos ambientes (3D e IA): cada uma é um bloco, para o gerador de páginas quebrar entre elas.
+    const pics = imgs ? v.items.flatMap((it, i) => (it.imgs ?? []).filter((x) => imgs[x.id]).map((x) => ({ key: `${i}-${x.id}`, n: `${i + 1}. ${U(it.amb) || 'AMBIENTE'}`, src: imgs[x.id], ia: x.kind === 'ia' }))) : [];
     const t = tot(v);
     const u = until(d, v);
     const light = isLight(o.hdr);
@@ -59,6 +61,14 @@ export const Proposal = forwardRef<HTMLDivElement, { d: Doc; v: Versao; pags: Pa
             {d.obs && <tr><td>{d.obs}</td></tr>}
           </tbody>
         </table>
+        {pics.length > 0 && <div className="pt">IMAGENS DO PROJETO</div>}
+        {pics.map((p) => (
+          <div className="mdq-pic" key={p.key}>
+            <div className="mdq-pic-t">{p.n}</div>
+            <img src={p.src} alt={p.n} />
+            <div className="mdq-pic-n">{p.ia ? 'IMAGEM ILUSTRATIVA GERADA POR COMPUTADOR. CORES, TEXTURAS E DETALHES PODEM VARIAR.' : 'VISTA 3D ILUSTRATIVA DOS MÓDULOS.'}</div>
+          </div>
+        ))}
       </div>
     );
   },

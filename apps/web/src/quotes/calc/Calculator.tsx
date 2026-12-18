@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { api } from '../../api';
 import { useLoad } from '../../hooks';
 import { ErrorBox, Loading, Modal } from '../../ui';
+import { ImagesTab, QImg } from './Images';
 import {
   CAIXA, CalcAmb, CalcCfg, calcular, MatPrice, Mod, ModTipo, nMod, PortaTipo, Precos, PRECO_KEYS, PRECO_LABEL, PrecoKey, precoDe, ProdPrice, R, r2, resumo, TIPOS, uid,
 } from './calcModel';
@@ -9,21 +10,22 @@ import {
 const n0 = (s: string) => { const t = String(s).trim(); const x = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return Number.isFinite(x) ? x : 0; };
 const PORTAS: [PortaTipo, string][] = [['nenhuma', 'Sem portas'], ['giro', 'Giro'], ['correr', 'Correr'], ['basculante', 'Basculante']];
 
-export type CalcApply = { calc: CalcAmb; venda: number; custo: number; resumo: string; matExt: string; matInt: string };
+export type CalcApply = { calc: CalcAmb; venda: number; custo: number; resumo: string; matExt: string; matInt: string; imgs: QImg[] };
 
 /**
  * Calculadora por módulos: o vendedor monta o ambiente com módulos e medidas,
  * e o sistema tira peças, chapas, fita e ferragens e calcula custo e preço de venda.
  */
-export function Calculator({ amb, start, cfg, onCfg, onClose, onApply, readOnly }: {
-  amb: string; start?: CalcAmb; cfg: CalcCfg; onCfg: (c: CalcCfg) => void; onClose: () => void; onApply: (r: CalcApply & { amb: string }) => void; readOnly?: boolean;
+export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose, onApply, readOnly }: {
+  quoteId: string; amb: string; start?: CalcAmb; startImgs?: QImg[]; cfg: CalcCfg; onCfg: (c: CalcCfg) => void; onClose: () => void; onApply: (r: CalcApply & { amb: string }) => void; readOnly?: boolean;
 }) {
+  const [imgs, setImgs] = useState<QImg[]>(startImgs ?? []);
   const pr = useLoad<Precos>(() => api.get('/orcamentos/precos'), []);
   const [nome, setNome] = useState(amb);
   const [a0, setA] = useState<CalcAmb>(() => start ?? { mods: [], matInt: '', matExt: '', extras: [] });
   // Material vazio usa o que está marcado em "Preços e fator" como padrão.
   const a: CalcAmb = { ...a0, matInt: a0.matInt || cfg.matInt || '', matExt: a0.matExt || cfg.matExt || '' };
-  const [tab, setTab] = useState<'mods' | 'precos' | 'pecas'>('mods');
+  const [tab, setTab] = useState<'mods' | 'precos' | 'pecas' | 'img'>('mods');
   const res = useMemo(() => (pr.data ? calcular(a, cfg, pr.data) : null), [a, cfg, pr.data]);
 
   const setMod = (id: string, p: Partial<Mod>) => setA({ ...a, mods: a.mods.map((m) => (m.id === id ? { ...m, ...p } : m)) });
@@ -34,7 +36,7 @@ export function Calculator({ amb, start, cfg, onCfg, onClose, onApply, readOnly 
     <Modal title="Calcular por módulos" onClose={onClose} wide actions={<>
       <button onClick={onClose}>Cancelar</button>
       {!readOnly && <button className="primary" disabled={!res || !a.mods.length || !res.venda || !a.matInt}
-        onClick={() => res && onApply({ amb: nome, calc: a, venda: res.venda, custo: res.custo, resumo: resumo(a), matExt: matName(a.matExt) || matName(a.matInt), matInt: matName(a.matInt) })}>
+        onClick={() => res && onApply({ amb: nome, calc: a, venda: res.venda, custo: res.custo, resumo: resumo(a), matExt: matName(a.matExt) || matName(a.matInt), matInt: matName(a.matInt), imgs })}>
         Usar {res ? R(res.venda) : ''} no orçamento
       </button>}
     </>}>
@@ -50,6 +52,7 @@ export function Calculator({ amb, start, cfg, onCfg, onClose, onApply, readOnly 
           <div className="seg calc-tabs">
             <button className={tab === 'mods' ? 'on' : ''} onClick={() => setTab('mods')}>Módulos ({a.mods.length})</button>
             <button className={tab === 'pecas' ? 'on' : ''} onClick={() => setTab('pecas')}>Lista de peças ({res.pecas.reduce((s, x) => s + x.q, 0)})</button>
+            <button className={tab === 'img' ? 'on' : ''} onClick={() => setTab('img')}>Imagem 3D e IA{imgs.length ? ` (${imgs.length})` : ''}</button>
             <button className={tab === 'precos' ? 'on' : ''} onClick={() => setTab('precos')}>Preços e fator</button>
           </div>
 
@@ -78,6 +81,8 @@ export function Calculator({ amb, start, cfg, onCfg, onClose, onApply, readOnly 
                 </div>
               </>}
               {tab === 'pecas' && <PecasTab a={a} res={res} />}
+              {tab === 'img' && <ImagesTab quoteId={quoteId} a={a} mats={mats} imgs={imgs} setImgs={setImgs} readOnly={readOnly}
+                matNames={[matName(a.matInt) && `caixa ${matName(a.matInt)}`, matName(a.matExt) && matName(a.matExt) !== matName(a.matInt) && `frentes ${matName(a.matExt)}`].filter(Boolean).join(', ')} />}
               {tab === 'precos' && <PrecosTab cfg={cfg} set={onCfg} prods={pr.data.products} mats={mats} dinabox={pr.data.dinabox} />}
             </div>
 

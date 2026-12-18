@@ -2257,3 +2257,12 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .calc-tab-r select { min-width: 190px; }
 .calc-tab-u { display: flex; align-items: center; gap: 4px; }
 @media (max-width: 900px) { .calc-tab-g { grid-template-columns: 1fr; } }
+
+/* Materiais › preço para orçamento */
+.mt-price { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.mt-ptable td { vertical-align: middle; }
+.mt-ptable select { min-width: 0; padding: 4px 6px; }
+.mt-pin { width: 84px; text-align: right; padding: 4px 6px; }
+.mt-pin.bad { border-color: var(--err); background: var(--err-soft); }
+.mt-pall td { background: var(--accent-soft); }
+.mt-dirty td { background: var(--warn-soft); }

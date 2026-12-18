@@ -82,7 +82,7 @@ export class QuotesService {
     const [mats, prods] = await Promise.all([
       this.prisma.material.findMany({
         where: { active: true },
-        select: { id: true, name: true, manufacturer: true, thicknessMm: true, costPerSheet: true, sheetFormats: { where: { active: true }, select: { lengthMm: true, widthMm: true } } },
+        select: { id: true, name: true, manufacturer: true, thicknessMm: true, costPerSheet: true, pricing: true, sheetFormats: { where: { active: true }, select: { lengthMm: true, widthMm: true } } },
         orderBy: [{ name: 'asc' }, { thicknessMm: 'asc' }],
       }),
       this.prisma.product.findMany({
@@ -100,6 +100,7 @@ export class QuotesService {
         return {
           id: m.id, name: m.name, manufacturer: m.manufacturer, thicknessMm: Number(m.thicknessMm),
           costPerSheet: m.costPerSheet == null ? null : Number(m.costPerSheet),
+          pricing: (m.pricing ?? null) as Record<string, unknown> | null,
           sheetLengthMm: f ? Number(f.lengthMm) : 2750, sheetWidthMm: f ? Number(f.widthMm) : 1840,
         };
       }), ...dbx.materials],

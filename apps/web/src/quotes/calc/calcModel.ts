@@ -9,7 +9,28 @@ export type MatPrice = {
   id: string; name: string; manufacturer: string | null; thicknessMm: number; costPerSheet: number | null; sheetLengthMm: number; sheetWidthMm: number;
   /** 'dinabox' = custo tirado dos projetos do Dinabox já buscados (costM2 = custo por m²). */
   source?: 'dinabox'; costM2?: number;
+  /** Preço para orçamento cadastrado no próprio material (tela Materiais). Vale antes da tabela e do custo por chapa. */
+  pricing?: MatPricing | null;
 };
+/** Preço do material (tela Materiais): chapa por m² ou por chapa + margem; fita do material por metro ou rolo + margem. */
+export type MatPricing = {
+  modo: 'm2' | 'chapa'; valor: number | null; margem: number | null; perda: number | null;
+  fita: number | null; fitaUn: 'm' | 'rolo'; rolo: number | null; margemFita: number | null;
+};
+const mpOf = (m?: MatPrice) => (m && !m.source && m.pricing ? m.pricing : null);
+/** Valor da chapa pelo preço do material (null = não preenchido). */
+export const chapaPorPreco = (m?: MatPrice) => {
+  const p = mpOf(m);
+  if (!m || !p?.valor) return null;
+  return p.modo === 'chapa' ? p.valor : (p.valor * m.sheetLengthMm * m.sheetWidthMm) / 1e6;
+};
+/** Fita do material por metro (null = não preenchida). */
+export const fitaPorPreco = (m?: MatPrice) => {
+  const p = mpOf(m);
+  if (!p?.fita) return null;
+  return p.fitaUn === 'rolo' ? p.fita / Math.max(1, p.rolo || 1) : p.fita;
+};
+const pct = (v: number | null | undefined) => (v == null ? null : 1 + Math.max(0, v) / 100);
 export type ProdPrice = { id: string; code: string; name: string; unit: string; category: string | null; cost: number };
 export type Precos = { materials: MatPrice[]; products: ProdPrice[]; dinabox: { projects: number; lastCode: string; lastAt: string } | null };
 
@@ -201,7 +222,7 @@ export function precoDe(k: PrecoKey, cfg: CalcCfg, prods: ProdPrice[]) {
 }
 
 /** mult: o que multiplica o custo para virar venda (margem do MDF, da fita ou o fator geral). */
-export type Linha = { grupo: string; nome: string; q: number; un: string; unit: number; total: number; falta?: boolean; mult?: 'mdf' | 'fita' };
+export type Linha = { grupo: string; nome: string; q: number; un: string; unit: number; total: number; falta?: boolean; mult?: 'mdf' | 'fita'; mx?: number };
 export type Resultado = {
   linhas: Linha[]; pecas: Peca[]; chapas: { int: number; ext: number }; m2: { int: number; ext: number };
   custo: number; venda: number; fator: number; avisos: string[]; mults: { mdf: number; fita: number; geral: number };
@@ -240,18 +261,21 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   // Mesmo material na caixa e nas frentes: soma as áreas numa conta só.
   const same = !!mi && !!me && mi.id === me.id;
   const sheetM2 = (m?: MatPrice) => (m ? (m.sheetLengthMm * m.sheetWidthMm) / 1e6 : 2.75 * 1.84);
-  const perda = 1 + Math.max(0, cfg.perda) / 100;
+  // Desperdício: o do material (se preenchido em Materiais) ou o da calculadora.
+  const perda = (m?: MatPrice) => 1 + Math.max(0, mpOf(m)?.perda ?? cfg.perda) / 100;
   const chapas = same
-    ? { int: ((m2.int + m2.ext) * perda) / sheetM2(mi), ext: 0 }
-    : { int: (m2.int * perda) / sheetM2(mi), ext: (m2.ext * perda) / sheetM2(me) };
+    ? { int: ((m2.int + m2.ext) * perda(mi)) / sheetM2(mi), ext: 0 }
+    : { int: (m2.int * perda(mi)) / sheetM2(mi), ext: (m2.ext * perda(me)) / sheetM2(me) };
 
   const linhas: Linha[] = [];
   const pushChapa = (m: MatPrice | undefined, n: number, area: number, quem: string) => {
     if (!m || n <= 0) return;
-    const t = tabChapa(m);
-    const unit = r2(t ?? m.costPerSheet ?? 0);
-    if (!unit) avisos.push(`O material "${m.name}" está sem custo da chapa (cadastre em Materiais, escolha o do Dinabox ou preencha a tabela por espessura).`);
-    linhas.push({ grupo: 'Chapas', nome: `${m.name} (${quem}, ${r2(area).toLocaleString('pt-BR')} m² de peças${t != null ? ', valor da tabela' : ''})`, q: r2(n), un: 'chapa', unit, total: r2(n * unit), falta: !unit, mult: 'mdf' });
+    const own = chapaPorPreco(m);
+    const t = own == null ? tabChapa(m) : null;
+    const unit = r2(own ?? t ?? m.costPerSheet ?? 0);
+    if (!unit) avisos.push(`O material "${m.name}" está sem preço (preencha em Materiais › Preços, escolha o do Dinabox ou preencha a tabela por espessura).`);
+    const de = own != null ? ', preço do material' : t != null ? ', valor da tabela' : '';
+    linhas.push({ grupo: 'Chapas', nome: `${m.name} (${quem}, ${r2(area).toLocaleString('pt-BR')} m² de peças${de})`, q: r2(n), un: 'chapa', unit, total: r2(n * unit), falta: !unit, mult: 'mdf', mx: own != null ? pct(mpOf(m)?.margem) ?? undefined : undefined });
   };
   if (same) pushChapa(mi, chapas.int, m2.int + m2.ext, 'caixa e frentes');
   else { pushChapa(mi, chapas.int, m2.int, 'caixa'); pushChapa(me, chapas.ext, m2.ext, 'frentes'); }
@@ -263,10 +287,22 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
     linhas.push({ grupo, nome: PRECO_LABEL[k][0], q: r2(q), un: PRECO_LABEL[k][1].replace('por ', ''), unit, total: r2(q * unit), falta: !unit });
   };
   const sobraFita = 1 + Math.max(0, cfg.perdaFita) / 100;
-  if (tab) {
+  // Fita com preço no próprio material (tela Materiais) sai em linha própria; o resto segue a tabela ou o preço geral.
+  const partesFita: [number, MatPrice | undefined, string][] = same ? [[fitaM, mi, '']] : [[fitaMat.int, mi, 'caixa'], [fitaMat.ext, me, 'frentes']];
+  let fitaResto = 0;
+  const restoPartes: typeof partesFita = [];
+  partesFita.forEach(([mts, mat, quem]) => {
+    if (mts <= 0) return;
+    const unit = fitaPorPreco(mat);
+    if (unit == null || !mat) { fitaResto += mts; restoPartes.push([mts, mat, quem]); return; }
+    const q = mts * sobraFita;
+    const u = r2(unit * 10000) / 10000;
+    linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${mat.name}${quem ? ` (${quem})` : ''}`, q: r2(q), un: 'metro', unit: u, total: r2(q * u), mult: 'fita', mx: pct(mpOf(mat)?.margemFita) ?? undefined });
+  });
+  if (fitaResto <= 0) { /* toda a fita tem preço no material */ } else if (tab) {
     // Fita pela tabela: largura conforme a espessura da chapa de cada parte, + acréscimo da espessura da fita.
     const acr = 1 + (tab.espFita === '0.45' ? tab.acr045 : tab.espFita === '1.0' ? tab.acr10 : 0) / 100;
-    const partes: [number, MatPrice | undefined, string][] = same ? [[fitaM, mi, '']] : [[fitaMat.int, mi, 'caixa'], [fitaMat.ext, me, 'frentes']];
+    const partes = restoPartes;
     const porLarg = new Map<number, { m: number; quem: string[] }>();
     partes.forEach(([mts, mat, quem]) => {
       if (mts <= 0) return;
@@ -283,7 +319,7 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
       linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${w} mm${x.quem.length ? ` (${x.quem.join(' e ')})` : ''}${tab.espFita ? ` ${tab.espFita.replace('.', ',')} mm` : ''}`, q: r2(q), un: 'metro', unit, total: r2(q * unit), falta: !unit, mult: 'fita' });
     });
   } else {
-    add('Fita e fundo', 'fita', fitaM * sobraFita);
+    add('Fita e fundo', 'fita', fitaResto * sobraFita);
     const lf = linhas[linhas.length - 1];
     if (lf?.nome === PRECO_LABEL.fita[0]) lf.mult = 'fita';
   }
@@ -296,7 +332,7 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   const fator = a.fator && a.fator > 0 ? a.fator : cfg.fator;
   // Com a tabela ligada, chapa e fita vendem com a margem delas; o resto com o fator de venda.
   const mults = { mdf: tab ? 1 + Math.max(0, tab.mMdf) / 100 : fator, fita: tab ? 1 + Math.max(0, tab.mFita) / 100 : fator, geral: fator };
-  const bruto = linhas.reduce((s, x) => s + x.total * (x.mult ? mults[x.mult] : fator), 0);
+  const bruto = linhas.reduce((s, x) => s + x.total * (x.mx ?? (x.mult ? mults[x.mult] : fator)), 0);
   const arred = cfg.arred > 0 ? cfg.arred : 0.01;
   const venda = r2(Math.ceil(bruto / arred) * arred);
   if (linhas.some((x) => x.falta)) avisos.push('Há itens com preço zero (em amarelo). Preencha em "Preços e fator".');

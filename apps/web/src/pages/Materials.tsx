@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad, useSearchAsYouType } from '../hooks';
@@ -66,6 +66,181 @@ function PhotoField({ material, query, file, setFile, removed, setRemoved }: { m
   );
 }
 
+/** Preço do material para o orçamento (como a tela de precificação do Dinabox, mas de cada material). Campos em texto até salvar. */
+type PriceForm = { modo: 'm2' | 'chapa'; valor: string; margem: string; perda: string; fita: string; fitaUn: 'm' | 'rolo'; rolo: string; margemFita: string };
+const nstr = (v: any) => (v == null || v === '' ? '' : String(v).replace('.', ','));
+const priceForm = (p: any): PriceForm => ({
+  modo: p?.modo === 'chapa' ? 'chapa' : 'm2', valor: nstr(p?.valor), margem: nstr(p?.margem), perda: nstr(p?.perda),
+  fita: nstr(p?.fita), fitaUn: p?.fitaUn === 'rolo' ? 'rolo' : 'm', rolo: nstr(p?.rolo ?? 50), margemFita: nstr(p?.margemFita),
+});
+const pnum = (v: string) => (v.trim() === '' ? null : Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v));
+/** Para a API: null quando nada foi preenchido. */
+export const priceBody = (p: PriceForm) => {
+  const o = { modo: p.modo, valor: pnum(p.valor), margem: pnum(p.margem), perda: pnum(p.perda), fita: pnum(p.fita), fitaUn: p.fitaUn, rolo: pnum(p.rolo), margemFita: pnum(p.margemFita) };
+  return [o.valor, o.margem, o.perda, o.fita, o.margemFita].every((x) => x == null) ? null : o;
+};
+const sheetArea = (m: any) => {
+  const s = m?.sheetFormats?.[0];
+  return s ? (Number(s.lengthMm) * Number(s.widthMm)) / 1e6 : 2.75 * 1.84;
+};
+/** Resumo do preço: custo da chapa e quanto sai na venda. */
+function priceSummary(p: PriceForm, area: number) {
+  const b = priceBody(p);
+  if (!b?.valor) return null;
+  const chapa = b.modo === 'm2' ? b.valor * area : b.valor;
+  const venda = chapa * (1 + (b.margem ?? 0) / 100);
+  return `Chapa: ${money(chapa)}${b.margem != null ? ` · na venda ${money(venda)}` : ''}${b.modo === 'chapa' ? ` (${money(chapa / area)}/m²)` : ''}`;
+}
+
+function PriceFields({ p, set, area }: { p: PriceForm; set: (p: PriceForm) => void; area: number }) {
+  const i = (k: keyof PriceForm, label: string, ph = '', w = 120) => (
+    <label className="f" style={{ flex: `1 1 ${w}px` }}>{label}<input inputMode="decimal" value={p[k] as string} placeholder={ph} onChange={(e) => set({ ...p, [k]: e.target.value })} /></label>
+  );
+  const sum = priceSummary(p, area);
+  return (
+    <div className="mt-price">
+      <div className="row">
+        <label className="f" style={{ flex: '1 1 150px' }}>Preço da chapa
+          <select value={p.modo} onChange={(e) => set({ ...p, modo: e.target.value as PriceForm['modo'] })}>
+            <option value="m2">por metro quadrado (m²)</option>
+            <option value="chapa">por chapa inteira</option>
+          </select>
+        </label>
+        {i('valor', p.modo === 'm2' ? 'Valor do m² (R$)' : 'Valor da chapa (R$)', 'ex.: 300')}
+        {i('margem', 'Margem de lucro (%)', 'ex.: 200')}
+        {i('perda', 'Desperdício (%)', 'o da calculadora')}
+      </div>
+      <div className="row" style={{ marginTop: 8 }}>
+        {i('fita', p.fitaUn === 'rolo' ? 'Fita: valor do rolo (R$)' : 'Fita: valor do metro (R$)', 'ex.: 2,90')}
+        <label className="f" style={{ flex: '1 1 120px' }}>Fita por
+          <select value={p.fitaUn} onChange={(e) => set({ ...p, fitaUn: e.target.value as PriceForm['fitaUn'] })}>
+            <option value="m">metro</option>
+            <option value="rolo">rolo</option>
+          </select>
+        </label>
+        {p.fitaUn === 'rolo' && i('rolo', 'Metros no rolo', '50', 100)}
+        {i('margemFita', 'Margem da fita (%)', 'ex.: 200')}
+      </div>
+      <p className="muted small" style={{ margin: '6px 0 0' }}>
+        {sum ? <b>{sum}. </b> : null}
+        Usado no orçamento "Calcular por módulos": ao escolher este material, a chapa e a fita já vêm com estes valores. Margem 200% = vende por 3 vezes o valor. Margem vazia = usa o fator de venda.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Aba "Preços": preço de todos os materiais numa tabela, para preencher rápido.
+ * A linha "Aplicar em todos" copia só os campos preenchidos nela para os materiais mostrados.
+ */
+const NUMS = ['valor', 'margem', 'perda', 'fita', 'rolo', 'margemFita'] as const;
+function PriceTable({ items, onSaved }: { items: any[]; onSaved: () => void }) {
+  const [rows, setRows] = useState<Record<string, PriceForm>>({});
+  const [all, setAll] = useState<PriceForm>(priceForm({ rolo: '' }));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok?: string; err?: string }>({});
+  const savedRef = useRef(false);
+  const orig = useMemo(() => Object.fromEntries(items.map((m) => [m.id, JSON.stringify(priceBody(priceForm(m.pricing)))])), [items]);
+  // Lista nova (filtro ou depois de salvar): começa do que está salvo, mas mantém o que foi digitado e ainda não salvo.
+  useEffect(() => {
+    setRows((cur) => Object.fromEntries(items.map((m) => {
+      const c = cur[m.id];
+      return [m.id, c && JSON.stringify(priceBody(c)) !== JSON.stringify(priceBody(priceForm(m.pricing))) && !savedRef.current ? c : priceForm(m.pricing)];
+    })));
+    savedRef.current = false;
+  }, [items]);
+  const changed = items.filter((m) => rows[m.id] && JSON.stringify(priceBody(rows[m.id])) !== orig[m.id]);
+  const setRow = (id: string, p: PriceForm) => setRows({ ...rows, [id]: p });
+  const bad = (v: string) => v.trim() !== '' && !Number.isFinite(pnum(v) as number);
+  const apply = () => {
+    const next = { ...rows };
+    for (const m of items) {
+      const r = { ...next[m.id] };
+      NUMS.forEach((k) => { if (all[k].trim()) r[k] = all[k]; });
+      if (all.valor.trim()) r.modo = all.modo;
+      if (all.fita.trim()) r.fitaUn = all.fitaUn;
+      next[m.id] = r;
+    }
+    setRows(next);
+  };
+  const save = async () => {
+    setMsg({});
+    if (changed.some((m) => NUMS.some((k) => bad(rows[m.id][k])))) { setMsg({ err: 'Há valores inválidos (em vermelho).' }); return; }
+    setBusy(true);
+    try {
+      const r = await api.patch<any>('/materials/pricing', { items: changed.map((m) => ({ id: m.id, pricing: priceBody(rows[m.id]) })) });
+      setMsg({ ok: `${r.updated} material(is) com preço salvo.` });
+      savedRef.current = true;
+      onSaved();
+    } catch (e) {
+      setMsg({ err: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cell = (p: PriceForm, set: (p: PriceForm) => void, k: keyof PriceForm, ph = '') => (
+    <input className={`mt-pin${bad(p[k] as string) ? ' bad' : ''}`} inputMode="decimal" value={p[k] as string} placeholder={ph} onChange={(e) => set({ ...p, [k]: e.target.value })} />
+  );
+  const fields = (p: PriceForm, set: (p: PriceForm) => void, isAll = false) => (
+    <>
+      <td>
+        <select value={p.modo} onChange={(e) => set({ ...p, modo: e.target.value as PriceForm['modo'] })}><option value="m2">por m²</option><option value="chapa">por chapa</option></select>
+      </td>
+      <td className="num">{cell(p, set, 'valor', isAll ? '' : '0,00')}</td>
+      <td className="num">{cell(p, set, 'margem', isAll ? '' : 'fator')}</td>
+      <td className="num">{cell(p, set, 'perda', isAll ? '' : 'padrão')}</td>
+      <td className="num">{cell(p, set, 'fita')}</td>
+      <td>
+        <select value={p.fitaUn} onChange={(e) => set({ ...p, fitaUn: e.target.value as PriceForm['fitaUn'] })}><option value="m">metro</option><option value="rolo">rolo</option></select>
+        {p.fitaUn === 'rolo' && <> {cell(p, set, 'rolo', 'm no rolo')}</>}
+      </td>
+      <td className="num">{cell(p, set, 'margemFita', isAll ? '' : 'fator')}</td>
+    </>
+  );
+  return (
+    <div className="panel">
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Preço de cada material para o orçamento "Calcular por módulos". Margem 200% = vende por 3 vezes o valor; margem vazia = usa o fator de venda; desperdício vazio = o da calculadora.
+      </p>
+      <div className="table-wrap" style={{ maxHeight: 'none' }}>
+        <table className="mt-ptable">
+          <thead><tr><th></th><th>Material</th><th>Chapa</th><th className="num">Valor (R$)</th><th className="num">Margem %</th><th className="num">Desperdício %</th><th className="num">Fita (R$)</th><th>Fita por</th><th className="num">Margem fita %</th><th className="num">Chapa sai</th></tr></thead>
+          <tbody>
+            <tr className="mt-pall">
+              <td></td>
+              <td><b>Aplicar em todos</b><div className="muted small">só os campos preenchidos aqui</div><button className="small" onClick={apply} disabled={!items.length}>Aplicar nos {items.length} abaixo</button></td>
+              {fields(all, setAll, true)}
+              <td></td>
+            </tr>
+            {items.map((m) => {
+              const p = rows[m.id];
+              if (!p) return null;
+              const sum = priceBody(p);
+              const area = sheetArea(m);
+              const chapa = sum?.valor ? (sum.modo === 'm2' ? sum.valor * area : sum.valor) : null;
+              const dirty = JSON.stringify(sum) !== orig[m.id];
+              return (
+                <tr key={m.id} className={dirty ? 'mt-dirty' : ''}>
+                  <td style={{ width: 40 }}><MaterialPhoto m={m} className="tiny" /></td>
+                  <td>{m.name}<div className="muted small">{fmtMm(m.thicknessMm)} mm{m.manufacturer ? ` · ${m.manufacturer}` : ''}</div></td>
+                  {fields(p, (x) => setRow(m.id, x))}
+                  <td className="num small">{chapa ? money(chapa) : <span className="muted">—</span>}{chapa && sum?.margem != null ? <div className="muted">venda {money(chapa * (1 + sum.margem / 100))}</div> : null}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {msg.err && <ErrorBox error={msg.err} />}
+      {msg.ok && <div className="alert ok small">{msg.ok}</div>}
+      <div className="row" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
+        <span className="muted small">{changed.length ? `${changed.length} alterado(s)` : 'Nada alterado'}</span>
+        <button className="primary" onClick={save} disabled={busy || !changed.length}>{busy ? 'Salvando…' : 'Salvar preços'}</button>
+      </div>
+    </div>
+  );
+}
+
 function MaterialForm({ material, machine, onClose, onSaved }: { material?: any; machine?: any; onClose: () => void; onSaved: () => void }) {
   // Material novo já vem com a chapa, o refilo e a fresa da máquina; o veio fica em branco até escolher.
   const m = material ?? (machine ? { marginMm: Number(machine.marginMm), kerfMm: Number(machine.kerfMm), sheetFormats: [{ lengthMm: machine.sheetLengthMm, widthMm: machine.sheetWidthMm }] } : {});
@@ -82,6 +257,7 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
   const [error, setError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoRemoved, setPhotoRemoved] = useState(false);
+  const [price, setPrice] = useState<PriceForm>(() => priceForm(m.pricing));
 
   const save = async () => {
     setError(null);
@@ -91,6 +267,7 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
       costPerSheet: f.costPerSheet === '' ? null : f.costPerSheet,
       sheetFormats: formats.filter((x) => x.lengthMm && x.widthMm),
       aliases: aliases.split('\n').map((a) => a.trim()).filter(Boolean),
+      pricing: priceBody(price),
     };
     try {
       const id = material ? material.id : (await api.post<any>('/materials', body)).id;
@@ -132,6 +309,8 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
       <div className="row" style={{ marginTop: 8 }}>
         {inp('unit', 'Unidade')}{inp('stockSheets', 'Estoque (chapas)', { inputMode: 'numeric' })}{inp('minStockSheets', 'Estoque mínimo', { inputMode: 'numeric' })}
       </div>
+      <h3 style={{ marginTop: 16 }}>Preço para orçamento</h3>
+      <PriceFields p={price} set={setPrice} area={sheetArea({ sheetFormats: formats.filter((x) => Number(x.lengthMm) && Number(x.widthMm)) })} />
       <h3 style={{ marginTop: 16 }}>Dimensões de chapa</h3>
       {formats.map((x, i) => (
         <div className="row" key={i} style={{ marginBottom: 6 }}>
@@ -191,7 +370,10 @@ export default function Materials() {
   const [search, setSearch] = useState('');
   useSearchAsYouType(q, (v) => setSearch(v.trim()));
   const [inactive, setInactive] = useState(false);
-  const [view, setView] = useState<'cards' | 'table'>(() => (localStorage.getItem('pm_materials_view') === 'table' ? 'table' : 'cards'));
+  const [view, setView] = useState<'cards' | 'table' | 'precos'>(() => {
+    const v = localStorage.getItem('pm_materials_view');
+    return v === 'table' || v === 'precos' ? v : 'cards';
+  });
   const [maker, setMaker] = useState<string>('');
   const [editing, setEditing] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -218,6 +400,7 @@ export default function Materials() {
       }));
   }, [list.data]);
   const shown = maker ? groups.filter((g) => g.name === maker) : groups;
+  const shownItems = useMemo(() => (maker ? groups.filter((g) => g.name === maker) : groups).flatMap((g) => g.items), [groups, maker]);
 
   const deactivate = async (m: any) => {
     const reason = window.prompt(`Motivo para desativar ${m.code}:`);
@@ -270,6 +453,7 @@ export default function Materials() {
           <div className="seg mini">
             <button className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>Cartões</button>
             <button className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>Tabela</button>
+            {manage && <button className={view === 'precos' ? 'on' : ''} onClick={() => setView('precos')}>Preços</button>}
           </div>
           {manage && <button className="primary" onClick={() => setEditing({})}>Novo material</button>}
         </div>
@@ -298,7 +482,9 @@ export default function Materials() {
         </div>
       )}
       {list.data && list.data.length === 0 && <div className="panel muted">Nenhum material{search ? ` com "${search}"` : ''}. Cadastre aqui ou direto na conferência de uma importação.</div>}
-      {shown.map((g) => (
+      {view === 'precos' && manage ? (
+        <PriceTable items={shownItems} onSaved={list.reload} />
+      ) : shown.map((g) => (
         <section key={g.name} className="mt-group">
           <div className="mt-group-head">
             <h2>{g.name}</h2>

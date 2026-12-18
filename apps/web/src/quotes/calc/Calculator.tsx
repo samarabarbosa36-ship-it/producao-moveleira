@@ -93,7 +93,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
                 <tbody>
                   {res.linhas.map((x, i) => (
                     <tr key={i} className={x.falta ? 'falta' : ''}>
-                      <td>{x.nome}<small>{x.q.toLocaleString('pt-BR')} {x.un} × {R(x.unit)}</small></td>
+                      <td>{x.nome}<small>{x.q.toLocaleString('pt-BR')} {x.un} × {R(x.unit)}{x.mx ? ` · venda × ${String(r2(x.mx)).replace('.', ',')}` : ''}</small></td>
                       <td>{R(x.total)}</td>
                     </tr>
                   ))}
@@ -125,7 +125,7 @@ function MatSel({ label, mats, value, onChange, empty }: { label: string; mats: 
         <option value="">{empty ?? '— escolher —'}</option>
         {[['Cadastro (Materiais)', mats.filter((m) => !m.source)], ['Do Dinabox (custo dos projetos)', mats.filter((m) => m.source === 'dinabox')]].map(([g, L]) => (L as MatPrice[]).length > 0 && (
           <optgroup key={g as string} label={g as string}>
-            {(L as MatPrice[]).map((m) => <option key={m.id} value={m.id}>{m.name}{m.source ? '' : ` · ${m.thicknessMm} mm`} · {m.costM2 ? `${R(m.costM2)}/m² (${R(m.costPerSheet ?? 0)}/chapa)` : m.costPerSheet ? R(m.costPerSheet) + '/chapa' : 'sem custo'}</option>)}
+            {(L as MatPrice[]).map((m) => <option key={m.id} value={m.id}>{m.name}{m.source ? '' : ` · ${m.thicknessMm} mm`} · {m.pricing?.valor ? `${R(m.pricing.valor)}/${m.pricing.modo === 'chapa' ? 'chapa' : 'm²'} (preço do material)` : m.costM2 ? `${R(m.costM2)}/m² (${R(m.costPerSheet ?? 0)}/chapa)` : m.costPerSheet ? R(m.costPerSheet) + '/chapa' : 'sem preço'}</option>)}
           </optgroup>
         ))}
       </select>

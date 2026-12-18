@@ -32,7 +32,32 @@ function materialData(body: any, partial: boolean) {
     data.grain = body.grain;
   }
   set('active', bool(body, 'active'));
+  if (body?.pricing !== undefined) data.pricing = pricingData(body.pricing) ?? Prisma.JsonNull;
   return data;
+}
+
+/**
+ * Preço do material para o orçamento por módulos (como a tela de precificação do Dinabox, mas por material):
+ * valor da chapa por m² ou por chapa, margem de lucro (%), desperdício (% ou vazio = o da calculadora),
+ * fita de borda deste material por metro ou por rolo e a margem da fita. Tudo vazio = sem preço (null).
+ */
+export function pricingData(p: any): Prisma.InputJsonObject | null {
+  if (p === null) return null;
+  if (typeof p !== 'object' || Array.isArray(p)) throw new BadRequestException('Preço do material inválido.');
+  const n = (k: string, max: number) => {
+    const v = p[k];
+    if (v === null || v === undefined || v === '') return null;
+    const x = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+    if (!Number.isFinite(x) || x < 0 || x > max) throw new BadRequestException(`Valor inválido no preço do material (${k}).`);
+    return Math.round(x * 10000) / 10000;
+  };
+  const out = {
+    modo: p.modo === 'chapa' ? 'chapa' : 'm2',
+    valor: n('valor', 1e6), margem: n('margem', 10000), perda: n('perda', 500),
+    fita: n('fita', 1e6), fitaUn: p.fitaUn === 'rolo' ? 'rolo' : 'm', rolo: n('rolo', 100000), margemFita: n('margemFita', 10000),
+  };
+  if (out.valor == null && out.margem == null && out.perda == null && out.fita == null && out.margemFita == null) return null;
+  return out;
 }
 
 function sheetFormats(body: any): { lengthMm: number; widthMm: number }[] | null {
@@ -183,6 +208,29 @@ export class MaterialsController {
       }
       return { updated: diff.length, kerfMm: Number(kerf) };
     });
+  }
+
+  /** Preços de vários materiais de uma vez (aba Preços da tela Materiais). */
+  @Patch('pricing')
+  @RequirePermissions('materials.manage')
+  async savePricing(@Body() body: any, @CurrentUser() me: AuthUser) {
+    const list = body?.items;
+    if (!Array.isArray(list) || !list.length || list.length > 2000) throw new BadRequestException('Informe de 1 a 2000 materiais.');
+    const rows = list.map((x: any) => ({ id: str(x, 'id', { required: true, max: 60 })!, pricing: pricingData(x?.pricing ?? null) }));
+    return this.prisma.$transaction(async (tx) => {
+      const ids = rows.map((r) => r.id);
+      const found = await tx.material.findMany({ where: { id: { in: ids } }, select: { id: true, pricing: true } });
+      if (found.length !== new Set(ids).size) throw new NotFoundException('Material não encontrado.');
+      const before = new Map(found.map((m) => [m.id, m.pricing]));
+      let updated = 0;
+      for (const r of rows) {
+        if (JSON.stringify(before.get(r.id) ?? null) === JSON.stringify(r.pricing)) continue;
+        await tx.material.update({ where: { id: r.id }, data: { pricing: r.pricing ?? Prisma.JsonNull } });
+        await this.audit.log({ userId: me.id, action: 'alterar', entity: 'material', entityId: r.id, details: { pricing: { de: before.get(r.id) ?? null, para: r.pricing } } }, tx);
+        updated++;
+      }
+      return { updated };
+    }, { timeout: 60000 });
   }
 
   @Post()

@@ -5,6 +5,7 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { fmtMoney } from '../board/common';
+import { fromBackup, mergeOptions, Options, toItems, withDefaults } from './md/model';
 
 export type QuoteItem = { id?: string; title: string; description: string | null; quantity: number; unitPrice: number; total?: number };
 export type Quote = {
@@ -15,10 +16,12 @@ export type Quote = {
   dinaboxCodes: string[]; validUntil: string | null; deliveryDays: number | null; paymentTerms: string | null; notes: string | null; internalNote: string | null;
   createdBy: string; createdAt: string; updatedAt: string; sentAt: string | null; decidedAt: string | null; decisionNote: string | null;
   items: QuoteItem[]; subtotal: number; discount: number; total: number;
+  doc?: unknown; mdId?: string | null; proj?: string | null;
 };
 export type QuoteConfig = {
   company: { name: string; document: string; phone: string; email: string; address: string; city: string; instagram: string };
   defaults: { validityDays: number; deliveryDays: number | null; paymentTerms: string; notes: string };
+  options: unknown;
 };
 
 export const QUOTE_STATUS: Record<Quote['status'], [string, string]> = {
@@ -34,6 +37,7 @@ export default function Quotes() {
   const { data, error, loading } = useLoad<Quote[]>(() => api.get('/orcamentos'), []);
   const [creating, setCreating] = useState(false);
   const [config, setConfig] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [q, setQ] = useState('');
 
   // Vindo do cliente do CRM ou do cartão do quadro: cria e abre.
@@ -52,7 +56,7 @@ export default function Quotes() {
   const approvedMonth = all.filter((x) => x.status === 'APROVADO' && x.decidedAt?.slice(0, 7) === month);
   const decided = all.filter((x) => x.status === 'APROVADO' || x.status === 'RECUSADO');
   const rate = decided.length ? Math.round((decided.filter((x) => x.status === 'APROVADO').length / decided.length) * 100) : null;
-  const list = all.filter((x) => (!status || x.status === status) && (!q || `${x.number} ${x.clientName} ${x.seller?.name ?? ''} ${x.items.map((i) => i.title).join(' ')}`.toLowerCase().includes(q.toLowerCase())));
+  const list = all.filter((x) => (!status || x.status === status) && (!q || `${x.number} ${x.clientName} ${x.seller?.name ?? ''} ${x.items.map((i) => i.title).join(' ')} ${x.proj ?? ''} ${x.phone ?? ''}`.toLowerCase().includes(q.toLowerCase())));
   const setStatus = (s: string) => setParams(s ? { status: s } : {});
 
   return (
@@ -60,9 +64,10 @@ export default function Quotes() {
       <div className="page-head">
         <div>
           <h1>Orçamentos</h1>
-          <p className="muted">Proposta para o cliente com os ambientes, valores, prazo e forma de pagamento. Imprime ou salva em PDF com a logo.</p>
+          <p className="muted">Proposta com versões, ambientes, formas de pagamento e condições. Baixa em PDF e Excel com a logo da empresa.</p>
         </div>
         <div className="row" style={{ gap: 6 }}>
+          {can('crm.manage') && <button onClick={() => setImporting(true)}>Trazer do app antigo</button>}
           {can('board.setup') && <button onClick={() => setConfig(true)}>Dados da empresa</button>}
           {can('crm.manage') && <button className="primary" onClick={() => setCreating(true)}>Novo orçamento</button>}
         </div>
@@ -93,7 +98,7 @@ export default function Quotes() {
             {list.map((x) => (
               <tr key={x.id} className="clickable" onClick={() => nav(`/orcamentos/${x.id}`)}>
                 <td><strong>{x.number}</strong></td>
-                <td>{x.clientName}{x.city && <span className="muted small"> · {x.city}</span>}</td>
+                <td>{x.clientName}{x.proj && <span className="muted small"> · {x.proj}</span>}{x.city && <span className="muted small"> · {x.city}</span>}</td>
                 <td className="small">{x.items.map((i) => i.title).join(', ') || <span className="muted">—</span>}</td>
                 <td>{x.seller?.name ?? <span className="muted">—</span>}</td>
                 <td className="num">{fmtMoney(x.total)}</td>
@@ -107,6 +112,7 @@ export default function Quotes() {
       </div>
       {creating && <NewQuote onClose={() => setCreating(false)} onCreated={(id) => nav(`/orcamentos/${id}`)} />}
       {config && <ConfigModal onClose={() => setConfig(false)} />}
+      {importing && <ImportModal existing={all} onClose={() => setImporting(false)} onDone={() => window.location.reload()} />}
     </div>
   );
 }
@@ -181,3 +187,82 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+
+const phoneOk = (s: string) => {
+  let d = String(s || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (d.length === 10 || d.length === 11) d = '55' + d;
+  return d.length === 12 || d.length === 13 ? d : null;
+};
+
+/**
+ * Trazer os orçamentos do app "Orçamentos · MD Ambientes": o arquivo de backup (.json) do app.
+ * Cada orçamento vira um orçamento desta empresa (com todas as versões); as listas cadastradas são juntadas.
+ * Rodar de novo não duplica: o que já veio é pulado.
+ */
+function ImportModal({ existing, onClose, onDone }: { existing: Quote[]; onClose: () => void; onDone: () => void }) {
+  const [st, setSt] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [prog, setProg] = useState<{ done: number; total: number; skipped: number; failed: string[] } | null>(null);
+  const [finished, setFinished] = useState(false);
+  const have = new Set(existing.map((x) => x.mdId).filter(Boolean));
+  const quotes: any[] = Array.isArray(st?.quotes) ? st.quotes.filter((q: any) => (q.cliente || '').trim() || (q.vers ?? []).some((v: any) => (v.items ?? []).some((i: any) => i.valor || i.amb))) : [];
+  const fresh = quotes.filter((q) => !have.has(q.id));
+  async function read(f?: File) {
+    setErr(null);
+    setSt(null);
+    if (!f) return;
+    try {
+      const j = JSON.parse(await f.text());
+      const s = j.state ?? j;
+      if (!s || !Array.isArray(s.quotes)) throw new Error('');
+      setSt(s);
+    } catch {
+      setErr('Este arquivo não é um backup do app de orçamentos (backup-orcamentos-md-....json).');
+    }
+  }
+  async function go() {
+    const failed: string[] = [];
+    let done = 0;
+    setProg({ done, total: fresh.length, skipped: quotes.length - fresh.length, failed });
+    try {
+      const cfg = await api.get<QuoteConfig>('/orcamentos/config');
+      await api.put('/orcamentos/opcoes', { options: mergeOptions(withDefaults(cfg.options as Partial<Options> | null), st) });
+    } catch (x) {
+      failed.push(`Listas cadastradas: ${(x as Error).message}`);
+    }
+    for (const q of fresh) {
+      const { cliente, doc } = fromBackup(q, !!st.v2);
+      try {
+        const phone = phoneOk(doc.contato);
+        await api.post('/orcamentos', { clientName: cliente || 'Cliente sem nome', ...(phone ? { phone } : {}), doc, items: toItems(doc) });
+      } catch (x) {
+        failed.push(`${cliente || 'sem nome'}: ${(x as Error).message}`);
+      }
+      done++;
+      setProg({ done, total: fresh.length, skipped: quotes.length - fresh.length, failed: [...failed] });
+    }
+    setFinished(true);
+  }
+  return (
+    <Modal title="Trazer orçamentos do app antigo" onClose={finished ? onDone : onClose} actions={finished
+      ? <button className="primary" onClick={onDone}>Ver os orçamentos</button>
+      : <><button onClick={onClose} disabled={!!prog}>Cancelar</button><button className="primary" disabled={!fresh.length || !!prog} onClick={go}>Trazer {fresh.length} orçamento(s)</button></>}>
+      <p className="small">No app de orçamentos, abra <b>Configurações › Fazer backup agora</b> e escolha aqui o arquivo <code>backup-orcamentos-md-….json</code> que ele salvou.</p>
+      <input type="file" accept=".json,application/json" onChange={(e) => read(e.target.files?.[0])} disabled={!!prog} />
+      <ErrorBox error={err} />
+      {st && !prog && (
+        <p className="small">
+          {quotes.length} orçamento(s) no arquivo. {fresh.length ? <><b>{fresh.length}</b> novo(s) para trazer</> : 'Todos já foram trazidos antes.'}
+          {quotes.length - fresh.length > 0 && fresh.length > 0 && <> · {quotes.length - fresh.length} já trazido(s), serão pulados</>}.
+          {' '}As listas cadastradas (acabamentos, puxadores, acessórios, modelos de pagamento, prazos) são juntadas às desta empresa.
+        </p>
+      )}
+      {prog && (
+        <div className="small">
+          <p>{finished ? 'Pronto.' : 'Trazendo…'} {prog.done} de {prog.total}{prog.skipped ? ` · ${prog.skipped} já existia(m)` : ''}</p>
+          {prog.failed.length > 0 && <ul className="err-list">{prog.failed.map((f, i) => <li key={i}>{f}</li>)}</ul>}
+        </div>
+      )}
+    </Modal>
+  );
+}

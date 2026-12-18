@@ -8,6 +8,9 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const COMPANY_KEY = 'quote.company';
 const DEFAULTS_KEY = 'quote.defaults';
+const OPTIONS_KEY = 'quote.options';
+const MAX_DOC = 2_000_000;
+const MAX_OPTIONS = 3_000_000;
 
 export type Company = { name: string; document: string; phone: string; email: string; address: string; city: string; instagram: string };
 export type Defaults = { validityDays: number; deliveryDays: number | null; paymentTerms: string; notes: string };
@@ -20,7 +23,16 @@ export type QuoteInput = {
   clientName?: string; phone?: string | null; email?: string | null; city?: string | null; address?: string | null; sellerId?: string | null;
   dinaboxCodes?: string[]; validUntil?: string | null; deliveryDays?: number | null; paymentTerms?: string | null; discount?: number;
   notes?: string | null; internalNote?: string | null; items?: ItemInput[];
+  doc?: Record<string, unknown> | null;
 };
+
+/** Confere o JSON do orçamento (jeito do app da MD): objeto com versões, sem passar do tamanho. */
+export function checkDoc(v: unknown, max = MAX_DOC): Record<string, unknown> | null {
+  if (v === null) return null;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new BadRequestException('Orçamento inválido.');
+  if (JSON.stringify(v).length > max) throw new BadRequestException('Orçamento grande demais.');
+  return v as Record<string, unknown>;
+}
 
 const include = {
   items: { orderBy: { position: 'asc' } },
@@ -52,6 +64,7 @@ export class QuotesService {
       dinaboxCodes: q.dinaboxCodes, validUntil: q.validUntil ? iso(q.validUntil) : null, deliveryDays: q.deliveryDays, paymentTerms: q.paymentTerms,
       notes: q.notes, internalNote: q.internalNote, createdBy: q.createdBy.name, createdAt: q.createdAt, updatedAt: q.updatedAt, sentAt: q.sentAt,
       decidedAt: q.decidedAt, decisionNote: q.decisionNote, items, subtotal, discount, total: r2(subtotal - discount),
+      doc: (q.doc as Record<string, unknown> | null) ?? null, mdId: ((q.doc as any)?.mdId as string | undefined) ?? null, proj: ((q.doc as any)?.proj as string | undefined) || null,
     };
   }
 
@@ -62,7 +75,7 @@ export class QuotesService {
    * Os textos padrão (validade, prazo, pagamento) são os mesmos para todas.
    */
   async config(co: string | null = null) {
-    const rows = await this.prisma.appSetting.findMany({ where: { key: { in: [COMPANY_KEY, DEFAULTS_KEY] } } });
+    const rows = await this.prisma.appSetting.findMany({ where: { key: { in: [COMPANY_KEY, DEFAULTS_KEY, OPTIONS_KEY] } } });
     const get = <T>(k: string, empty: T) => ({ ...empty, ...((rows.find((r) => r.key === k)?.value as object) ?? {}) }) as T;
     let company = get(COMPANY_KEY, EMPTY_COMPANY);
     if (co) {
@@ -70,7 +83,22 @@ export class QuotesService {
       const own = (c?.quoteInfo as Partial<Company> | null) ?? null;
       company = own ? { ...EMPTY_COMPANY, ...own } : { ...company, name: c?.name ?? company.name };
     }
-    return { company, defaults: get(DEFAULTS_KEY, EMPTY_DEFAULTS) };
+    let options = (rows.find((r) => r.key === OPTIONS_KEY)?.value as Record<string, unknown> | undefined) ?? null;
+    if (co) options = ((await this.prisma.company.findUnique({ where: { id: co }, select: { quoteOptions: true } }))?.quoteOptions as Record<string, unknown> | null) ?? null;
+    return { company, defaults: get(DEFAULTS_KEY, EMPTY_DEFAULTS), options };
+  }
+
+  /** Listas cadastradas, cor do cabeçalho e logo (por empresa do CRM). */
+  async saveOptions(v: unknown, userId: string, co: string | null) {
+    const o = checkDoc(v, MAX_OPTIONS) ?? {};
+    for (const k of ['logo', 'logoLight'] as const) {
+      const l = o[k];
+      if (l != null && l !== '' && !(typeof l === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(l))) throw new BadRequestException('Logo: envie uma imagem PNG ou JPG.');
+    }
+    if (co) await this.prisma.company.update({ where: { id: co }, data: { quoteOptions: o as Prisma.InputJsonValue } });
+    else await this.prisma.appSetting.upsert({ where: { key: OPTIONS_KEY }, create: { key: OPTIONS_KEY, value: o as Prisma.InputJsonValue }, update: { value: o as Prisma.InputJsonValue } });
+    await this.audit.log({ userId, action: 'orcamento-listas', entity: 'setting', details: { company: co } });
+    return (await this.config(co)).options;
   }
 
   async saveConfig(b: { company?: Partial<Company>; defaults?: Partial<Defaults> }, userId: string, co: string | null = null) {
@@ -112,7 +140,7 @@ export class QuotesService {
     if (q.cardId) where.cardId = q.cardId;
     if (q.dealId) where.dealId = q.dealId;
     const rows = await this.prisma.quote.findMany({ where, orderBy: { number: 'desc' }, take: 500, include });
-    return rows.map((r) => this.view(r));
+    return rows.map((r) => ({ ...this.view(r), doc: undefined }));
   }
 
   async get(id: string) {
@@ -190,6 +218,7 @@ export class QuotesService {
         city: f.city ?? null, address: f.address ?? null, sellerId: f.sellerId ?? null, dinaboxCodes: f.dinaboxCodes ?? [],
         validUntil: new Date(`${valid}T00:00:00Z`), deliveryDays: f.deliveryDays ?? defaults.deliveryDays, paymentTerms: f.paymentTerms ?? (defaults.paymentTerms || null),
         discount: new Prisma.Decimal(r2(f.discount ?? 0)), notes: f.notes ?? (defaults.notes || null), internalNote: f.internalNote ?? null, createdById: userId,
+        ...(f.doc ? { doc: f.doc as Prisma.InputJsonValue } : {}),
         items: { create: items.map((i, k) => ({ position: k + 1, title: i.title.trim(), description: i.description?.trim() || null, quantity: new Prisma.Decimal(i.quantity), unitPrice: new Prisma.Decimal(r2(i.unitPrice)) })) },
       },
     });
@@ -216,6 +245,7 @@ export class QuotesService {
     if (b.deliveryDays !== undefined) data.deliveryDays = b.deliveryDays;
     if (b.discount !== undefined) data.discount = new Prisma.Decimal(r2(b.discount));
     if (b.dinaboxCodes !== undefined) data.dinaboxCodes = b.dinaboxCodes;
+    if (b.doc !== undefined) data.doc = b.doc === null ? Prisma.DbNull : (b.doc as Prisma.InputJsonValue);
     await this.prisma.$transaction(async (tx) => {
       if (b.items !== undefined) {
         this.checkItems(b.items);
@@ -236,10 +266,11 @@ export class QuotesService {
   async copy(id: string, userId: string) {
     const q = await this.prisma.quote.findUnique({ where: { id }, include: { items: true } });
     if (!q) throw new NotFoundException('Orçamento não encontrado.');
-    const { defaults } = await this.config();
+    const { defaults } = await this.config(q.companyId);
     const n = await this.prisma.quote.create({
       data: {
-        clientId: q.clientId, dealId: q.dealId, cardId: q.cardId, clientName: q.clientName, phone: q.phone, email: q.email, city: q.city, address: q.address,
+        companyId: q.companyId, clientId: q.clientId, dealId: q.dealId, cardId: q.cardId, clientName: q.clientName,
+        ...(q.doc ? { doc: { ...(q.doc as object), mdId: undefined, ct: undefined } as Prisma.InputJsonValue } : {}), phone: q.phone, email: q.email, city: q.city, address: q.address,
         sellerId: q.sellerId, dinaboxCodes: q.dinaboxCodes, validUntil: new Date(Date.now() + defaults.validityDays * 86400000), deliveryDays: q.deliveryDays,
         paymentTerms: q.paymentTerms, discount: q.discount, notes: q.notes, internalNote: `Cópia do orçamento ${q.number}.${q.internalNote ? `\n${q.internalNote}` : ''}`, createdById: userId,
         items: { create: q.items.sort((a, b) => a.position - b.position).map((i) => ({ position: i.position, title: i.title, description: i.description, quantity: i.quantity, unitPrice: i.unitPrice })) },

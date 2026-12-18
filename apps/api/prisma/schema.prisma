@@ -1254,16 +1254,18 @@ model BoardNotification {
 // Empresa do grupo (Paracatu Madeiras, MD Ambientes, PHP Ambientes Planejados...). Cada uma tem o seu CRM:
 // clientes, atendimentos, retornos e orçamentos separados; só entra quem tem acesso (CompanyAccess) ou é admin.
 model Company {
-  id        String          @id @default(uuid())
-  name      String          @unique
-  active    Boolean         @default(true)
+  id           String          @id @default(uuid())
+  name         String          @unique
+  active       Boolean         @default(true)
   // Dados do cabeçalho do orçamento desta empresa (nome, CNPJ, telefone...). Vazio = usa os dados gerais.
-  quoteInfo Json?
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
-  clients   Client[]
-  quotes    Quote[]
-  access    CompanyAccess[]
+  quoteInfo    Json?
+  // Orçamento no jeito do app da MD: listas cadastradas, cor do cabeçalho, logo.
+  quoteOptions Json?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  clients      Client[]
+  quotes       Quote[]
+  access       CompanyAccess[]
 }
 
 model CompanyAccess {
@@ -1685,6 +1687,8 @@ model Quote {
   discount     Decimal     @default(0) @db.Decimal(14, 2)
   notes        String? // aparece na proposta
   internalNote String? // só no sistema
+  // Orçamento no jeito do app da MD (versões, ambientes, formas de pagamento). Os itens acima são a versão escolhida.
+  doc          Json?
   createdById  String
   createdBy    User        @relation("QuoteCreatedBy", fields: [createdById], references: [id])
   createdAt    DateTime    @default(now())

@@ -44,6 +44,7 @@ import ApprovalDetail from './approvals/ApprovalDetail';
 import Board from './board/Board';
 import BoardDone from './board/BoardDone';
 import Archived from './board/Archived';
+import CreateLot from './lots/CreateLot';
 import ManualLot from './lots/ManualLot';
 import Presets from './lots/Presets';
 import CamTemplates from './cam/CamTemplates';
@@ -214,6 +215,7 @@ export default function App() {
     ] },
     { key: 'lotes', label: 'Lotes', icon: 'lotes', tab: true, items: [
       ['/', 'Painel da produção', can('lots.view')],
+      ['/lotes/novo', 'Criar lote', can('imports.manage')],
       ['/lotes', 'Lotes', can('lots.view')],
       ['/lotes/manual', 'Criar lote manual', can('lots.manual')],
       ['/apontamento', 'Apontamento', can('production.scan')],
@@ -237,7 +239,7 @@ export default function App() {
   ];
   const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : to === '/cancelamentos' ? cancelPending : 0);
   const EXACT = new Set(['/', '/quadro', '/agenda', '/assistencia', '/configuracoes', '/crm', '/gestao']);
-  const isActive = (to: string) => (to === '/lotes' ? loc.pathname.startsWith('/lotes') && loc.pathname !== '/lotes/manual' : EXACT.has(to) ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
+  const isActive = (to: string) => (to === '/lotes' ? loc.pathname.startsWith('/lotes') && loc.pathname !== '/lotes/manual' && loc.pathname !== '/lotes/novo' : EXACT.has(to) ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   // Módulo da tela atual: a tela mais específica (caminho mais longo) que bate com o endereço.
   const visible = modules.map((m) => ({ ...m, items: m.items.filter(([, , show]) => show) })).filter((m) => m.items.length);
   const prefixOf = (to: string) => to !== '/' && (loc.pathname === to || loc.pathname.startsWith(`${to}/`));
@@ -290,6 +292,7 @@ export default function App() {
           <Route path="/importacoes/:id" element={<ImportPreview />} />
           <Route path="/lotes" element={<Lots />} />
           <Route path="/lotes/manual" element={<ManualLot />} />
+          <Route path="/lotes/novo" element={<CreateLot />} />
           <Route path="/usinagens-padrao" element={<Presets />} />
           <Route path="/modelos-desenho" element={<CamTemplates />} />
           <Route path="/lotes/:id" element={<LotDetail />} />

@@ -10,6 +10,7 @@ import MachiningEditor from '../MachiningEditor';
 import ProductionLine, { PHASES, phaseIndex } from '../ProductionLine';
 import { LotStages } from '../production/StageProgress';
 import ProjectPicker from '../ProjectPicker';
+import OffcutPicker from '../lots/OffcutPicker';
 
 const PAGE = 100;
 
@@ -64,7 +65,7 @@ export default function LotDetail() {
       <div className="lot-head">
         <div className="page-head" style={{ marginBottom: 10 }}>
           <div>
-            <h1>Lote {lot.code} <LotKindBadge lot={lot} short /> <StatusBadge status={lot.status} /></h1>
+            <h1>Lote {lot.code}{lot.name ? ` · ${lot.name}` : ''} <LotKindBadge lot={lot} short /> <StatusBadge status={lot.status} /></h1>
             <div className="muted">
               <LotProjects lot={lot} canEdit={can('lots.status')} onSaved={reload} />{lot.client ? ` · ${lot.client}` : ''}
             </div>
@@ -99,6 +100,7 @@ export default function LotDetail() {
       )}
 
       {tab === 'producao' && (<>
+      <LotInfo lot={lot} canEdit={can('cutplans.manage')} materials={materials} onSaved={reload} />
       <div className="panel">
         <h2>Linha de produção</h2>
         <ProductionLine status={lot.status} events={lot.events} createdAt={lot.createdAt} />
@@ -316,5 +318,56 @@ function LotProjects({ lot, canEdit, onSaved }: { lot: any; canEdit: boolean; on
         </Modal>
       )}
     </>
+  );
+}
+
+/** Nome, previsão de entrega, observações e retalhos escolhidos para o lote. */
+function LotInfo({ lot, canEdit, materials, onSaved }: { lot: any; canEdit: boolean; materials: string[]; onSaved: () => void }) {
+  const [edit, setEdit] = useState(false);
+  const [f, setF] = useState({ name: '', dueDate: '', notes: '' });
+  const [pick, setPick] = useState<string[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const open = () => { setF({ name: lot.name ?? '', dueDate: lot.dueDate ? lot.dueDate.slice(0, 10) : '', notes: lot.notes ?? '' }); setEdit(true); };
+  const save = async () => {
+    setErr(null);
+    try { await api.patch(`/lots/${lot.id}/dados`, { ...f, dueDate: f.dueDate || null }); setEdit(false); onSaved(); } catch (e) { setErr((e as Error).message); }
+  };
+  const saveOffcuts = async () => {
+    setErr(null);
+    try { await api.put(`/lots/${lot.id}/retalhos`, { offcutIds: pick }); setPick(null); onSaved(); } catch (e) { setErr((e as Error).message); }
+  };
+  const res: any[] = lot.reservedOffcuts ?? [];
+  const days = lot.dueDate ? Math.round((new Date(lot.dueDate).getTime() - Date.now()) / 86400000) : null;
+  return (
+    <div className="panel lot-info">
+      <ErrorBox error={err} />
+      <div className="lot-info-grid">
+        <div><span className="muted small">Previsão de entrega</span><b>{lot.dueDate ? new Date(lot.dueDate).toLocaleDateString('pt-BR') : '—'}</b>{days != null && <span className={days < 0 ? 'err-text small' : 'muted small'}>{days < 0 ? `${-days} dia(s) atrasado` : `em ${days} dia(s)`}</span>}</div>
+        <div><span className="muted small">Observações</span><span>{lot.notes || '—'}</span></div>
+        <div>
+          <span className="muted small">Retalhos escolhidos</span>
+          <span>{res.length ? res.map((o) => `${o.code} (${fmtMm(o.lengthMm)}×${fmtMm(o.widthMm)})`).join(', ') : 'nenhum'}</span>
+        </div>
+      </div>
+      {canEdit && (
+        <div className="row" style={{ gap: 8, marginTop: 8 }}>
+          <button onClick={open}>✎ Nome, entrega e observações</button>
+          <button onClick={() => setPick(res.map((o) => o.id))}>♻ Escolher retalhos</button>
+        </div>
+      )}
+      {edit && (
+        <Modal title="Dados do lote" onClose={() => setEdit(false)} actions={<><button onClick={() => setEdit(false)}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+          <label className="f">Nome do lote<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+          <label className="f">Previsão de entrega<input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></label>
+          <label className="f">Observações<textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
+        </Modal>
+      )}
+      {pick && (
+        <Modal title={`Retalhos para o lote ${lot.code}`} onClose={() => setPick(null)} wide actions={<><button onClick={() => setPick(null)}>Cancelar</button><button className="primary" onClick={saveOffcuts}>Salvar ({pick.length})</button></>}>
+          <p className="small">O plano de corte põe peças nos retalhos marcados primeiro. O que não couber vai para chapa inteira (ou outros retalhos, se marcar essa opção ao gerar o plano). Gere o plano de novo depois de trocar.</p>
+          <OffcutPicker lotId={lot.id} selected={pick} onChange={setPick} materials={materials} />
+        </Modal>
+      )}
+    </div>
   );
 }

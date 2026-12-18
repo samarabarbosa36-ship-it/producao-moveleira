@@ -1,5 +1,5 @@
 import { validateMachining } from './machining-edit';
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { LotStatus, Prisma } from '@prisma/client';
 import type { Response } from 'express';
 import { PrismaService } from '../common/prisma.service';
@@ -38,6 +38,7 @@ export class LotsController {
       OR: q
         ? [
             { code: { contains: q, mode: 'insensitive' } },
+            { name: { contains: q, mode: 'insensitive' } },
             { client: { contains: q, mode: 'insensitive' } },
             { project: { code: { contains: q, mode: 'insensitive' } } },
             { project: { name: { contains: q, mode: 'insensitive' } } },
@@ -50,7 +51,9 @@ export class LotsController {
         project: { select: { id: true, code: true, name: true } },
         import: { select: { createdBy: { select: { name: true } }, file: { select: { fileName: true } } } },
         sourceLot: { select: { id: true, code: true } },
-        _count: { select: { pieces: true } },
+        projects: { select: { project: { select: { id: true, code: true, name: true, client: true } } } },
+        cutPlans: { where: { status: { in: ['RASCUNHO', 'APROVADO'] } }, select: { id: true, status: true, version: true }, orderBy: { version: 'desc' }, take: 1 },
+        _count: { select: { pieces: true, reservedOffcuts: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: 500,
@@ -84,6 +87,7 @@ export class LotsController {
         events: { include: { user: { select: { name: true } } }, orderBy: { at: 'asc' } },
         sourceLot: { select: { id: true, code: true } },
         replacements: { select: { id: true, code: true, status: true }, orderBy: { createdAt: 'asc' } },
+        reservedOffcuts: { where: { status: 'DISPONIVEL' }, include: { material: { select: { id: true, code: true, name: true } } }, orderBy: { code: 'asc' } },
         _count: { select: { damages: { where: { status: 'ABERTA' } } } },
       },
     });
@@ -217,6 +221,46 @@ export class LotsController {
     });
   }
 
+  /** Nome, previsão de entrega e observações do lote. */
+  @Patch(':id/dados')
+  @RequirePermissions('cutplans.manage')
+  async setInfo(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    if (!(await this.prisma.lot.findUnique({ where: { id } }))) throw new NotFoundException('Lote não encontrado.');
+    const data: Prisma.LotUpdateInput = {};
+    if ('name' in (body ?? {})) data.name = str(body, 'name', { max: 120 }) || null;
+    if ('notes' in (body ?? {})) data.notes = str(body, 'notes', { max: 2000 }) || null;
+    if ('dueDate' in (body ?? {})) {
+      const d = body.dueDate;
+      if (d && !(typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d))) throw new BadRequestException('Data de entrega inválida.');
+      data.dueDate = d ? new Date(`${d.slice(0, 10)}T12:00:00`) : null;
+    }
+    const lot = await this.prisma.lot.update({ where: { id }, data });
+    await this.audit.log({ userId: me.id, action: 'alterar_dados', entity: 'lot', entityId: id, details: data as Record<string, unknown> });
+    return lot;
+  }
+
+  /**
+   * Retalhos escolhidos para o lote (Michael 18/12): o plano de corte encaixa peças neles primeiro; o que não
+   * couber vai para chapa inteira (ou outros retalhos, se marcado). Troca a lista inteira.
+   */
+  @Put(':id/retalhos')
+  @RequirePermissions('cutplans.manage')
+  async setOffcuts(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    const ids: string[] = Array.isArray(body?.offcutIds) ? [...new Set<string>(body.offcutIds.filter((x: unknown) => typeof x === 'string'))].slice(0, 200) : [];
+    return this.prisma.$transaction(async (tx) => {
+      const lot = await tx.lot.findUnique({ where: { id } });
+      if (!lot) throw new NotFoundException('Lote não encontrado.');
+      const taken = await tx.offcut.findMany({ where: { id: { in: ids }, OR: [{ status: { not: 'DISPONIVEL' } }, { reservedLotId: { notIn: [id] } }] }, include: { reservedLot: { select: { code: true } } } });
+      if (taken.length) {
+        throw new BadRequestException(`Retalho indisponível: ${taken.map((o) => `${o.code}${o.reservedLot ? ` (reservado para o lote ${o.reservedLot.code})` : ''}`).join(', ')}.`);
+      }
+      await tx.offcut.updateMany({ where: { reservedLotId: id, id: { notIn: ids } }, data: { reservedLotId: null } });
+      await tx.offcut.updateMany({ where: { id: { in: ids } }, data: { reservedLotId: id } });
+      await this.audit.log({ userId: me.id, action: 'retalhos_do_lote', entity: 'lot', entityId: id, details: { retalhos: ids.length } }, tx);
+      return { ok: true, count: ids.length };
+    });
+  }
+
   @Post(':id/status')
   @RequirePermissions('lots.status')
   async changeStatus(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
@@ -244,6 +288,8 @@ export class LotsController {
       const r = await tx.lot.updateMany({ where: { id, status: lot.status }, data: { status: to } });
       if (r.count !== 1) throw new BadRequestException('O lote foi alterado por outro usuário. Recarregue a página.');
       await tx.lotEvent.create({ data: { lotId: id, userId: me.id, type: 'status', fromStatus: lot.status, toStatus: to, note } });
+      // Lote cancelado ou terminado devolve os retalhos reservados que não foram usados.
+      if (to === 'CANCELADO' || to === 'FINALIZADO') await tx.offcut.updateMany({ where: { reservedLotId: id }, data: { reservedLotId: null } });
       await this.audit.log({ userId: me.id, action: 'status', entity: 'lot', entityId: id, details: { de: lot.status, para: to, note } }, tx);
       return { ok: true, status: to };
     });

@@ -249,6 +249,8 @@ export class CutPlansService {
     const bodyMinW = num(body, 'minOffcutWidthMm', { min: 0 });
     const notes = str(body, 'notes', { max: 1000 });
     const useStock = bool(body, 'useOffcuts') === true;
+    // Retalhos marcados na tela (além dos já reservados para o lote).
+    const chosenIds: string[] = Array.isArray(body?.offcutIds) ? body.offcutIds.filter((x: unknown) => typeof x === 'string').slice(0, 200) : [];
     // Encaixe pelo formato real (peças em L, canto cortado). Ligado se não vier nada.
     const useShapes = bool(body, 'useShapes') !== false;
 
@@ -312,7 +314,7 @@ export class CutPlansService {
     // Sobra mínima: a que veio da tela; se não veio, a da máquina (sem isso toda tira de 28 mm virava retalho).
     const minOffcutLength = bodyMinL ?? (machine ? Number(machine.minOffcutLengthMm) : 0);
     const minOffcutWidth = bodyMinW ?? (machine ? Number(machine.minOffcutWidthMm) : 0);
-    const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, useShapes, strategy, alternative, shapedPieces: shaped, materials: [] as unknown[] };
+    const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, useShapes, strategy, alternative, shapedPieces: shaped, materials: [] as unknown[], chosenNotUsed: [] as string[] };
     const sheets: Prisma.CutPlanSheetCreateWithoutPlanInput[] = [];
     const usedStock: string[] = [];
     const preview: PreviewSheet[] = [];
@@ -330,22 +332,29 @@ export class CutPlansService {
       (params.materials as unknown[]).push({ materialId: material.id, code: material.code, grain: material.grain, ...sheet });
       const results: { r: OptSheetResult; sheet: OptSheet; offcutId?: string }[] = [];
       let items = all;
-      if (useStock) {
-        // Retalhos disponíveis do mesmo material, do menor para o maior (como no Dinabox). Cada retalho é usado
-        // como uma chapa pequena, com o mesmo refilo e a mesma fresa do material; fica no plano só se couber peça.
-        const stock = await this.prisma.offcut.findMany({ where: { materialId: material.id, status: 'DISPONIVEL' } });
-        stock.sort((a, b) => Number(a.lengthMm) * Number(a.widthMm) - Number(b.lengthMm) * Number(b.widthMm));
-        for (const o of stock) {
-          const os = { length: Number(o.lengthMm), width: Number(o.widthMm), margin: sheet.margin, kerf: sheet.kerf };
-          const best = fillOne(items, os, { minOffcutLength, minOffcutWidth, strategy });
-          if (!best) continue;
-          const keys = new Set(best.placements.map((pl) => pl.key));
-          items = items.filter((it) => !keys.has(it.key));
-          results.push({ r: best, sheet: os, offcutId: o.id });
-          usedStock.push(o.code);
-          if (!items.length) break;
-        }
+      // 1) Retalhos escolhidos para este lote (Michael 18/12), do maior para o menor: recebem peças primeiro.
+      // 2) Se "usar retalhos do estoque" estiver ligado, os outros livres (não reservados para outro lote), do menor
+      //    para o maior (como no Dinabox). Cada retalho vira uma chapa pequena, com o refilo e a fresa do material,
+      //    e fica no plano só se couber peça. 3) O resto vai para chapas inteiras.
+      const chosen = await this.prisma.offcut.findMany({
+        where: { materialId: material.id, status: 'DISPONIVEL', OR: [{ reservedLotId: lotId }, ...(chosenIds.length ? [{ id: { in: chosenIds } }] : [])] },
+      });
+      chosen.sort((a, b) => Number(b.lengthMm) * Number(b.widthMm) - Number(a.lengthMm) * Number(a.widthMm));
+      const others = useStock
+        ? (await this.prisma.offcut.findMany({ where: { materialId: material.id, status: 'DISPONIVEL', reservedLotId: null, id: { notIn: chosen.map((o) => o.id) } } }))
+          .sort((a, b) => Number(a.lengthMm) * Number(a.widthMm) - Number(b.lengthMm) * Number(b.widthMm))
+        : [];
+      for (const o of [...chosen, ...others]) {
+        if (!items.length) break;
+        const os = { length: Number(o.lengthMm), width: Number(o.widthMm), margin: sheet.margin, kerf: sheet.kerf };
+        const best = fillOne(items, os, { minOffcutLength, minOffcutWidth, strategy });
+        if (!best) continue;
+        const keys = new Set(best.placements.map((pl) => pl.key));
+        items = items.filter((it) => !keys.has(it.key));
+        results.push({ r: best, sheet: os, offcutId: o.id });
+        usedStock.push(o.code);
       }
+      for (const o of chosen) if (!usedStock.includes(o.code)) (params.chosenNotUsed as string[]).push(o.code);
       const r = items.length ? optimize(items, sheet, { minOffcutLength, minOffcutWidth, strategy, alternative }) : { sheets: [], unplaced: [] };
       for (const u of r.unplaced) {
         const [pieceId, copy] = u.key.split('#');
@@ -468,8 +477,10 @@ export class CutPlansService {
           if (o.status !== 'DISPONIVEL') {
             throw new BadRequestException(`O retalho ${o.code} (chapa ${sh.index}) não está mais disponível. Gere o plano de novo.`);
           }
-          await tx.offcut.update({ where: { id: o.id }, data: { status: 'USADO', usedNote: `Lote ${plan.lot.code}, plano v${plan.version}, chapa ${sh.index}` } });
+          await tx.offcut.update({ where: { id: o.id }, data: { status: 'USADO', reservedLotId: null, usedNote: `Lote ${plan.lot.code}, plano v${plan.version}, chapa ${sh.index}` } });
         }
+        // Retalho reservado para o lote que não recebeu peça volta a ficar livre para outros lotes.
+        await tx.offcut.updateMany({ where: { reservedLotId: plan.lotId, status: 'DISPONIVEL' }, data: { reservedLotId: null } });
         // Usinar do outro lado: o plano faz a face A; a face B vai para a aba. Se alguém conferiu no plano, vale
         // a escolha (peças tiradas ou acrescentadas); senão vão sozinhas as peças com usinagem nas faces A e B.
         const planPieces = await tx.piece.findMany({ where: { placements: { some: { sheet: { planId } } } }, select: { id: true, machining: true } });

@@ -97,6 +97,16 @@ const FS_KEY = 'ui.fs';
 function applyFs(v: string) { document.documentElement.dataset.fs = v; }
 applyFs(localStorage.getItem(FS_KEY) ?? '2');
 
+const THEME_KEY = 'ui.theme';
+function applyTheme(v: string) { document.documentElement.dataset.theme = v; }
+applyTheme(localStorage.getItem(THEME_KEY) ?? 'light');
+
+function ThemeToggle() {
+  const [t, setT] = useState(localStorage.getItem(THEME_KEY) ?? 'light');
+  const flip = () => { const v = t === 'dark' ? 'light' : 'dark'; localStorage.setItem(THEME_KEY, v); applyTheme(v); setT(v); };
+  return <button className="theme-btn" onClick={flip} title={t === 'dark' ? 'Voltar para o modo claro' : 'Modo noturno'} aria-label={t === 'dark' ? 'Modo claro' : 'Modo noturno'}>{t === 'dark' ? '☀️' : '🌙'}</button>;
+}
+
 function FontSize() {
   const [fs, setFs] = useState(localStorage.getItem(FS_KEY) ?? '2');
   const pick = (v: string) => { localStorage.setItem(FS_KEY, v); applyFs(v); setFs(v); };
@@ -307,6 +317,7 @@ export default function App() {
         <div className="topbar-user">
           {config && <Link to={config.items[0][0]} className={`mod-tab mod-gear${current?.key === 'config' ? ' active' : ''}`} title="Configurações"><Icon name="maquina" /><span>Configurações</span></Link>}
           <div className="topbar-me"><div>{me.name}</div><div className="muted">{ROLE_LABEL[me.role] ?? me.role}</div></div>
+          <ThemeToggle />
           <FontSize />
           <button onClick={logout}>Sair</button>
         </div>

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Modal } from '../../ui';
 import { HDR, Options, Pag } from './model';
+import { useAuth } from '../../auth';
+import { AiSettings } from '../calc/Images';
 
 type K = 'ext' | 'pad' | 'pux' | 'acc' | 'alu' | 'pay' | 'prz';
 const LS: [K, string][] = [['ext', 'Acabamentos (externo/interno)'], ['pad', 'Padrões de construção'], ['pux', 'Puxadores'], ['acc', 'Acessórios'], ['alu', 'Alumínio e vidro'], ['pay', 'Modelos de pagamento'], ['prz', 'Prazos e condições']];
@@ -15,6 +17,7 @@ async function readImage(f: File) {
 export function Settings({ o, company, set, onClose, onContract }: { o: Options; company: string; set: (o: Options) => void; onClose: () => void; onContract: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<K | null>(null);
+  const { can } = useAuth();
   const edit = (k: K, j: number, name: string, val?: string) => {
     const L = [...(o[k] as unknown[])];
     const x = L[j];
@@ -57,6 +60,10 @@ export function Settings({ o, company, set, onClose, onContract }: { o: Options;
       <h3 className="mdq-h">Contrato padrão</h3>
       <p className="mdq-calc">Cláusulas, dados da empresa (CNPJ, representante, banco e PIX) e quadro de garantia usados em todos os contratos desta empresa.</p>
       <button onClick={onContract}>Editar contrato padrão</button>
+      {can('board.setup') && <>
+        <h3 className="mdq-h">IA de imagem (foto realista)</h3>
+        <AiSettings />
+      </>}
       <h3 className="mdq-h">Listas cadastradas</h3>
       <p className="mdq-calc">Renomeie ou exclua o que foi cadastrado. Os orçamentos já feitos mantêm o texto que tinham.</p>
       {LS.map(([k, t]) => {

@@ -2181,7 +2181,7 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 
 /* Calculadora de orçamento por módulos */
 .calc-top { display: grid; grid-template-columns: 1fr 1.3fr 1.3fr; gap: 10px; margin-bottom: 10px; }
-.calc-tabs { margin-bottom: 10px; max-width: 620px; }
+.calc-tabs { margin-bottom: 10px; max-width: 820px; }
 .calc-body { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
 .calc-right { position: sticky; top: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
 .calc-right h3 { margin: 0 0 8px; }
@@ -2222,3 +2222,25 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 [data-theme='dark'] .calc-t tr.falta td, [data-theme='dark'] .calc-warn { background: #4a3d10; color: #ffe9a8; }
 .calc-f select { min-width: 128px; }
 .calc-extras .mdq-nw .calc-num { flex: none; width: 120px; }
+
+/* Imagens do ambiente: 3D e foto IA */
+.calc-3d { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #f4f1ec; }
+.calc-3d-canvas { width: 100%; cursor: grab; }
+.calc-3d-canvas canvas { display: block; }
+.calc-3d-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--panel); border-top: 1px solid var(--border); }
+.calc-ai { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 8px; background: var(--panel); }
+.calc-ai h3 { margin: 0 0 6px; }
+.calc-ai-row { display: flex; gap: 12px; align-items: flex-start; margin: 8px 0; flex-wrap: wrap; }
+.calc-ai-row textarea { min-height: 64px; }
+.calc-thumb { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.calc-thumb img { width: 160px; height: 100px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+.calc-ai-res { margin-top: 10px; }
+.calc-ai-res img { width: 100%; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 6px; }
+.calc-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.calc-gal figure { margin: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--panel); }
+.calc-gal img, .calc-gal-ph { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #eee; }
+.calc-gal figcaption { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; font-size: calc(12px * var(--fs)); }
+.mdq-paper .mdq-pic { margin-top: 14px; padding: 0 10px; page-break-inside: avoid; }
+.mdq-paper .mdq-pic img { display: block; width: 100%; max-height: 560px; object-fit: contain; border: 1px solid #737373; }
+.mdq-paper .mdq-pic-t { font-family: "Marcellus SC", Georgia, serif; letter-spacing: .03em; margin-bottom: 4px; }
+.mdq-paper .mdq-pic-n { font-size: 9px; color: #666; margin-top: 3px; }

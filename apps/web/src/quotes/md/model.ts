@@ -13,6 +13,8 @@ export type Item = {
   accs?: Acc[]; led: string; ext2: string; valor: string; acr: string;
   /** Módulos da calculadora (quando o valor saiu de "Calcular por módulos"). */
   calc?: CalcAmb; calcCusto?: number;
+  /** Imagens do ambiente guardadas no orçamento (vista 3D e foto realista da IA). */
+  imgs?: { id: string; kind: '3d' | 'ia' }[];
 };
 export type Mom = { m: string; t: string; v: string; n: string };
 export type Pag = { nome: string; desc: string; ent?: string; parc?: string; meio?: string; tipo?: 'custom'; moms?: Mom[] };

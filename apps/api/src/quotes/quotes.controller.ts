@@ -81,6 +81,13 @@ export class QuotesController {
     return this.svc.saveOptions(b?.options ?? null, me.id, await this.co(e, me));
   }
 
+  /** Preços para a calculadora por módulos: custo da chapa dos materiais e custo dos produtos comprados do estoque. */
+  @Get('precos')
+  @RequirePermissions('board.values', 'crm.view')
+  precos() {
+    return this.svc.precos();
+  }
+
   @Get('dinabox/:code')
   @RequirePermissions('board.values', 'crm.view')
   dinabox(@Param('code') code: string) {

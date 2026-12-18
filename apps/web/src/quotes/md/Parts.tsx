@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Combo } from './Combo';
 import {
-  Acc, calcF, calcI, COR, DOB, FITA, INT0, Item, LED, MATP, Mom, MT, NEN, nPorta, Options, Pag, Porta, PT, tot, Versao,
+  Acc, calcF, calcI, COR, DOB, FITA, INT0, Item, LED, MATP, Mom, MT, NEN, nPorta, Options, Pag, Porta, PT, R, tot, Versao,
 } from './model';
 
 type ListKey = 'ext' | 'pad' | 'pux' | 'acc' | 'alu' | 'pay' | 'prz';
@@ -36,8 +36,8 @@ function NewName({ placeholder, onSave, onCancel, withValue }: { placeholder: st
 }
 
 /** Um ambiente: acabamentos, padrão, gavetas, portas, puxadores, acessórios, LED, valor e acréscimo. */
-export function ItemCard({ it, i, n, o, set, move, dup, del, addOption }: {
-  it: Item; i: number; n: number; o: Options; set: (p: Partial<Item>) => void; move: (d: -1 | 1) => void; dup: () => void; del: () => void; addOption: AddOption;
+export function ItemCard({ it, i, n, o, set, move, dup, del, addOption, onCalc }: {
+  it: Item; i: number; n: number; o: Options; set: (p: Partial<Item>) => void; move: (d: -1 | 1) => void; dup: () => void; del: () => void; addOption: AddOption; onCalc?: () => void;
 }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [armed, setArmed] = useState(false);
@@ -53,6 +53,7 @@ export function ItemCard({ it, i, n, o, set, move, dup, del, addOption }: {
         <span className="mdq-bt">
           <button onClick={() => move(-1)} disabled={i === 0} aria-label="Subir">↑</button>
           <button onClick={() => move(1)} disabled={i === n - 1} aria-label="Descer">↓</button>
+          {onCalc && <button onClick={onCalc} title="Montar o ambiente com módulos e medidas e calcular o preço">{it.calc ? 'Abrir cálculo' : 'Calcular'}</button>}
           <button onClick={dup}>Duplicar</button>
           <button className={armed ? 'danger' : ''} onClick={() => { if (armed) del(); else { setArmed(true); setTimeout(() => setArmed(false), 3000); } }}>{armed ? 'Confirmar' : 'Excluir'}</button>
         </span>
@@ -167,6 +168,7 @@ export function ItemCard({ it, i, n, o, set, move, dup, del, addOption }: {
           <T label="Valor do ambiente (R$)" value={it.valor} onChange={(v) => set({ valor: v })} inputMode="decimal" />
           <T label="Acréscimo de negociação (%)" value={it.acr} onChange={(v) => set({ acr: v })} inputMode="decimal" />
         </div>
+        {it.calc && <p className="mdq-calc">Calculado por módulos ({it.calc.mods.length} módulo{it.calc.mods.length === 1 ? '' : 's'}{it.calcCusto ? `, custo ${R(it.calcCusto)}` : ''}). Se mudar o valor acima, vale o que foi digitado.</p>}
         <p className="mdq-calc">{calcI(it)}</p>
       </div>
     </div>

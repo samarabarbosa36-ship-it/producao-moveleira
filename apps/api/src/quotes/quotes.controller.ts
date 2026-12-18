@@ -105,6 +105,14 @@ export class QuotesController {
     return this.svc.update(id, input(b), me.id);
   }
 
+  @Patch(':id/contrato')
+  @RequirePermissions('board.values', 'crm.manage')
+  contract(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
+    const p = checkDoc(b?.doc ?? null);
+    if (!p) throw new BadRequestException('Dados do contrato inválidos.');
+    return this.svc.saveContract(id, p, me.id, checkDoc(b?.init ?? null));
+  }
+
   @Post(':id/copiar')
   @RequirePermissions('board.values', 'crm.manage')
   copy(@Param('id') id: string, @CurrentUser() me: AuthUser) {

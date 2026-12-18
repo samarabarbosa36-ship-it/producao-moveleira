@@ -13,6 +13,8 @@ import { Doc, fd, fromItems, Item, nDoc, nIt, nVer, Options, Pag, plain, R, toIt
 import { ItemCard, PayEditor } from './Parts';
 import { Head, Proposal } from './Proposal';
 import { Settings } from './Settings';
+import { Contract, CtPatch } from './Contract';
+import type { Template } from './contract';
 import '@fontsource/raleway/300.css';
 import '@fontsource/raleway/400.css';
 import '@fontsource/raleway/500.css';
@@ -52,6 +54,8 @@ export default function QuoteMd() {
   const [decide, setDecide] = useState<boolean | null>(null);
   const [busy, setBusy] = useState('');
   const [armV, setArmV] = useState(false);
+  const [ct, setCt] = useState<null | 'q' | 'tpl'>(null);
+  const ctTimer = useRef<number | undefined>(undefined);
   const paper = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const optTimer = useRef<number | undefined>(undefined);
@@ -105,7 +109,28 @@ export default function QuoteMd() {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, 1200);
   };
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  /** Contrato: grava só os dados do contrato, em qualquer situação do orçamento (o contrato vem depois da aprovação). */
+  const saveCt = (p: CtPatch) => {
+    const doc = { ...latest.current.d!, ...p };
+    setD(doc);
+    latest.current = { ...latest.current, d: doc };
+    if (!manage || !q) return;
+    setSt('dirty');
+    window.clearTimeout(ctTimer.current);
+    ctTimer.current = window.setTimeout(async () => {
+      const cur = latest.current.d!;
+      const keys = ['doc', 'end', 'tend', 'obm', 'ob_rua', 'ob_num', 'ob_cond', 'ob_cid', 'ob_cep', 'rep', 'repdoc', 'ct'] as const;
+      const body: Record<string, unknown> = {};
+      keys.forEach((k) => { body[k] = cur[k] ?? null; });
+      setSt('saving');
+      try {
+        await api.patch(`/orcamentos/${q.id}/contrato`, { doc: body, init: cur });
+        setSt((s) => (s === 'saving' ? 'ok' : s));
+        setErr(null);
+      } catch (x) { setSt('err'); setErr((x as Error).message); }
+    }, 900);
+  };
+  useEffect(() => () => { window.clearTimeout(timer.current); window.clearTimeout(ctTimer.current); }, []);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (st === 'dirty' || st === 'saving') { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', warn);
@@ -164,6 +189,7 @@ export default function QuoteMd() {
         <span className="mdq-sp" />
         <span className="mdq-seg"><button className={view === 'ed' ? 'on' : ''} onClick={() => setView('ed')}>Editar</button><button className={view === 'pv' ? 'on' : ''} onClick={() => setView('pv')}>Prévia</button></span>
         {manage && <button onClick={() => setSettings(true)}>Configurações</button>}
+        {manage && <button onClick={() => setCt('q')}>Contrato</button>}
         <button onClick={async () => { try { await navigator.clipboard.writeText(text()); say('Texto copiado'); } catch { say('Não foi possível copiar'); } }}>Copiar texto</button>
         {waLink(d.contato) && <a className="btn" href={waLink(d.contato, text())} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
         <button disabled={!!busy} onClick={() => run('pr', () => printSheets(paper.current!, nm))}>Imprimir</button>
@@ -260,7 +286,10 @@ export default function QuoteMd() {
         </div>
       </div>
 
-      {settings && <Settings o={o} company={c.name} set={saveOptions} onClose={() => setSettings(false)} />}
+      {settings && <Settings o={o} company={c.name} set={saveOptions} onClose={() => setSettings(false)} onContract={() => { setSettings(false); setCt('tpl'); }} />}
+      {ct && <Contract mode={ct} d={d} cliente={cliente} o={o} head={head} say={say} save={saveCt}
+        openTpl={ct === 'q' ? () => setCt('tpl') : undefined}
+        saveTpl={(t: Template) => saveOptions({ ...o, ct: t })} onClose={() => setCt(null)} />}
       {dina && <DinaboxPick codes={q.dinaboxCodes} onClose={() => setDina(false)} onAdd={(r, useRef) => {
         setDina(false);
         const it: Item = { ...nIt(o), amb: r.title, ext2: r.description.replace(/\s*\n\s*/g, ' - '), valor: useRef ? String(r.reference.total).replace('.', ',') : '' };

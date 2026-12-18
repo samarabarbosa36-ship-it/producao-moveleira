@@ -15,7 +15,7 @@ import { Head, Proposal } from './Proposal';
 import { Settings } from './Settings';
 import { Contract, CtPatch } from './Contract';
 import { Accessories } from './Accessories';
-import type { Template } from './contract';
+import type { Template } from './contratoModel';
 import '@fontsource/raleway/300.css';
 import '@fontsource/raleway/400.css';
 import '@fontsource/raleway/500.css';

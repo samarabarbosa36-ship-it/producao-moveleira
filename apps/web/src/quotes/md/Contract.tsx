@@ -5,7 +5,7 @@ import { Head, Proposal } from './Proposal';
 import {
   BL, clone, ctBlocks, ctF, ctFileName, ctMsg, ctOf, ctSheets, CtState, ctTot, ctV, CT_DEFAULT, Clausula, fTot, garRows, garSrc, garStr,
   isPJ, OBM, obraStr, TEND, tendOf, Template, tplOf, VARS,
-} from './contract';
+} from './contratoModel';
 import { waLink } from './model';
 
 /** Campos do orçamento que o contrato grava. */

@@ -114,6 +114,81 @@ export const api = {
 /** Tamanho máximo de cada arquivo enviado (o servidor confere de novo). */
 export const MAX_UPLOAD_MB = 2000;
 
+/**
+ * Arquivo maior que isso vai em pedaços (a Cloudflare, usada no acesso pela internet,
+ * recusa requisições acima de 100 MB). Cada pedaço é repetido se a internet cair.
+ */
+const CHUNK_OVER = 80 * 1024 * 1024;
+const CHUNK_SIZE = 32 * 1024 * 1024;
+const CHUNK_MARK = '__pm_envio_em_pedacos__.json';
+
+function putPart(id: string, offset: number, blob: Blob, onProgress: (n: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `/api/uploads/${id}?offset=${offset}`);
+    const t = getToken();
+    if (t) xhr.setRequestHeader('Authorization', `Bearer ${t}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let msg = 'Falha ao enviar o arquivo.';
+      try { msg = JSON.parse(xhr.responseText)?.message ?? msg; } catch { /* sem corpo */ }
+      reject(new ApiError(xhr.status, Array.isArray(msg) ? msg.join(' ') : msg));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'A conexão caiu durante o envio.'));
+    xhr.send(blob);
+  });
+}
+
+async function sendChunked(file: File, report: (n: number) => void): Promise<string> {
+  const { id } = await api.post<{ id: string }>('/uploads', { name: file.name, mime: file.type, size: file.size });
+  for (let off = 0; off < file.size; off += CHUNK_SIZE) {
+    const part = file.slice(off, Math.min(file.size, off + CHUNK_SIZE));
+    for (let tryNo = 1; ; tryNo++) {
+      try {
+        await putPart(id, off, part, (n) => report(off + n));
+        break;
+      } catch (e) {
+        // Internet caiu: espera um pouco e manda o mesmo pedaço de novo (até 5 vezes).
+        if (!(e instanceof ApiError) || e.status !== 0 || tryNo >= 5) throw e;
+        await new Promise((r) => setTimeout(r, 2000 * tryNo));
+      }
+    }
+  }
+  report(file.size);
+  return id;
+}
+
+async function uploadWithProgress<T>(url: string, form: FormData): Promise<T> {
+  const entries = [...form.entries()];
+  const big = entries.filter(([, v]) => v instanceof File && v.size > CHUNK_OVER) as [string, File][];
+  if (!big.length) return sendForm<T>(url, form);
+  const id = ++uploadSeq;
+  const total = big.reduce((n, [, f]) => n + f.size, 0);
+  const emit = (detail: UploadProgress | { id: number; done: true }) => window.dispatchEvent(new CustomEvent('pm-upload', { detail }));
+  const ticket = new Map<File, string>();
+  let before = 0;
+  try {
+    for (const [, f] of big) {
+      ticket.set(f, await sendChunked(f, (n) => emit({ id, loaded: before + n, total })));
+      before += f.size;
+    }
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 0) throw new ApiError(0, 'A conexão caiu durante o envio. Tente de novo (se for vídeo grande, use o Wi-Fi).');
+    throw e;
+  } finally {
+    emit({ id, done: true });
+  }
+  const out = new FormData();
+  for (const [k, v] of entries) {
+    const tk = v instanceof File ? ticket.get(v) : undefined;
+    if (tk) out.append(k, new File([JSON.stringify({ id: tk })], CHUNK_MARK, { type: 'application/json' }));
+    else out.append(k, v);
+  }
+  return sendForm<T>(url, out);
+}
+
 export interface UploadProgress {
   id: number;
   loaded: number;
@@ -121,7 +196,7 @@ export interface UploadProgress {
 }
 let uploadSeq = 0;
 
-function uploadWithProgress<T>(url: string, form: FormData): Promise<T> {
+function sendForm<T>(url: string, form: FormData): Promise<T> {
   const id = ++uploadSeq;
   const emit = (detail: UploadProgress | { id: number; done: true }) => window.dispatchEvent(new CustomEvent('pm-upload', { detail }));
   return new Promise<T>((resolve, reject) => {

@@ -9,6 +9,7 @@ import { PrismaService } from './common/prisma.service';
 import { AuditService } from './common/audit.service';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthController } from './auth/auth.controller';
+import { UploadsController } from './uploads/uploads.controller';
 import { UsersController } from './users/users.controller';
 import { MaterialsController } from './materials/materials.controller';
 import { ProjectsController } from './projects/projects.controller';
@@ -80,7 +81,7 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
   controllers: [
     DocumentsController,
     MeasureController,
-    AuthController, UsersController, MaterialsController, ProjectsController, LotsController,
+    AuthController, UploadsController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, TvController, CutPlansController,
     OffcutsController, LabelsController, MachinesController, CamController, AspireController, DamagesController, TicketsController, OtherSideController,
     CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, CompaniesController, AgendaController, ProjectCancelController, ServiceCaseController, ManualLotController, OverviewController, ReportsController, PurchasesController, PayablesController, QuotesController,

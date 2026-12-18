@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Patch, Post, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, HttpException, HttpStatus, Patch, Post, Req, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../common/prisma.service';
@@ -6,6 +6,33 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { str } from '../common/http';
 import { phoneOf, validPassword } from '../users/users.controller';
+
+/**
+ * Proteção do login aberto na internet: depois de 8 senhas erradas seguidas no mesmo e-mail
+ * (ou 30 do mesmo endereço de internet) em 15 minutos, bloqueia por 15 minutos.
+ */
+const WINDOW_MS = 15 * 60 * 1000;
+const MAX_PER_EMAIL = 8;
+const MAX_PER_IP = 30;
+const fails = new Map<string, number[]>();
+function recent(key: string) {
+  const now = Date.now();
+  const list = (fails.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
+  if (list.length) fails.set(key, list);
+  else fails.delete(key);
+  return list;
+}
+function addFail(key: string) {
+  fails.set(key, [...recent(key), Date.now()]);
+}
+export function clientIp(req: any): string {
+  // Atrás da Cloudflare o endereço real vem em CF-Connecting-IP.
+  const cf = req?.headers?.['cf-connecting-ip'];
+  if (typeof cf === 'string' && cf) return cf.trim();
+  return String(req?.ip ?? req?.socket?.remoteAddress ?? '');
+}
+/** Para os testes. */
+export const resetLoginLimits = () => fails.clear();
 
 @Controller('auth')
 export class AuthController {
@@ -18,16 +45,24 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(200)
-  async login(@Body() body: any) {
+  async login(@Body() body: any, @Req() req: any) {
     const email = str(body, 'email', { required: true })!.toLowerCase();
     const password = typeof body?.password === 'string' ? body.password : '';
+    const ipKey = `ip:${clientIp(req)}`;
+    const mailKey = `mail:${email}`;
+    if (recent(mailKey).length >= MAX_PER_EMAIL || recent(ipKey).length >= MAX_PER_IP) {
+      throw new HttpException('Muitas tentativas de senha errada. Espere 15 minutos e tente de novo.', HttpStatus.TOO_MANY_REQUESTS);
+    }
     const user = await this.prisma.user.findUnique({ where: { email } });
     const ok = user && user.active && (await bcrypt.compare(password, user.passwordHash));
     if (!ok) {
-      await this.audit.log({ action: 'login_falhou', entity: 'user', details: { email } });
+      addFail(mailKey);
+      addFail(ipKey);
+      await this.audit.log({ action: 'login_falhou', entity: 'user', details: { email, ip: clientIp(req) } });
       throw new UnauthorizedException('E-mail ou senha inválidos.');
     }
-    await this.audit.log({ userId: user.id, action: 'login', entity: 'user', entityId: user.id });
+    fails.delete(mailKey);
+    await this.audit.log({ userId: user.id, action: 'login', entity: 'user', entityId: user.id, details: { ip: clientIp(req) } });
     return { token: await this.jwt.signAsync({ sub: user.id }) };
   }
 

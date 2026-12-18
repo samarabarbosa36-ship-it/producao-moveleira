@@ -1,6 +1,70 @@
 # Acessar o sistema fora da fábrica (celular no 4G, casa)
 
 O sistema roda no servidor da fábrica e o endereço `http://SRV-ZYPHER:3000` só existe dentro da rede da fábrica.
+Para usar de qualquer lugar há duas opções. A escolhida (18/12) é a **Opção A: link oficial com o domínio da empresa**.
+
+# Opção A: link oficial (ex.: https://sistema.paracatumadeiras.com.br)
+
+Funciona em qualquer celular ou computador, **sem instalar nada**, com cadeado (HTTPS).
+Com HTTPS também funcionam a **trena Bluetooth** (Chrome/Android) e o **microfone** dos chamados.
+O servidor **não abre porta no roteador**: um programa da Cloudflare (o *cloudflared*) liga do servidor para a Cloudflare,
+e a Cloudflare entrega o site para quem acessar o link. A Cloudflare é gratuita para isso; só o domínio é pago.
+
+Leva uns 40 minutos, mais a espera da troca de DNS (de minutos até algumas horas). Faça uma vez só.
+
+## A1. Registrar o domínio (registro.br)
+
+1. Entre em https://registro.br com o CPF/CNPJ da empresa e procure o nome (ex.: `paracatumadeiras.com.br`).
+   Se a empresa já tem site, ela **já tem domínio**: use o mesmo e pule para A2 (o link vai ser `sistema.<seu domínio>`).
+2. Pague o registro (cerca de R$ 40 por ano).
+
+## A2. Colocar o domínio na Cloudflare (grátis)
+
+1. Crie uma conta em https://dash.cloudflare.com/sign-up com o e-mail da empresa.
+2. Clique em **Adicionar um domínio** (Add a domain), digite o domínio e escolha o plano **Free**.
+3. A Cloudflare mostra **dois servidores DNS** (algo como `xxx.ns.cloudflare.com` e `yyy.ns.cloudflare.com`). Anote.
+4. No registro.br, abra o domínio > **DNS** > **Alterar servidores DNS** e troque pelos dois da Cloudflare. Salve.
+5. Volte na Cloudflare e clique em **Verificar**. Quando ficar **Ativo** (chega um e-mail), siga para A3.
+   Atenção: se o domínio já tinha site ou e-mail, a Cloudflare copia os registros antigos sozinha. Confira se estão lá antes de trocar o DNS.
+
+## A3. Criar o túnel
+
+1. No painel da Cloudflare, abra **Zero Trust** > **Networks** > **Tunnels** > **Create a tunnel**.
+2. Tipo **Cloudflared**. Nome: `fabrica`. Salvar.
+3. Na tela de instalação, escolha **Windows**. Aparece um comando com um código longo que começa com `eyJ`.
+   **Copie só esse código** (é a "senha" do túnel: não mande por WhatsApp, e-mail ou chat).
+4. Ainda nessa tela, em **Public hostname** (ou **Route traffic**):
+   - Subdomain: `sistema`
+   - Domain: o seu domínio
+   - Service: tipo **HTTP**, URL `localhost:3000`
+   Salve.
+
+## A4. Ligar no servidor
+
+1. No servidor, abra o **PowerShell como Administrador**.
+2. Rode (troque `eyJ...` pelo código copiado):
+
+```powershell
+cd C:\ProducaoMoveleira\app
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\acesso-externo-cloudflare.ps1 -Token 'eyJ...'
+```
+
+3. Em **Zero Trust > Networks > Tunnels**, o túnel `fabrica` deve aparecer como **HEALTHY**.
+4. No celular, **desligue o Wi-Fi** e abra `https://sistema.<seu domínio>`. Deve aparecer a tela de login.
+5. No celular: menu do Chrome > **Adicionar à tela inicial**, para abrir como aplicativo.
+
+Para desligar o link da internet: rode o mesmo script com `-Desligar`.
+
+## Segurança (o sistema fica aberto na internet)
+
+- Cada pessoa precisa de **login e senha próprios**. Troque senhas fracas (Meu perfil) e desative quem saiu da empresa (Usuários).
+- Depois de 8 senhas erradas seguidas no mesmo e-mail, o login fica bloqueado por 15 minutos. Toda entrada fica na Auditoria, com o endereço de internet.
+- Arquivos grandes (vídeos) vão em pedaços de 32 MB, porque a Cloudflare grátis aceita no máximo 100 MB por envio. Isso é automático.
+- Se quiser uma porta a mais, a Cloudflare Access pode pedir um código por e-mail antes da tela de login (opcional, grátis até 50 pessoas).
+
+## Opção B: Tailscale (rede privada, precisa do app em cada celular)
+
+O sistema roda no servidor da fábrica e o endereço `http://SRV-ZYPHER:3000` só existe dentro da rede da fábrica.
 Por isso, no 4G o celular diz "servidor não encontrado".
 
 A solução é o **Tailscale**, uma rede privada gratuita: o servidor e os celulares autorizados ficam "na mesma rede",

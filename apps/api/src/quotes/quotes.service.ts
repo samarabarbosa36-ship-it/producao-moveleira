@@ -27,6 +27,9 @@ export type QuoteInput = {
 };
 
 /** Confere o JSON do orçamento (jeito do app da MD): objeto com versões, sem passar do tamanho. */
+/** Campos do orçamento que a tela do contrato pode gravar. */
+export const CONTRACT_KEYS = ['doc', 'end', 'tend', 'obm', 'ob_rua', 'ob_num', 'ob_cond', 'ob_cid', 'ob_cep', 'rep', 'repdoc', 'ct'] as const;
+
 export function checkDoc(v: unknown, max = MAX_DOC): Record<string, unknown> | null {
   if (v === null) return null;
   if (typeof v !== 'object' || Array.isArray(v)) throw new BadRequestException('Orçamento inválido.');
@@ -260,6 +263,24 @@ export class QuotesService {
     const q = await this.get(id);
     await this.audit.log({ userId, action: 'orcamento-alterar', entity: 'quote', entityId: id, details: { number: cur.number } });
     return q;
+  }
+
+  /**
+   * Dados do contrato (CPF/CNPJ, endereços, cláusulas, testemunhas): o contrato costuma ser feito depois
+   * que o cliente aprova, então grava em qualquer situação, mas só mexe nesses campos do orçamento.
+   */
+  async saveContract(id: string, patch: Record<string, unknown>, userId: string, init: Record<string, unknown> | null = null) {
+    const cur = await this.prisma.quote.findUnique({ where: { id } });
+    if (!cur) throw new NotFoundException('Orçamento não encontrado.');
+    // Orçamento antigo (sem o formato novo): começa pelo orçamento que a tela montou.
+    const base = Array.isArray((cur.doc as Record<string, unknown> | null)?.vers) ? (cur.doc as Record<string, unknown>) : init;
+    const doc = { ...(base ?? {}) };
+    if (!Array.isArray(doc.vers)) throw new BadRequestException('Abra e salve o orçamento antes de fazer o contrato.');
+    for (const k of CONTRACT_KEYS) if (k in patch) doc[k] = patch[k];
+    checkDoc(doc);
+    await this.prisma.quote.update({ where: { id }, data: { doc: doc as Prisma.InputJsonValue } });
+    await this.audit.log({ userId, action: 'orcamento-contrato', entity: 'quote', entityId: id, details: { number: cur.number } });
+    return { ok: true };
   }
 
   /** Cópia para nova versão (ex.: cliente pediu para tirar um ambiente). */

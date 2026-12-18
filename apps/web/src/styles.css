@@ -2121,3 +2121,36 @@ button.mini { margin-top: 4px; padding: 2px 8px; font-size: calc(12px * var(--fs
   .mdq-sheet { break-after: page; page-break-after: always; }
   .mdq-sheet:last-child { break-after: auto; page-break-after: auto; }
 }
+
+/* ===== Contrato do orçamento (jeito do app da MD) ===== */
+.mdq-ctm { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 55; display: flex; justify-content: center; align-items: flex-start; padding: 14px; overflow: auto; }
+.mdq-ctw { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; width: 100%; max-width: 1440px; display: grid; grid-template-columns: minmax(340px, 480px) 1fr; gap: 14px; padding: 14px; }
+.mdq-cte, .mdq-ctv { min-width: 0; }
+.mdq-ctv { overflow: auto; }
+.mdq-ctbar { position: sticky; top: -14px; z-index: 2; background: var(--panel); padding: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+.mdq-ctbar b { font-size: calc(15px * var(--fs)); }
+.mdq-cte textarea { min-height: 110px; font-size: calc(13px * var(--fs)); width: 100%; }
+.mdq-tips { font-size: calc(12px * var(--fs)); color: var(--muted); background: var(--dk-bg-f8f9fb, #f8f9fb); border: 1px dashed var(--border); border-radius: 6px; padding: 8px; margin: 6px 0; line-height: 1.7; }
+.mdq-tips code { color: var(--accent); font-weight: 700; margin-right: 4px; }
+.mdq-warn { font-size: calc(13px * var(--fs)); color: #b3261e; margin: 4px 0; }
+.mdq-okm { font-size: calc(13px * var(--fs)); color: #2e7d32; margin: 4px 0; }
+:root[data-theme="dark"] .mdq-warn { color: #fca5a5; }
+:root[data-theme="dark"] .mdq-okm { color: #86efac; }
+.mdq-ctp { background: #fff; padding: 44px 52px; border: 1px solid #737373; max-width: 794px; margin: 0 auto 14px; }
+.mdq-ctd { font: 400 11.5px/1.55 Raleway, system-ui, sans-serif; color: #000; text-align: justify; }
+.mdq-ctd .lgc { height: 44px; display: block; margin: 0 auto 14px; }
+.mdq-ctd h1 { font: 400 17px/1.3 "Marcellus SC", Georgia, serif; text-align: center; letter-spacing: .04em; margin: 0 0 18px; color: #000; }
+.mdq-ctd h3 { font: 400 12.5px/1.3 "Marcellus SC", Georgia, serif; letter-spacing: .03em; margin: 14px 0 6px; text-align: left; color: #000; }
+.mdq-ctd p { margin: 0 0 6px; }
+.mdq-ctd .pl { font-weight: 700; }
+.mdq-ctd table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 10.5px; text-align: center; background: #fff; }
+.mdq-ctd td, .mdq-ctd th { border: 1px solid #737373; padding: 4px 5px; color: #000; position: static; text-transform: none; letter-spacing: 0; }
+.mdq-ctd th { background: #eae5dc; font-weight: 700; font-size: 10.5px; }
+.mdq-ctd .dt { text-align: center; margin: 26px 0 0; }
+.mdq-ctd .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 44px; margin-top: 56px; text-align: center; font-size: 11px; }
+.mdq-ctd .sig div { border-top: 1px solid #000; padding-top: 6px; }
+.mdq-ctd .wt { text-align: center; font-weight: 700; font-size: 11px; margin-top: 40px; }
+.mdq-ctd .sig.wg { margin-top: 34px; }
+.mdq-anx { text-align: center; font: 400 14px "Marcellus SC", Georgia, serif; letter-spacing: .04em; padding: 10px; border-bottom: 1px solid #737373; color: #000; background: #fff; }
+@media (min-width: 900px) { .mdq-cte, .mdq-ctv { max-height: calc(100vh - 58px); overflow: auto; } }
+@media (max-width: 899px) { .mdq-ctw { grid-template-columns: 1fr; } .mdq-ctp { padding: 24px 18px; } .mdq-ctm { padding: 0; } }

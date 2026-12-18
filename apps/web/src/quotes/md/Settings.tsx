@@ -12,7 +12,7 @@ async function readImage(f: File) {
 }
 
 /** Configurações dos orçamentos da empresa: cor do cabeçalho, logo e listas cadastradas. */
-export function Settings({ o, company, set, onClose }: { o: Options; company: string; set: (o: Options) => void; onClose: () => void }) {
+export function Settings({ o, company, set, onClose, onContract }: { o: Options; company: string; set: (o: Options) => void; onClose: () => void; onContract: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<K | null>(null);
   const edit = (k: K, j: number, name: string, val?: string) => {
@@ -54,6 +54,9 @@ export function Settings({ o, company, set, onClose }: { o: Options; company: st
         </div>
       </div>
       {err && <p className="mdq-warn">{err}</p>}
+      <h3 className="mdq-h">Contrato padrão</h3>
+      <p className="mdq-calc">Cláusulas, dados da empresa (CNPJ, representante, banco e PIX) e quadro de garantia usados em todos os contratos desta empresa.</p>
+      <button onClick={onContract}>Editar contrato padrão</button>
       <h3 className="mdq-h">Listas cadastradas</h3>
       <p className="mdq-calc">Renomeie ou exclua o que foi cadastrado. Os orçamentos já feitos mantêm o texto que tinham.</p>
       {LS.map(([k, t]) => {

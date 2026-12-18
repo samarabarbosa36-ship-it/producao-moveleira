@@ -78,7 +78,7 @@ export function Calculator({ amb, start, cfg, onCfg, onClose, onApply, readOnly 
                 </div>
               </>}
               {tab === 'pecas' && <PecasTab a={a} res={res} />}
-              {tab === 'precos' && <PrecosTab cfg={cfg} set={onCfg} prods={pr.data.products} mats={mats} />}
+              {tab === 'precos' && <PrecosTab cfg={cfg} set={onCfg} prods={pr.data.products} mats={mats} dinabox={pr.data.dinabox} />}
             </div>
 
             <div className="calc-right">
@@ -117,7 +117,11 @@ function MatSel({ label, mats, value, onChange, empty }: { label: string; mats: 
     <label className="mdq-l">{label}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">{empty ?? '— escolher —'}</option>
-        {mats.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.thicknessMm} mm · {m.costPerSheet ? R(m.costPerSheet) + '/chapa' : 'sem custo'}</option>)}
+        {[['Cadastro (Materiais)', mats.filter((m) => !m.source)], ['Do Dinabox (custo dos projetos)', mats.filter((m) => m.source === 'dinabox')]].map(([g, L]) => (L as MatPrice[]).length > 0 && (
+          <optgroup key={g as string} label={g as string}>
+            {(L as MatPrice[]).map((m) => <option key={m.id} value={m.id}>{m.name}{m.source ? '' : ` · ${m.thicknessMm} mm`} · {m.costM2 ? `${R(m.costM2)}/m² (${R(m.costPerSheet ?? 0)}/chapa)` : m.costPerSheet ? R(m.costPerSheet) + '/chapa' : 'sem custo'}</option>)}
+          </optgroup>
+        ))}
       </select>
     </label>
   );
@@ -181,11 +185,13 @@ function PecasTab({ a, res }: { a: CalcAmb; res: ReturnType<typeof calcular> }) 
   );
 }
 
-function PrecosTab({ cfg, set, prods, mats }: { cfg: CalcCfg; set: (c: CalcCfg) => void; prods: ProdPrice[]; mats: MatPrice[] }) {
+function PrecosTab({ cfg, set, prods, mats, dinabox }: { cfg: CalcCfg; set: (c: CalcCfg) => void; prods: ProdPrice[]; mats: MatPrice[]; dinabox: Precos['dinabox'] }) {
   const setP = (k: PrecoKey, p: { v?: number; prod?: string }) => set({ ...cfg, precos: { ...cfg.precos, [k]: { ...cfg.precos[k], ...p } } });
   return (
     <>
-      <p className="muted small">Valem para todos os orçamentos desta empresa. O custo da chapa vem de Materiais. Cada item pode usar um valor digitado ou o custo de um produto do Estoque (atualiza sozinho quando entra compra nova).</p>
+      <p className="muted small">Valem para todos os orçamentos desta empresa. O custo da chapa vem de Materiais ou do Dinabox. Cada item pode usar um valor digitado, o custo de um produto do Estoque (atualiza quando entra compra nova) ou o preço de fábrica de uma ferragem/fita do Dinabox (atualiza quando um projeto novo é buscado).</p>
+      {dinabox ? <p className="muted small">Preços do Dinabox: {dinabox.projects} projeto{dinabox.projects === 1 ? '' : 's'} buscado{dinabox.projects === 1 ? '' : 's'}, o mais novo é o {dinabox.lastCode} ({new Date(dinabox.lastAt).toLocaleDateString('pt-BR')}). Para atualizar, busque um projeto em Projetos Dinabox.</p>
+        : <p className="muted small">Nenhum projeto do Dinabox buscado ainda: busque um em Projetos Dinabox para os preços de lá aparecerem aqui.</p>}
       <div className="calc-cfg">
         <label className="calc-f">Fator de venda (custo ×)<input inputMode="decimal" value={String(cfg.fator).replace('.', ',')} onChange={(e) => set({ ...cfg, fator: n0(e.target.value) })} /></label>
         <label className="calc-f">Perda das chapas (%)<input inputMode="decimal" value={String(cfg.perda).replace('.', ',')} onChange={(e) => set({ ...cfg, perda: n0(e.target.value) })} /></label>
@@ -197,7 +203,7 @@ function PrecosTab({ cfg, set, prods, mats }: { cfg: CalcCfg; set: (c: CalcCfg) 
         <MatSel label="Material das frentes que já vem escolhido" mats={mats} value={cfg.matExt ?? ''} onChange={(v) => set({ ...cfg, matExt: v || undefined })} empty="Igual à caixa" />
       </div>
       <table className="calc-t calc-precos">
-        <thead><tr><th>Item</th><th>Valor (R$)</th><th>ou custo do produto do estoque</th></tr></thead>
+        <thead><tr><th>Item</th><th>Valor (R$)</th><th>ou custo do Estoque / Dinabox</th></tr></thead>
         <tbody>
           {PRECO_KEYS.map((k) => {
             const x = cfg.precos[k];
@@ -221,13 +227,14 @@ function ProdPick({ prods, cur, onPick }: { prods: ProdPrice[]; cur?: ProdPrice;
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const hits = q.trim().length < 2 ? [] : prods.filter((p) => norm(`${p.code} ${p.name} ${p.category ?? ''}`).includes(norm(q.trim()))).slice(0, 8);
-  if (cur) return <span className="calc-prod">{cur.code} · {cur.name} <small>({R(cur.cost)}/{cur.unit})</small> <button className="mini" onClick={() => onPick(undefined)}>trocar</button></span>;
-  if (!open) return <button className="mini" onClick={() => setOpen(true)} disabled={!prods.length} title={prods.length ? '' : 'Nenhum produto comprado com custo no Estoque'}>Ligar a um produto</button>;
+  const words = norm(q.trim()).split(/\s+/).filter(Boolean);
+  const hits = q.trim().length < 2 ? [] : prods.filter((p) => { const t = norm(`${p.code} ${p.name} ${p.category ?? ''}`); return words.every((w) => t.includes(w)); }).slice(0, 10);
+  if (cur) return <span className="calc-prod">{cur.id.startsWith('dbx') ? 'Dinabox · ' : ''}{cur.code} · {cur.name} <small>({R(cur.cost)}/{cur.unit})</small> <button className="mini" onClick={() => onPick(undefined)}>trocar</button></span>;
+  if (!open) return <button className="mini" onClick={() => setOpen(true)} disabled={!prods.length} title={prods.length ? '' : 'Nenhum produto com custo no Estoque nem no Dinabox'}>Ligar a um produto</button>;
   return (
     <div className="calc-pp">
-      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar no estoque (código ou nome)" />
-      {hits.map((p) => <button key={p.id} className="mini" onClick={() => { onPick(p.id); setOpen(false); setQ(''); }}>{p.code} · {p.name} ({R(p.cost)}/{p.unit})</button>)}
+      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar no Estoque ou Dinabox (código ou nome)" />
+      {hits.map((p) => <button key={p.id} className="mini" onClick={() => { onPick(p.id); setOpen(false); setQ(''); }}>{p.id.startsWith('dbx') ? 'Dinabox' : 'Estoque'} · {p.code} · {p.name} ({R(p.cost)}/{p.unit})</button>)}
       <button className="mini" onClick={() => setOpen(false)}>cancelar</button>
     </div>
   );

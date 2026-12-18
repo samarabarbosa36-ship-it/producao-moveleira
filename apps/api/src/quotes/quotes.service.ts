@@ -92,16 +92,70 @@ export class QuotesService {
         take: 5000,
       }),
     ]);
+    const dbx = await this.precosDinabox();
     return {
-      materials: mats.map((m) => {
+      dinabox: dbx.info,
+      materials: [...mats.map((m) => {
         const f = m.sheetFormats[0];
         return {
           id: m.id, name: m.name, manufacturer: m.manufacturer, thicknessMm: Number(m.thicknessMm),
           costPerSheet: m.costPerSheet == null ? null : Number(m.costPerSheet),
           sheetLengthMm: f ? Number(f.lengthMm) : 2750, sheetWidthMm: f ? Number(f.widthMm) : 1840,
         };
-      }),
-      products: prods.map((p) => ({ id: p.id, code: p.code, name: p.name, unit: p.unit, category: p.category, cost: Number(p.cost) })),
+      }), ...dbx.materials],
+      products: [...prods.map((p) => ({ id: p.id, code: p.code, name: p.name, unit: p.unit, category: p.category, cost: Number(p.cost) })), ...dbx.products],
+    };
+  }
+
+  /**
+   * Preços de custo que vêm nos projetos do Dinabox já buscados (o mais novo vale): chapa por m² (material_factory / material_m2),
+   * fita por metro (edge_*_factory / perímetro) e cada ferragem/acessório (factory_price). Ids começam com "dbx" para não
+   * misturar com o cadastro. Só os últimos 150 projetos buscados.
+   */
+  private async precosDinabox() {
+    const imps = await this.prisma.dinaboxImport.findMany({ orderBy: { createdAt: 'desc' }, take: 150, select: { raw: true, createdAt: true, project: { select: { code: true } } } });
+    const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+    const mats = new Map<string, { id: string; name: string; manufacturer: string | null; thicknessMm: number; costM2: number; w: number; l: number }>();
+    const edges = new Map<string, { id: string; code: string; name: string; unit: string; category: string; cost: number }>();
+    const inputs = new Map<string, { id: string; code: string; name: string; unit: string; category: string; cost: number }>();
+    let last: { code: string; at: Date } | null = null;
+    for (const imp of imps) {
+      const raw = imp.raw as any;
+      const mods = Array.isArray(raw?.woodwork) ? raw.woodwork : [];
+      if (mods.length && !last) last = { code: imp.project.code, at: imp.createdAt };
+      for (const m of mods) {
+        for (const p of Array.isArray(m.parts) ? m.parts : []) {
+          const m2 = n(p.material_m2), cost = n(p.material_factory);
+          const key = `${p.material_id ?? p.material_name}|${n(p.thickness)}`;
+          if (p.material_name && m2 > 0 && cost > 0 && !mats.has(key)) {
+            mats.set(key, {
+              id: `dbx:${key}`, name: `${String(p.material_name).trim()} ${n(p.thickness)}mm`, manufacturer: p.material_manufacturer ?? null, thicknessMm: n(p.thickness),
+              costM2: cost / m2, w: n(p.material_width) || 1840, l: n(p.material_height) || 2750,
+            });
+          }
+          for (const side of ['left', 'right', 'top', 'bottom']) {
+            const per = n(p[`edge_${side}_perimeter`]), c = n(p[`edge_${side}_factory`]), nm = p[`edge_${side}`];
+            if (!nm || per <= 0 || c <= 0) continue;
+            const ek = `${nm}|${p[`edge_${side}_abs`] ?? ''}|${n(p.edge_thickness)}`;
+            if (!edges.has(ek)) edges.set(ek, { id: `dbx-fita:${ek}`, code: 'DINABOX', name: `Fita ${String(nm).trim()} ${p[`edge_${side}_abs`] ?? ''}mm${n(p.edge_thickness) ? ` (${n(p.edge_thickness)} mm larg.)` : ''}`, unit: 'm', category: 'Dinabox · Fitas', cost: c / per });
+          }
+        }
+        for (const i of Array.isArray(m.inputs) ? m.inputs : []) {
+          const c = n(i.factory_price);
+          const ik = String(i.uref || i.id || i.name || '');
+          if (!ik || c <= 0 || inputs.has(ik)) continue;
+          inputs.set(ik, { id: `dbx-in:${ik}`, code: i.uref || 'DINABOX', name: `${String(i.name ?? '').trim()}${i.dimensions ? ` (${String(i.dimensions).replace(/\s*\?\(.*\)$/, '').trim()})` : ''}`, unit: i.unit || 'un', category: `Dinabox · ${i.category_name ?? 'Ferragens'}`, cost: c });
+        }
+      }
+    }
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    return {
+      info: last ? { projects: imps.length, lastCode: last.code, lastAt: last.at } : null,
+      materials: [...mats.values()].sort((a, b) => a.name.localeCompare(b.name)).map((m) => ({
+        id: m.id, name: m.name, manufacturer: m.manufacturer, thicknessMm: m.thicknessMm, source: 'dinabox' as const, costM2: r2(m.costM2),
+        costPerSheet: r2((m.costM2 * m.w * m.l) / 1e6), sheetLengthMm: m.l, sheetWidthMm: m.w,
+      })),
+      products: [...edges.values(), ...[...inputs.values()].sort((a, b) => a.name.localeCompare(b.name))].map((x) => ({ ...x, cost: Math.round(x.cost * 10000) / 10000 })),
     };
   }
 

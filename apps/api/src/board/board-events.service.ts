@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
+import { PushService } from '../common/push.service';
 
 /** Eventos da produção que podem trazer o cartão para uma coluna sozinho. */
 export const AUTO_STAGES: Record<string, string> = {
@@ -15,6 +16,17 @@ export const AUTO_STAGES: Record<string, string> = {
 };
 export type AutoStage = keyof typeof AUTO_STAGES;
 
+const PUSH_TITLE: Record<string, string> = {
+  movido: '📋 Projeto mudou de etapa',
+  comentario: '💬 Novo comentário',
+  atribuido: '🙋 Projeto com você',
+  entrega: '📅 Entrega mudou',
+  anexo: '📎 Novo anexo',
+  producao: '🏭 Produção',
+  cancelado: '⛔ Projeto cancelado',
+  cancelamento: '⛔ Cancelamento',
+};
+
 export interface Recipient {
   id: string;
   name: string;
@@ -29,7 +41,10 @@ export interface Recipient {
  */
 @Injectable()
 export class BoardEventsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly push: PushService,
+  ) {}
 
   /** Quem acompanha o cartão: vendedor, projetista e outras pessoas. Quem fez a ação não recebe. */
   async recipients(cardId: string, actorUserId: string | null, only?: string[]): Promise<Recipient[]> {
@@ -52,6 +67,13 @@ export class BoardEventsService {
     if (to.length) {
       await this.prisma.boardNotification.createMany({
         data: to.map((p) => ({ memberId: p.id, cardId, kind, text: text.slice(0, 500), actorName: actor?.name ?? null })),
+      });
+      // Notificação no celular de quem ativou os avisos (não espera os celulares responderem).
+      void this.push.toMembers(to.map((p) => p.id), {
+        title: PUSH_TITLE[kind] ?? 'Aviso do quadro',
+        body: actor?.name ? `${actor.name}: ${text}` : text,
+        url: `/quadro?cartao=${cardId}`,
+        tag: `cartao-${cardId}`,
       });
     }
     return to;

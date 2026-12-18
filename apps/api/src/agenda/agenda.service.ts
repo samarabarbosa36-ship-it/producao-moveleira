@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { canInline, keepUpload, originalName, removeStored } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
+import { PushService } from '../common/push.service';
 import { BoardEventsService } from '../board/board-events.service';
 import { ServiceCaseService } from '../service/service.service';
 
@@ -81,6 +82,7 @@ export class AgendaService {
     private readonly audit: AuditService,
     private readonly events: BoardEventsService,
     private readonly service: ServiceCaseService,
+    private readonly push: PushService,
   ) {}
 
   private me(userId: string) {
@@ -240,6 +242,7 @@ export class AgendaService {
     const text = `${KINDS[kind]} agendada para ${when(ev.date, ev.endDate, ev.time)}${who}.`;
     if (ev.cardId) await this.events.cardEvent(ev.cardId, text, actor);
     if (ev.clientId) await this.prisma.clientInteraction.create({ data: { clientId: ev.clientId, type: 'SISTEMA', text, userId } });
+    void this.push.toMembers(ev.memberIds, { title: `🚚 ${KINDS[kind]} para você`, body: `${ev.title} · ${when(ev.date, ev.endDate, ev.time)}`, url: '/agenda/minha', tag: `agenda-${ev.id}` });
     await this.service.fromAgenda(ev, when(ev.date, ev.endDate, ev.time), userId);
     await this.audit.log({ userId, action: 'agendar', entity: 'schedule', entityId: ev.id, details: { tipo: kind, data: iso(date), titulo: title } });
     return this.get(ev.id);
@@ -286,6 +289,7 @@ export class AgendaService {
       const actor = await this.events.actor(userId);
       if (r.cardId) await this.events.cardEvent(r.cardId, text, actor);
       if (r.clientId) await this.prisma.clientInteraction.create({ data: { clientId: r.clientId, type: 'SISTEMA', text, userId } });
+      void this.push.toMembers([...new Set([...r.memberIds, ...ev.memberIds])], { title: `🚚 Agenda mudou: ${r.title}`, body: text, url: '/agenda/minha', tag: `agenda-${r.id}` });
     }
     await this.audit.log({ userId, action: 'alterar-agenda', entity: 'schedule', entityId: id, details: { campos: Object.keys(data) } });
     return this.get(id);

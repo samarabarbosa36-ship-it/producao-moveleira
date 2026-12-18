@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import Profile from '../pages/Profile';
+import { PushBanner } from '../push';
 import { addDays, AgendaMeta, dayLabel, Ev, KIND_ICON, mapsUrl, onDay, today, useAgendaMeta } from '../agenda/common';
 import { EventPhotos } from '../agenda/photos';
 import { fmtPhone, waUrl } from '../crm/common';
@@ -28,6 +29,7 @@ export default function MobileApp() {
         <Link to="/celular/perfil" className="m-user">{me?.name.split(/\s+/)[0]}</Link>
         <button className="m-out" onClick={logout}>Sair</button>
       </header>
+      <div className="m-push"><PushBanner /></div>
       <Routes>
         <Route path="/celular" element={<MobileList />} />
         <Route path="/celular/perfil" element={<div className="m-body"><Profile /></div>} />

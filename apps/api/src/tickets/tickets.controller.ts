@@ -9,6 +9,7 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser } from '../common/decorators';
 import { num, str } from '../common/http';
 import { effectivePermissions } from '../common/permissions';
+import { PushService } from '../common/push.service';
 import { canInline, diskUpload, keepUpload, removeStored, sendStored } from '../common/file-storage';
 
 /** Quantos anexos por envio. O tamanho máximo de cada um vem de file-storage (vídeos grandes). */
@@ -57,7 +58,11 @@ function dateOnly(body: any, key: string): Date | null | undefined {
 
 @Controller('tickets')
 export class TicketsController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly push: PushService,
+  ) {}
 
   /** Quem pode receber chamados: usuários ativos com a permissão "tickets.handle". */
   @Get('assignees')
@@ -134,6 +139,9 @@ export class TicketsController {
       select: { id: true, number: true },
     });
     await this.audit.log({ userId: me.id, action: 'abrir_chamado', entity: 'ticket', entityId: t.id, details: { numero: t.number, cliente: data.clientName, projeto: data.projectName, anexos: files.length } });
+    if (assigneeId !== me.id) {
+      void this.push.toUsers([assigneeId], { title: `📨 Novo chamado nº ${t.number}`, body: `${me.name}: ${data.clientName} · ${data.projectName}`, url: `/chamados/${t.id}`, tag: `chamado-${t.id}` });
+    }
     return t;
   }
 
@@ -183,6 +191,9 @@ export class TicketsController {
       this.prisma.ticketComment.create({ data: { ticketId: id, userId: me.id, type: 'status', text: notes.join(' ') + (extra ? `\n${extra}` : '') } }),
     ]);
     await this.audit.log({ userId: me.id, action: 'alterar_chamado', entity: 'ticket', entityId: id, details: { numero: t.number, ...body } });
+    // Avisa a outra ponta: quem pediu (status, projetista) e o projetista novo.
+    const to = [t.requestedById, typeof data.assigneeId === 'string' ? data.assigneeId : null].filter((u) => u && u !== me.id);
+    void this.push.toUsers(to, { title: `📨 Chamado nº ${t.number}`, body: `${me.name}: ${notes.join(' ')}`, url: `/chamados/${id}`, tag: `chamado-${id}` });
     return { ok: true };
   }
 
@@ -190,8 +201,11 @@ export class TicketsController {
   async comment(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
     mustSee(me);
     const text = str(body, 'text', { required: true, max: 4000 })!;
-    await this.mustExist(id);
-    return this.prisma.ticketComment.create({ data: { ticketId: id, userId: me.id, text }, select: { id: true } });
+    const t = await this.mustExist(id);
+    const c = await this.prisma.ticketComment.create({ data: { ticketId: id, userId: me.id, text }, select: { id: true } });
+    const to = [t.requestedById, t.assigneeId].filter((u) => u && u !== me.id);
+    void this.push.toUsers(to, { title: `💬 Chamado nº ${t.number}`, body: `${me.name}: ${text}`, url: `/chamados/${id}`, tag: `chamado-${id}` });
+    return c;
   }
 
   @Post(':id/attachments')
@@ -230,7 +244,7 @@ export class TicketsController {
   // ---------- auxiliares ----------
 
   private async mustExist(id: string) {
-    const t = await this.prisma.ticket.findUnique({ where: { id }, select: { id: true, number: true } });
+    const t = await this.prisma.ticket.findUnique({ where: { id }, select: { id: true, number: true, requestedById: true, assigneeId: true } });
     if (!t) throw new NotFoundException('Chamado não encontrado.');
     return t;
   }

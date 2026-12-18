@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { ErrorBox } from '../ui';
+import { PushCard } from '../push';
 
 type P = { id: string; name: string; email: string; role: string; phone: string | null };
 const showPhone = (p: string | null) => (p ? p.replace(/^55(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3') : '');
@@ -43,6 +44,7 @@ export default function Profile() {
       {ok && <div className="alert ok">{ok}</div>}
       {p && (
         <>
+          <PushCard />
           <div className="panel">
             <h2 style={{ marginTop: 0 }}>Meus dados</h2>
             <label className="f">Nome<input value={name} onChange={(e) => setName(e.target.value)} /></label>

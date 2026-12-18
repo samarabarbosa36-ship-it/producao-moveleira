@@ -22,20 +22,99 @@ function ensureDir(d: string) {
   if (!existsSync(d)) mkdirSync(d, { recursive: true });
 }
 
+/**
+ * Envio em pedaços: pela internet (Cloudflare) cada requisição aceita no máximo 100 MB.
+ * O navegador manda o arquivo grande em pedaços para /api/uploads e, no formulário normal,
+ * manda só um "bilhete" pequeno (CHUNK_MARK) com o número do envio. Aqui o bilhete vira o arquivo
+ * montado, e as telas que recebem arquivos não precisam mudar nada.
+ */
+export const CHUNK_MARK = '__pm_envio_em_pedacos__.json';
+const CHUNK_ID = /^[0-9a-f-]{36}$/;
+export const chunkPath = (id: string) => {
+  if (!CHUNK_ID.test(id)) throw new BadRequestException('Envio inválido.');
+  return join(TMP_DIR, `${id}.chunk`);
+};
+export const chunkMetaPath = (id: string) => join(TMP_DIR, `${id}.chunk.json`);
+export interface ChunkMeta { userId: string; name: string; mime: string; size: number }
+
+export async function startChunked(meta: ChunkMeta): Promise<string> {
+  ensureDir(TMP_DIR);
+  const id = randomUUID();
+  await fsp.writeFile(chunkMetaPath(id), JSON.stringify(meta));
+  await fsp.writeFile(chunkPath(id), Buffer.alloc(0));
+  return id;
+}
+
+export async function readChunkMeta(id: string): Promise<ChunkMeta | null> {
+  try {
+    chunkPath(id);
+    return JSON.parse(await fsp.readFile(chunkMetaPath(id), 'utf8')) as ChunkMeta;
+  } catch {
+    return null;
+  }
+}
+
+function readAll(stream: NodeJS.ReadableStream, max = 4096): Promise<string> {
+  return new Promise((ok, fail) => {
+    let s = '';
+    stream.on('data', (d: Buffer) => {
+      s += d.toString('utf8');
+      if (s.length > max) fail(new BadRequestException('Bilhete de envio inválido.'));
+    });
+    stream.on('end', () => ok(s));
+    stream.on('error', fail);
+  });
+}
+
+/** Multer: grava no disco; se vier o bilhete de um envio em pedaços, entrega o arquivo já montado. */
+class PmStorage {
+  private disk = diskStorage({
+    destination: (_req: any, _f: any, cb: (e: Error | null, d: string) => void) => {
+      try {
+        ensureDir(TMP_DIR);
+        cb(null, TMP_DIR);
+      } catch (e) {
+        cb(e as Error, TMP_DIR);
+      }
+    },
+    filename: (_req: any, _f: any, cb: (e: Error | null, n: string) => void) => cb(null, `${randomUUID()}.part`),
+  });
+
+  _handleFile(req: any, file: any, cb: (e: Error | null, info?: any) => void) {
+    if (file.originalname !== CHUNK_MARK) return (this.disk as any)._handleFile(req, file, cb);
+    readAll(file.stream)
+      .then(async (txt) => {
+        const id = String(JSON.parse(txt)?.id ?? '');
+        const meta = await readChunkMeta(id);
+        if (!meta || meta.userId !== req.user?.id) throw new BadRequestException('Envio não encontrado. Mande o arquivo de novo.');
+        const src = chunkPath(id);
+        const st = await fsp.stat(src);
+        if (st.size !== meta.size) throw new BadRequestException('O arquivo não chegou inteiro. Mande de novo.');
+        const dest = join(TMP_DIR, `${randomUUID()}.part`);
+        await fsp.rename(src, dest);
+        await fsp.unlink(chunkMetaPath(id)).catch(() => undefined);
+        cb(null, {
+          destination: TMP_DIR,
+          filename: dest.split(sep).pop(),
+          path: dest,
+          size: st.size,
+          // originalName() lê o nome em latin1, como o multer entrega.
+          originalname: Buffer.from(meta.name, 'utf8').toString('latin1'),
+          mimetype: meta.mime || 'application/octet-stream',
+        });
+      })
+      .catch((e) => cb(e instanceof Error ? e : new BadRequestException('Bilhete de envio inválido.')));
+  }
+
+  _removeFile(req: any, file: any, cb: (e: Error | null) => void) {
+    (this.disk as any)._removeFile(req, file, cb);
+  }
+}
+
 /** Opções do multer: grava direto no disco (pasta tmp) em vez de segurar o arquivo na memória. */
 export function diskUpload(maxFiles = 10) {
   return {
-    storage: diskStorage({
-      destination: (_req: any, _f: any, cb: (e: Error | null, d: string) => void) => {
-        try {
-          ensureDir(TMP_DIR);
-          cb(null, TMP_DIR);
-        } catch (e) {
-          cb(e as Error, TMP_DIR);
-        }
-      },
-      filename: (_req: any, _f: any, cb: (e: Error | null, n: string) => void) => cb(null, `${randomUUID()}.part`),
-    }),
+    storage: new PmStorage() as any,
     limits: { fileSize: MAX_UPLOAD_BYTES, files: maxFiles },
   };
 }
@@ -110,7 +189,7 @@ export async function cleanTmp(maxAgeMs = 24 * 3600 * 1000) {
     for (const n of names) {
       const p = join(TMP_DIR, n);
       const st = await fsp.stat(p).catch(() => null);
-      if (st && now - st.mtimeMs > maxAgeMs) await fsp.unlink(p).catch(() => undefined);
+      if (st && st.isFile() && now - st.mtimeMs > maxAgeMs) await fsp.unlink(p).catch(() => undefined);
     }
   } catch {
     /* pasta ainda não existe */

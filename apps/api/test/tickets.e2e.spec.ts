@@ -4,7 +4,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { execSync } from 'child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import request from 'supertest';
@@ -163,5 +163,50 @@ describe('Chamados (banco real)', () => {
       .attach('files', PNG, { filename: 'foto.png', contentType: 'image/png' }).expect(400);
     await new Promise((r) => setTimeout(r, 200));
     expect(readdirSync(join(FILES, 'tmp'))).toEqual([]);
+  });
+
+  it('arquivo grande em pedaços (acesso pela internet): monta o arquivo e anexa normal', async () => {
+    const video = Buffer.alloc(5 * 1024 * 1024 + 123, 3);
+    video.write('pedacos', 0);
+    const start = await api().post('/api/uploads').set(auth('op')).send({ name: 'medição sala.mp4', mime: 'video/mp4', size: video.length }).expect(200);
+    const id = start.body.id;
+    const half = 3 * 1024 * 1024;
+    // Outro usuário não pode mandar pedaço no envio dos outros.
+    await api().put(`/api/uploads/${id}?offset=0`).set(auth('alm')).set('Content-Type', 'application/octet-stream').send(video.subarray(0, 10)).expect(403);
+    // Pedaço fora de ordem é recusado.
+    await api().put(`/api/uploads/${id}?offset=${half}`).set(auth('op')).set('Content-Type', 'application/octet-stream').send(video.subarray(half)).expect(400);
+    await api().put(`/api/uploads/${id}?offset=0`).set(auth('op')).set('Content-Type', 'application/octet-stream').send(video.subarray(0, half)).expect(200);
+    // Repetir o mesmo pedaço (internet caiu) não estraga nada.
+    await api().put(`/api/uploads/${id}?offset=0`).set(auth('op')).set('Content-Type', 'application/octet-stream').send(video.subarray(0, half)).expect(200);
+    // Bilhete antes de terminar: recusa.
+    await api().post(`/api/tickets/${ticketId}/attachments`).set(auth('op'))
+      .attach('files', Buffer.from(JSON.stringify({ id })), { filename: '__pm_envio_em_pedacos__.json', contentType: 'application/json' }).expect(400);
+    const fim = await api().put(`/api/uploads/${id}?offset=${half}`).set(auth('op')).set('Content-Type', 'application/octet-stream').send(video.subarray(half)).expect(200);
+    expect(fim.body).toEqual({ received: video.length, size: video.length });
+    // Bilhete de outro usuário: recusa.
+    await api().post(`/api/tickets/${ticketId}/attachments`).set(auth('alm'))
+      .attach('files', Buffer.from(JSON.stringify({ id })), { filename: '__pm_envio_em_pedacos__.json', contentType: 'application/json' }).expect(400);
+    await api().post(`/api/tickets/${ticketId}/attachments`).set(auth('op'))
+      .attach('files', Buffer.from(JSON.stringify({ id })), { filename: '__pm_envio_em_pedacos__.json', contentType: 'application/json' }).expect(201);
+    const t = (await api().get(`/api/tickets/${ticketId}`).set(auth('op')).expect(200)).body;
+    const a = t.attachments.find((x: any) => x.fileName === 'medição sala.mp4');
+    expect(a).toBeTruthy();
+    expect(a.sizeBytes).toBe(video.length);
+    expect(a.mimeType).toBe('video/mp4');
+    const row = await prisma.ticketAttachment.findUnique({ where: { id: a.id } });
+    const saved = readFileSync(join(FILES, row!.storagePath!));
+    expect(saved.equals(video)).toBe(true);
+    expect(readdirSync(join(FILES, 'tmp'))).toEqual([]);
+    // Bilhete usado uma vez não serve de novo.
+    await api().post(`/api/tickets/${ticketId}/attachments`).set(auth('op'))
+      .attach('files', Buffer.from(JSON.stringify({ id })), { filename: '__pm_envio_em_pedacos__.json', contentType: 'application/json' }).expect(400);
+  });
+
+  it('bloqueia o login depois de muitas senhas erradas', async () => {
+    for (let i = 0; i < 8; i++) await api().post('/api/auth/login').send({ email: 'alm@teste', password: 'errada' }).expect(401);
+    const r = await api().post('/api/auth/login').send({ email: 'alm@teste', password: 'senha-forte-1' }).expect(429);
+    expect(r.body.message).toContain('15 minutos');
+    // Outro e-mail continua entrando.
+    await api().post('/api/auth/login').send({ email: 'op@teste', password: 'senha-forte-1' }).expect(200);
   });
 });

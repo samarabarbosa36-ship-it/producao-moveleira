@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
-import { ItemInput, QuoteInput, QuotesService } from './quotes.service';
+import { checkDoc, ItemInput, QuoteInput, QuotesService } from './quotes.service';
 import { CompaniesService, Empresa } from '../companies/companies';
 
 const num = (v: unknown, what: string) => {
@@ -36,6 +36,7 @@ function input(b: any): QuoteInput {
     if (!Array.isArray(b.dinaboxCodes)) throw new BadRequestException('Projetos do Dinabox inválidos.');
     o.dinaboxCodes = b.dinaboxCodes.map((c: unknown) => String(c ?? '').trim()).filter(Boolean).slice(0, 20);
   }
+  if (has('doc')) o.doc = checkDoc(b.doc);
   if (has('items')) {
     if (!Array.isArray(b.items)) throw new BadRequestException('Itens inválidos.');
     o.items = b.items.map((i: any): ItemInput => ({
@@ -72,6 +73,12 @@ export class QuotesController {
   @RequirePermissions('board.setup')
   async saveConfig(@Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
     return this.svc.saveConfig({ company: b?.company, defaults: b?.defaults }, me.id, await this.co(e, me));
+  }
+
+  @Put('opcoes')
+  @RequirePermissions('board.values', 'crm.manage')
+  async saveOptions(@Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.saveOptions(b?.options ?? null, me.id, await this.co(e, me));
   }
 
   @Get('dinabox/:code')

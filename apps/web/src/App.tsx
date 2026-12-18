@@ -69,7 +69,7 @@ import PurchaseOrderPage from './purchases/PurchaseOrder';
 import Suppliers from './purchases/Suppliers';
 import Payables from './payables/Payables';
 import Quotes from './quotes/Quotes';
-import QuoteEditor from './quotes/QuoteEditor';
+import QuoteMd from './quotes/md/QuoteMd';
 import TvPanel from './tv/TvPanel';
 import TvSettings from './tv/TvSettings';
 import BackupStatusPage from './backup/BackupStatus';
@@ -439,7 +439,7 @@ export default function App() {
           <Route path="/fornecedores" element={<Suppliers />} />
           <Route path="/contas-pagar" element={<Payables />} />
           <Route path="/orcamentos" element={<CompanyGate><Quotes /></CompanyGate>} />
-          <Route path="/orcamentos/:id" element={<CompanyGate><QuoteEditor /></CompanyGate>} />
+          <Route path="/orcamentos/:id" element={<CompanyGate><QuoteMd /></CompanyGate>} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
           <Route path="/quadro/arquivados" element={<Archived />} />

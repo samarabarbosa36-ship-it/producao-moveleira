@@ -10,6 +10,7 @@ const CORNERS = Object.values(OriginCorner);
 const TOOL_TYPES = Object.values(ToolType);
 const ALIGNMENTS = Object.values(ToolAlignment);
 const DEFAULT_KINDS: ToolType[] = ['FURO', 'RASGO', 'CORTE', 'CONTORNO'];
+export const MACHINE_KINDS = ['NESTING_CNC', 'SECCIONADORA', 'GUILHOTINA', 'COLADEIRA', 'FURADEIRA', 'OUTRA'];
 
 /** Garante que existe uma máquina (a ALCA da fábrica) e devolve a padrão. */
 export async function defaultMachine(prisma: PrismaService | Prisma.TransactionClient) {
@@ -40,6 +41,10 @@ function machineData(body: any, partial: boolean) {
     if (v !== null && v !== undefined) data[k] = v;
   };
   set('name', str(body, 'name', { required: req, max: 80 }));
+  if (body?.kind !== undefined) {
+    if (!MACHINE_KINDS.includes(body.kind)) throw new BadRequestException('Tipo de máquina inválido.');
+    data.kind = body.kind;
+  }
   for (const k of ['manufacturer', 'model', 'notes']) if (body?.[k] !== undefined) data[k] = str(body, k, { max: 1000 });
   for (const k of ['axisXMm', 'axisYMm', 'axisZMm']) if (body?.[k] !== undefined) data[k] = num(body, k, { min: 0 });
   set('sheetLengthMm', num(body, 'sheetLengthMm', { required: req, min: 1 }));
@@ -131,11 +136,38 @@ export class MachinesController {
     return m;
   }
 
+  /**
+   * Máquina nova. Chapa, refilo, fresa e retalho vêm da máquina padrão quando não vierem; com copyToolsFrom,
+   * copia as ferramentas de outra máquina (ex.: segunda CNC igual).
+   */
   @Post()
   @RequirePermissions('machines.manage')
   async create(@Body() body: any, @CurrentUser() me: AuthUser) {
-    const data = machineData(body, false) as Prisma.MachineCreateInput;
-    return this.save(null, data, me);
+    const base = await defaultMachine(this.prisma);
+    const filled = {
+      sheetLengthMm: Number(base.sheetLengthMm), sheetWidthMm: Number(base.sheetWidthMm), marginMm: Number(base.marginMm), kerfMm: Number(base.kerfMm),
+      minOffcutLengthMm: Number(base.minOffcutLengthMm), minOffcutWidthMm: Number(base.minOffcutWidthMm), ...body, isDefault: false,
+    };
+    const data = machineData(filled, false) as Prisma.MachineCreateInput;
+    const m = await this.save(null, data, me);
+    if (typeof body?.copyToolsFrom === 'string' && body.copyToolsFrom) {
+      const src = await this.prisma.tool.findMany({ where: { machineId: body.copyToolsFrom } });
+      if (src.length) await this.prisma.tool.createMany({ data: src.map(({ id: _id, machineId: _m, createdAt: _c, updatedAt: _u, ...t }) => ({ ...t, machineId: m.id })) });
+    }
+    return m;
+  }
+
+  /** Tira a máquina do cadastro (não pode ser a padrão nem a única). */
+  @Delete(':id')
+  @RequirePermissions('machines.manage')
+  async remove(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+    const m = await this.prisma.machine.findUnique({ where: { id } });
+    if (!m) throw new NotFoundException('Máquina não encontrada.');
+    if (m.isDefault) throw new BadRequestException('Esta é a máquina padrão. Defina outra como padrão antes de excluir.');
+    if ((await this.prisma.machine.count()) <= 1) throw new BadRequestException('É preciso ter pelo menos uma máquina.');
+    await this.prisma.machine.delete({ where: { id } });
+    await this.audit.log({ userId: me.id, action: 'excluir', entity: 'machine', entityId: id, details: { name: m.name } });
+    return { ok: true };
   }
 
   @Patch(':id')
@@ -176,6 +208,8 @@ export class MachinesController {
           ? await tx.machine.update({ where: { id }, data })
           : await tx.machine.create({ data: data as Prisma.MachineCreateInput });
         if (m.isDefault) await tx.machine.updateMany({ where: { id: { not: m.id } }, data: { isDefault: false } });
+        // Sempre fica uma padrão: se tiraram a marca da única padrão, ela volta.
+        else if (!(await tx.machine.count({ where: { isDefault: true } }))) await tx.machine.update({ where: { id: m.id }, data: { isDefault: true } });
         await this.audit.log({ userId: me.id, action: id ? 'alterar' : 'criar', entity: 'machine', entityId: m.id, details: data }, tx);
         return m;
       });

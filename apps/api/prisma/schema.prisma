@@ -546,6 +546,9 @@ enum ToolType {
 model Machine {
   id                String       @id @default(uuid())
   name              String       @unique
+  // Tipo (Michael 18/12: a fábrica tem várias máquinas): NESTING_CNC, SECCIONADORA, GUILHOTINA, COLADEIRA, FURADEIRA, OUTRA.
+  // A máquina padrão é a usada no plano de corte e no G-code.
+  kind              String       @default("NESTING_CNC")
   manufacturer      String?
   model             String?
   axisXMm           Decimal?     @db.Decimal(10, 3)

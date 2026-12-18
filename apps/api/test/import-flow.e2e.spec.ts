@@ -574,6 +574,20 @@ describe('Fluxo de importação (banco real)', () => {
       const c = (await api().get(`/api/machines/${m.id}`).set(auth(admin)).expect(200)).body.tools.find((x: any) => x.defaultFor === 'CONTORNO');
       if (c) await api().patch(`/api/machines/${m.id}/tools/${c.id}`).set(auth(admin)).send({ shape: 'V_BIT' }).expect(400);
       await api().delete(`/api/machines/${m.id}/tools/${v.body.id}`).set(auth(admin)).expect(200);
+      // Várias máquinas (Michael 18/12): a nova copia as ferramentas e os padrões de corte; a padrão continua a ALCA.
+      const g = (await api().post('/api/machines').set(auth(admin)).send({ name: 'Seccionadora', kind: 'SECCIONADORA', copyToolsFrom: m.id }).expect(201)).body;
+      expect(g).toMatchObject({ kind: 'SECCIONADORA', isDefault: false });
+      expect(Number(g.kerfMm)).toBe(6);
+      expect((await api().get(`/api/machines/${g.id}`).set(auth(admin)).expect(200)).body.tools.length).toBe(19);
+      await api().post('/api/machines').set(auth(admin)).send({ name: 'X', kind: 'FOGUETE' }).expect(400);
+      expect((await api().get('/api/machines/default').set(auth(admin)).expect(200)).body.id).toBe(m.id);
+      await api().delete(`/api/machines/${m.id}`).set(auth(admin)).expect(400);
+      // Tirar a marca da única padrão não deixa o sistema sem padrão.
+      await api().patch(`/api/machines/${m.id}`).set(auth(admin)).send({ isDefault: false }).expect(200);
+      expect((await api().get('/api/machines/default').set(auth(admin)).expect(200)).body.id).toBe(m.id);
+      await api().delete(`/api/machines/${g.id}`).set(auth(operador)).expect(403);
+      await api().delete(`/api/machines/${g.id}`).set(auth(admin)).expect(200);
+      expect(await prisma.tool.count({ where: { machineId: g.id } })).toBe(0);
     });
 
     it('gera o G-code de todas as chapas do plano do lote 43 no padrão do Lacut, sem sair da mesa', async () => {

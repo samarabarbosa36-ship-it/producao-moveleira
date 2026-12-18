@@ -228,7 +228,7 @@ export default function App() {
       ['/importacoes', 'Importações', can('imports.manage')],
     ] },
     { key: 'config', label: 'Configurações', icon: 'maquina', tab: false, items: [
-      ['/configuracoes', 'Máquina e ferramentas', can('materials.view')],
+      ['/configuracoes', 'Máquinas e ferramentas', can('materials.view')],
       ['/etiquetas', 'Etiquetas', can('lots.view')],
       ['/configuracoes/dinabox', 'Dinabox', can('dinabox.settings')],
       ['/configuracoes/tv', 'Painel da TV', can('lots.view')],

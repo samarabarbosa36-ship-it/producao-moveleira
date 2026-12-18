@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad, useSearchAsYouType } from '../hooks';
@@ -67,17 +67,25 @@ function PhotoField({ material, query, file, setFile, removed, setRemoved }: { m
 }
 
 /** Preço do material para o orçamento (como a tela de precificação do Dinabox, mas de cada material). Campos em texto até salvar. */
-type PriceForm = { modo: 'm2' | 'chapa'; valor: string; margem: string; perda: string; fita: string; fitaUn: 'm' | 'rolo'; rolo: string; margemFita: string };
+const FITAS = ['19', '22', '29', '35', '45', '64'] as const;
+type FitaK = `f${(typeof FITAS)[number]}`;
+type PriceForm = { modo: 'm2' | 'chapa'; valor: string; margem: string; perda: string; fitaUn: 'm' | 'rolo'; rolo: string; margemFita: string; acr045: string; acr10: string } & Record<FitaK, string>;
 const nstr = (v: any) => (v == null || v === '' ? '' : String(v).replace('.', ','));
 const priceForm = (p: any): PriceForm => ({
   modo: p?.modo === 'chapa' ? 'chapa' : 'm2', valor: nstr(p?.valor), margem: nstr(p?.margem), perda: nstr(p?.perda),
-  fita: nstr(p?.fita), fitaUn: p?.fitaUn === 'rolo' ? 'rolo' : 'm', rolo: nstr(p?.rolo ?? 50), margemFita: nstr(p?.margemFita),
+  fitaUn: p?.fitaUn === 'rolo' ? 'rolo' : 'm', rolo: nstr(p?.rolo ?? 50), margemFita: nstr(p?.margemFita),
+  acr045: nstr(p?.acr045), acr10: nstr(p?.acr10),
+  ...(Object.fromEntries(FITAS.map((w) => [`f${w}`, nstr(p?.fitas?.[w])])) as Record<FitaK, string>),
 });
 const pnum = (v: string) => (v.trim() === '' ? null : Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v));
 /** Para a API: null quando nada foi preenchido. */
 export const priceBody = (p: PriceForm) => {
-  const o = { modo: p.modo, valor: pnum(p.valor), margem: pnum(p.margem), perda: pnum(p.perda), fita: pnum(p.fita), fitaUn: p.fitaUn, rolo: pnum(p.rolo), margemFita: pnum(p.margemFita) };
-  return [o.valor, o.margem, o.perda, o.fita, o.margemFita].every((x) => x == null) ? null : o;
+  const fitas = Object.fromEntries(FITAS.map((w) => [w, pnum(p[`f${w}`])]).filter(([, v]) => v != null));
+  const o = {
+    modo: p.modo, valor: pnum(p.valor), margem: pnum(p.margem), perda: pnum(p.perda), fitas, fitaUn: p.fitaUn, rolo: pnum(p.rolo),
+    margemFita: pnum(p.margemFita), acr045: pnum(p.acr045), acr10: pnum(p.acr10),
+  };
+  return [o.valor, o.margem, o.perda, o.margemFita, o.acr045, o.acr10].every((x) => x == null) && !Object.keys(fitas).length ? null : o;
 };
 const sheetArea = (m: any) => {
   const s = m?.sheetFormats?.[0];
@@ -110,8 +118,11 @@ function PriceFields({ p, set, area }: { p: PriceForm; set: (p: PriceForm) => vo
         {i('margem', 'Margem de lucro (%)', 'ex.: 200')}
         {i('perda', 'Desperdício (%)', 'o da calculadora')}
       </div>
+      <div className="mt-fitas-h">Fita de borda deste material: valor {p.fitaUn === 'rolo' ? 'do rolo' : 'do metro'} por largura (R$)</div>
+      <div className="row">
+        {FITAS.map((w) => <Fragment key={w}>{i(`f${w}`, `Fita ${w} mm`, '', 90)}</Fragment>)}
+      </div>
       <div className="row" style={{ marginTop: 8 }}>
-        {i('fita', p.fitaUn === 'rolo' ? 'Fita: valor do rolo (R$)' : 'Fita: valor do metro (R$)', 'ex.: 2,90')}
         <label className="f" style={{ flex: '1 1 120px' }}>Fita por
           <select value={p.fitaUn} onChange={(e) => set({ ...p, fitaUn: e.target.value as PriceForm['fitaUn'] })}>
             <option value="m">metro</option>
@@ -120,10 +131,12 @@ function PriceFields({ p, set, area }: { p: PriceForm; set: (p: PriceForm) => vo
         </label>
         {p.fitaUn === 'rolo' && i('rolo', 'Metros no rolo', '50', 100)}
         {i('margemFita', 'Margem da fita (%)', 'ex.: 200')}
+        {i('acr045', 'Acréscimo fita 0,45 mm (%)', '', 110)}
+        {i('acr10', 'Acréscimo fita 1,0 mm (%)', '', 110)}
       </div>
       <p className="muted small" style={{ margin: '6px 0 0' }}>
         {sum ? <b>{sum}. </b> : null}
-        Usado no orçamento "Calcular por módulos": ao escolher este material, a chapa e a fita já vêm com estes valores. Margem 200% = vende por 3 vezes o valor. Margem vazia = usa o fator de venda.
+        Usado no orçamento "Calcular por módulos": ao escolher este material, a chapa e a fita já vêm com estes valores. A largura da fita sai da espessura da chapa (15 mm usa 19, 18 mm usa 22) ou da escolhida no orçamento. Margem 200% = vende por 3 vezes o valor. Margem vazia = usa o fator de venda.
       </p>
     </div>
   );
@@ -133,7 +146,7 @@ function PriceFields({ p, set, area }: { p: PriceForm; set: (p: PriceForm) => vo
  * Aba "Preços": preço de todos os materiais numa tabela, para preencher rápido.
  * A linha "Aplicar em todos" copia só os campos preenchidos nela para os materiais mostrados.
  */
-const NUMS = ['valor', 'margem', 'perda', 'fita', 'rolo', 'margemFita'] as const;
+const NUMS = ['valor', 'margem', 'perda', ...FITAS.map((w) => `f${w}` as FitaK), 'rolo', 'margemFita', 'acr045', 'acr10'] as const;
 function PriceTable({ items, onSaved }: { items: any[]; onSaved: () => void }) {
   const [rows, setRows] = useState<Record<string, PriceForm>>({});
   const [all, setAll] = useState<PriceForm>(priceForm({ rolo: '' }));
@@ -158,7 +171,7 @@ function PriceTable({ items, onSaved }: { items: any[]; onSaved: () => void }) {
       const r = { ...next[m.id] };
       NUMS.forEach((k) => { if (all[k].trim()) r[k] = all[k]; });
       if (all.valor.trim()) r.modo = all.modo;
-      if (all.fita.trim()) r.fitaUn = all.fitaUn;
+      if (FITAS.some((w) => all[`f${w}`].trim())) r.fitaUn = all.fitaUn;
       next[m.id] = r;
     }
     setRows(next);
@@ -189,12 +202,14 @@ function PriceTable({ items, onSaved }: { items: any[]; onSaved: () => void }) {
       <td className="num">{cell(p, set, 'valor', isAll ? '' : '0,00')}</td>
       <td className="num">{cell(p, set, 'margem', isAll ? '' : 'fator')}</td>
       <td className="num">{cell(p, set, 'perda', isAll ? '' : 'padrão')}</td>
-      <td className="num">{cell(p, set, 'fita')}</td>
+      {FITAS.map((w) => <td key={w} className="num">{cell(p, set, `f${w}`)}</td>)}
       <td>
         <select value={p.fitaUn} onChange={(e) => set({ ...p, fitaUn: e.target.value as PriceForm['fitaUn'] })}><option value="m">metro</option><option value="rolo">rolo</option></select>
         {p.fitaUn === 'rolo' && <> {cell(p, set, 'rolo', 'm no rolo')}</>}
       </td>
       <td className="num">{cell(p, set, 'margemFita', isAll ? '' : 'fator')}</td>
+      <td className="num">{cell(p, set, 'acr045')}</td>
+      <td className="num">{cell(p, set, 'acr10')}</td>
     </>
   );
   return (
@@ -204,7 +219,7 @@ function PriceTable({ items, onSaved }: { items: any[]; onSaved: () => void }) {
       </p>
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
         <table className="mt-ptable">
-          <thead><tr><th></th><th>Material</th><th>Chapa</th><th className="num">Valor (R$)</th><th className="num">Margem %</th><th className="num">Desperdício %</th><th className="num">Fita (R$)</th><th>Fita por</th><th className="num">Margem fita %</th><th className="num">Chapa sai</th></tr></thead>
+          <thead><tr><th></th><th>Material</th><th>Chapa</th><th className="num">Valor (R$)</th><th className="num">Margem %</th><th className="num">Desperdício %</th>{FITAS.map((w) => <th key={w} className="num">Fita {w}</th>)}<th>Fita por</th><th className="num">Margem fita %</th><th className="num">+ fita 0,45 %</th><th className="num">+ fita 1,0 %</th><th className="num">Chapa sai</th></tr></thead>
           <tbody>
             <tr className="mt-pall">
               <td></td>

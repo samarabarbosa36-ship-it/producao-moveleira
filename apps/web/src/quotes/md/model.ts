@@ -4,11 +4,15 @@
  * As contas e os textos da proposta seguem as mesmas regras do app original.
  */
 
+import type { CalcAmb, CalcCfg } from '../calc/calcModel';
+
 export type Porta = { tipo: string; mat: string; acab: string; dob: string; amort: boolean; acess: string };
 export type Acc = { n: string; v: string; q: string };
 export type Item = {
   amb: string; fita: string; ext: string; exts?: string[]; int: string; pad: string; portas: Porta[]; gavs: string[]; puxs: string[];
   accs?: Acc[]; led: string; ext2: string; valor: string; acr: string;
+  /** Módulos da calculadora (quando o valor saiu de "Calcular por módulos"). */
+  calc?: CalcAmb; calcCusto?: number;
 };
 export type Mom = { m: string; t: string; v: string; n: string };
 export type Pag = { nome: string; desc: string; ent?: string; parc?: string; meio?: string; tipo?: 'custom'; moms?: Mom[] };
@@ -23,6 +27,8 @@ export type Doc = {
 export type Options = {
   ext: string[]; pad: string[]; pux: string[]; acc: { n: string; v: string }[]; alu: string[]; pay: Pag[]; prz: string[];
   hdr: string; logo?: string; logoLight?: string; ct?: unknown;
+  /** Preços e fator da calculadora por módulos. */
+  calc?: Partial<CalcCfg>;
 };
 
 export const NEN = 'Nenhum';
@@ -79,7 +85,7 @@ export function withDefaults(o: Partial<Options> | null | undefined): Options {
   const x = (o ?? {}) as Partial<Options>;
   return {
     ext: x.ext ?? DEFAULT_OPTIONS.ext, pad: x.pad ?? DEFAULT_OPTIONS.pad, pux: x.pux ?? DEFAULT_OPTIONS.pux, acc: x.acc ?? [], alu: x.alu ?? [],
-    pay: x.pay ?? DEFAULT_OPTIONS.pay, prz: x.prz ?? DEFAULT_OPTIONS.prz, hdr: x.hdr || DEFAULT_OPTIONS.hdr, logo: x.logo, logoLight: x.logoLight, ct: x.ct,
+    pay: x.pay ?? DEFAULT_OPTIONS.pay, prz: x.prz ?? DEFAULT_OPTIONS.prz, hdr: x.hdr || DEFAULT_OPTIONS.hdr, logo: x.logo, logoLight: x.logoLight, ct: x.ct, calc: x.calc,
   };
 }
 

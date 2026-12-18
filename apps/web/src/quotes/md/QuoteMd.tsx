@@ -9,13 +9,15 @@ import { useMeta } from '../../crm/common';
 import { QUOTE_STATUS, Quote, QuoteConfig } from '../Quotes';
 import { Decide, DinaboxPick } from '../QuoteEditor';
 import { fileName, makePdf, makeXlsx, printSheets, saveFile } from './files';
-import { Doc, fd, fromItems, Item, nDoc, nIt, nVer, Options, Pag, plain, R, toItems, tot, uid, waLink, withDefaults } from './model';
+import { Doc, fd, fromItems, INT0, Item, nDoc, nIt, nVer, Options, Pag, plain, R, toItems, tot, uid, waLink, withDefaults } from './model';
 import { ItemCard, PayEditor } from './Parts';
 import { Head, Proposal } from './Proposal';
 import { Settings } from './Settings';
 import { Contract, CtPatch } from './Contract';
 import { Accessories } from './Accessories';
 import type { Template } from './contratoModel';
+import { Calculator } from '../calc/Calculator';
+import { withCfg } from '../calc/calcModel';
 import '@fontsource/raleway/300.css';
 import '@fontsource/raleway/400.css';
 import '@fontsource/raleway/500.css';
@@ -57,6 +59,7 @@ export default function QuoteMd() {
   const [armV, setArmV] = useState(false);
   const [ct, setCt] = useState<null | 'q' | 'tpl'>(null);
   const [acc, setAcc] = useState(false);
+  const [calcAt, setCalcAt] = useState<number | 'new' | null>(null);
   const ctTimer = useRef<number | undefined>(undefined);
   const paper = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -255,10 +258,12 @@ export default function QuoteMd() {
                 set={(p) => setItems(v.items.map((x, k) => (k === i ? { ...x, ...p } : x)))}
                 move={(dd) => { const L = [...v.items]; const j = i + dd; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; setItems(L); }}
                 dup={() => { const L = [...v.items]; L.splice(i + 1, 0, clone(it)); setItems(L); }}
-                del={() => { const L = v.items.filter((_, k) => k !== i); setItems(L.length ? L : [nIt(o)]); }} />
+                del={() => { const L = v.items.filter((_, k) => k !== i); setItems(L.length ? L : [nIt(o)]); }}
+                onCalc={() => setCalcAt(i)} />
             ))}
             <div className="mdq-bt" style={{ marginBottom: 12 }}>
               <button className="primary" style={{ flex: 1 }} onClick={() => setItems([...v.items, nIt(o)])}>Adicionar ambiente</button>
+              <button onClick={() => setCalcAt('new')}>Calcular por módulos</button>
               <button onClick={() => setDina(true)}>Trazer do Dinabox</button>
             </div>
 
@@ -294,6 +299,25 @@ export default function QuoteMd() {
       {ct && <Contract mode={ct} d={d} cliente={cliente} o={o} head={head} say={say} save={saveCt}
         openTpl={ct === 'q' ? () => setCt('tpl') : undefined}
         saveTpl={(t: Template) => saveOptions({ ...o, ct: t })} onClose={() => setCt(null)} />}
+      {calcAt !== null && (() => {
+        const cur = calcAt === 'new' ? undefined : v.items[calcAt];
+        return <Calculator amb={cur?.amb ?? ''} start={cur?.calc} cfg={withCfg(o.calc)} onCfg={(c) => saveOptions({ ...o, calc: c })} onClose={() => setCalcAt(null)}
+          onApply={(r) => {
+            setCalcAt(null);
+            const p: Partial<Item> = {
+              amb: r.amb.trim() || cur?.amb || '', calc: r.calc, calcCusto: r.custo, valor: r.venda.toFixed(2).replace('.', ','), ext2: r.resumo,
+              // A proposta já escreve "MDF" antes do acabamento: tira do nome do material para não repetir.
+              ...(r.matExt ? { ext: r.matExt.replace(/^mdf\s+/i, ''), int: r.matInt && r.matInt !== r.matExt ? r.matInt.replace(/^mdf\s+/i, '') : INT0 } : {}),
+            };
+            if (cur) setItems(v.items.map((x, k) => (k === calcAt ? { ...x, ...p } : x)));
+            else {
+              const it: Item = { ...nIt(o), ...p };
+              const empty = v.items.length === 1 && !v.items[0].amb && !v.items[0].valor;
+              setItems(empty ? [it] : [...v.items, it]);
+            }
+            say('Valor calculado incluído no orçamento');
+          }} />;
+      })()}
       {dina && <DinaboxPick codes={q.dinaboxCodes} onClose={() => setDina(false)} onAdd={(r, useRef) => {
         setDina(false);
         const it: Item = { ...nIt(o), amb: r.title, ext2: r.description.replace(/\s*\n\s*/g, ' - '), valor: useRef ? String(r.reference.total).replace('.', ',') : '' };

@@ -77,6 +77,34 @@ export class QuotesService {
    * Com empresa do CRM escolhida, o cabeçalho é o dela (se já foi preenchido; senão o geral com o nome dela).
    * Os textos padrão (validade, prazo, pagamento) são os mesmos para todas.
    */
+  /** Custos cadastrados que a calculadora por módulos usa: chapas (Materiais) e itens comprados com custo (Estoque). */
+  async precos() {
+    const [mats, prods] = await Promise.all([
+      this.prisma.material.findMany({
+        where: { active: true },
+        select: { id: true, name: true, manufacturer: true, thicknessMm: true, costPerSheet: true, sheetFormats: { where: { active: true }, select: { lengthMm: true, widthMm: true } } },
+        orderBy: [{ name: 'asc' }, { thicknessMm: 'asc' }],
+      }),
+      this.prisma.product.findMany({
+        where: { active: true, kind: 'COMPRADO', cost: { gt: 0 } },
+        select: { id: true, code: true, name: true, unit: true, category: true, cost: true },
+        orderBy: { name: 'asc' },
+        take: 5000,
+      }),
+    ]);
+    return {
+      materials: mats.map((m) => {
+        const f = m.sheetFormats[0];
+        return {
+          id: m.id, name: m.name, manufacturer: m.manufacturer, thicknessMm: Number(m.thicknessMm),
+          costPerSheet: m.costPerSheet == null ? null : Number(m.costPerSheet),
+          sheetLengthMm: f ? Number(f.lengthMm) : 2750, sheetWidthMm: f ? Number(f.widthMm) : 1840,
+        };
+      }),
+      products: prods.map((p) => ({ id: p.id, code: p.code, name: p.name, unit: p.unit, category: p.category, cost: Number(p.cost) })),
+    };
+  }
+
   async config(co: string | null = null) {
     const rows = await this.prisma.appSetting.findMany({ where: { key: { in: [COMPANY_KEY, DEFAULTS_KEY, OPTIONS_KEY] } } });
     const get = <T>(k: string, empty: T) => ({ ...empty, ...((rows.find((r) => r.key === k)?.value as object) ?? {}) }) as T;

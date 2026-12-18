@@ -1883,3 +1883,14 @@ a.btn.small { padding: 4px 10px; font-size: calc(13px * var(--fs)); }
 :root[data-theme="dark"] .badge.warn { background: #854d0e; color: #fff; }
 :root[data-theme="dark"] .badge.ok { background: #166534; color: #fff; }
 :root[data-theme="dark"] .col-add:hover:not(:disabled) { background: #243044; color: #fff; }
+
+/* ===== Avisos no celular (notificações) ===== */
+.push-banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+.push-banner-ico { font-size: calc(26px * var(--fs)); }
+.push-banner-txt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; }
+.push-banner-txt b { font-size: calc(15px * var(--fs)); }
+.push-banner-txt span { color: var(--muted); font-size: calc(13px * var(--fs)); }
+.push-banner-txt .push-banner-err { color: var(--err); }
+.m-push { padding: 10px 12px 0; }
+.m-push:empty { display: none; }
+.push-card .big-btn { font-size: calc(16px * var(--fs)); padding: 12px 18px; }

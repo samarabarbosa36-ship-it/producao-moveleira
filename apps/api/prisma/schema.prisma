@@ -71,6 +71,7 @@ model User {
   quotesCreated      Quote[]                @relation("QuoteCreatedBy")
   scheduleFiles      ScheduleFile[]         @relation("ScheduleFileBy")
   companyAccess      CompanyAccess[]
+  pushSubscriptions  PushSubscription[]
 }
 
 model AuditLog {
@@ -1767,4 +1768,21 @@ model LotProject {
 
   @@id([lotId, projectId])
   @@index([projectId])
+}
+
+/**
+ * Celular/computador que aceitou receber notificações (Web Push). Um usuário pode ter vários aparelhos.
+ */
+model PushSubscription {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String    @unique
+  p256dh    String
+  auth      String
+  device    String?
+  createdAt DateTime  @default(now())
+  lastOkAt  DateTime?
+
+  @@index([userId])
 }

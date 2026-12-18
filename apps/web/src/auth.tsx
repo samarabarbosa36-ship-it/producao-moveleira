@@ -1,4 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { pushOnLogout } from './push';
 import { api, getToken, setToken } from './api';
 
 export interface Me {
@@ -52,8 +53,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await load();
   };
   const logout = () => {
-    setToken(null);
-    setMe(null);
+    // Este aparelho para de receber os avisos de quem saiu (precisa do login para avisar o servidor).
+    void pushOnLogout().finally(() => {
+      setToken(null);
+      setMe(null);
+    });
   };
   const can = (p: string) => !!me?.permissions.includes(p);
 

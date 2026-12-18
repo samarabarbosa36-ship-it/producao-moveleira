@@ -10,6 +10,8 @@ import { AuditService } from './common/audit.service';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthController } from './auth/auth.controller';
 import { UploadsController } from './uploads/uploads.controller';
+import { PushController } from './common/push.controller';
+import { PushService } from './common/push.service';
 import { UsersController } from './users/users.controller';
 import { MaterialsController } from './materials/materials.controller';
 import { ProjectsController } from './projects/projects.controller';
@@ -81,11 +83,11 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
   controllers: [
     DocumentsController,
     MeasureController,
-    AuthController, UploadsController, UsersController, MaterialsController, ProjectsController, LotsController,
+    AuthController, UploadsController, PushController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, TvController, CutPlansController,
     OffcutsController, LabelsController, MachinesController, CamController, AspireController, DamagesController, TicketsController, OtherSideController,
     CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, CompaniesController, AgendaController, ProjectCancelController, ServiceCaseController, ManualLotController, OverviewController, ReportsController, PurchasesController, PayablesController, QuotesController,
   ],
-  providers: [PrismaService, AuditService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, ManualLotService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, CompaniesService, AgendaService, ProjectCancelService, ServiceCaseService, OverviewService, ReportsService, PurchasesService, PayablesService, QuotesService, TvService, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_INTERCEPTOR, useClass: UploadCleanupInterceptor }],
+  providers: [PrismaService, AuditService, PushService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, ManualLotService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, CompaniesService, AgendaService, ProjectCancelService, ServiceCaseService, OverviewService, ReportsService, PurchasesService, PayablesService, QuotesService, TvService, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_INTERCEPTOR, useClass: UploadCleanupInterceptor }],
 })
 export class AppModule {}

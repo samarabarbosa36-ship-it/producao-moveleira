@@ -20,6 +20,7 @@ import MachineSettings from './pages/MachineSettings';
 import Damages from './pages/Damages';
 import OtherSide from './pages/OtherSide';
 import { Icon } from './icons';
+import { PushBanner } from './push';
 import LabelTemplates from './labels/LabelTemplates';
 import LabelEditor from './labels/LabelEditor';
 import LabelPrint from './labels/LabelPrint';
@@ -339,6 +340,7 @@ export default function App() {
           )}
         </aside>
       <main className="main">
+        <PushBanner />
         {current && page && (
           <div className="crumbs">{page[1] !== current.label && <><span>{current.label}</span><span aria-hidden="true">›</span></>}{isActive(page[0]) ? <b>{page[1]}</b> : <><Link to={page[0]}>{page[1]}</Link><span aria-hidden="true">›</span><b>Detalhe</b></>}</div>
         )}

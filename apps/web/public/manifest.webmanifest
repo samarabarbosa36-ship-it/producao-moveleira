@@ -1,7 +1,7 @@
 {
   "name": "Paracatu Madeiras Production",
   "short_name": "Paracatu",
-  "start_url": "/celular",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f4f5f7",

@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators'
 import { diskUpload, originalName } from '../common/file-storage';
 import { assertNewCard, BoardService, moneyOf } from '../board/board.service';
 import { phoneOf } from '../users/users.controller';
+import { CompaniesService, Empresa } from '../companies/companies';
 
 const MAX_FILES = 40;
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -26,7 +27,7 @@ function list(v: unknown, label: string, max = 40): string[] {
  */
 @Controller('medicao')
 export class MeasureController {
-  constructor(private readonly prisma: PrismaService, private readonly board: BoardService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly board: BoardService, private readonly audit: AuditService, private readonly companies: CompaniesService) {}
 
   /** Projetistas, vendedores e as listas "Projeto de venda" do quadro. */
   @Get('opcoes')
@@ -45,12 +46,13 @@ export class MeasureController {
   /** Busca de clientes já cadastrados (CRM) para não duplicar. */
   @Get('clientes')
   @RequirePermissions('board.manage')
-  async clients(@Query('q') q = '') {
+  async clients(@Query('q') q = '', @CurrentUser() me?: AuthUser, @Empresa() e?: string | null) {
+    const co = (await this.companies.resolveOrFirst(e ?? null, me!)).id;
     const t = q.trim();
     if (t.length < 2) return [];
     const digits = t.replace(/\D/g, '');
     const rows = await this.prisma.client.findMany({
-      where: { archived: false, OR: [{ name: { contains: t, mode: 'insensitive' } }, ...(digits.length >= 4 ? [{ phone: { contains: digits } }] : [])] },
+      where: { companyId: co, archived: false, OR: [{ name: { contains: t, mode: 'insensitive' } }, ...(digits.length >= 4 ? [{ phone: { contains: digits } }] : [])] },
       orderBy: { updatedAt: 'desc' }, take: 10, select: { id: true, name: true, phone: true, city: true },
     });
     return rows;
@@ -60,7 +62,9 @@ export class MeasureController {
   @Post()
   @RequirePermissions('board.manage')
   @UseInterceptors(FilesInterceptor('files', MAX_FILES, diskUpload(MAX_FILES)))
-  async save(@Body() body: any, @UploadedFiles() files: Express.Multer.File[] = [], @CurrentUser() me: AuthUser) {
+  async save(@Body() body: any, @UploadedFiles() files: Express.Multer.File[] = [], @CurrentUser() me: AuthUser, @Empresa() e: string | null = null) {
+    // Cliente novo da medição entra no CRM da empresa escolhida (ou na primeira que a pessoa pode abrir).
+    const co = (await this.companies.resolveOrFirst(e, me)).id;
     let d: any;
     try {
       d = typeof body?.dados === 'string' ? JSON.parse(body.dados) : body ?? {};
@@ -90,9 +94,9 @@ export class MeasureController {
       if (!name) throw new BadRequestException('Informe o cliente.');
       const phone = phoneOf({ phone: d.phone ?? '' }) ?? null;
       const city = String(d.city ?? '').trim().slice(0, 80) || null;
-      const same = await this.prisma.client.findMany({ where: { archived: false, name: { equals: name, mode: 'insensitive' } }, select: { id: true, name: true, phone: true, city: true } });
+      const same = await this.prisma.client.findMany({ where: { companyId: co, archived: false, name: { equals: name, mode: 'insensitive' } }, select: { id: true, name: true, phone: true, city: true } });
       client = same.find((c) => !phone || !c.phone || c.phone === phone)
-        ?? (await this.prisma.client.create({ data: { name, phone, city, sellerId, source: 'Medição', createdById: me.id }, select: { id: true, name: true, phone: true, city: true } }));
+        ?? (await this.prisma.client.create({ data: { companyId: co, name, phone, city, sellerId, source: 'Medição', createdById: me.id }, select: { id: true, name: true, phone: true, city: true } }));
     }
 
     const columns = await this.saleColumns();

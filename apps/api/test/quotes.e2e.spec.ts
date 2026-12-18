@@ -7,6 +7,7 @@ import { execSync } from 'child_process';
 import { join } from 'path';
 import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
+import { PARACATU } from './company';
 import { PrismaClient } from '@prisma/client';
 
 const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
@@ -33,7 +34,7 @@ describe('Orçamentos (banco real)', () => {
     prisma = new PrismaClient({ datasources: { db: { url: TEST_DB } } });
     const hash = await bcrypt.hash('senha-forte-1', 4);
     for (const [k, role] of [['adm', 'ADMIN'], ['alm', 'ALMOXARIFE'], ['ven', 'VENDEDOR']] as const) {
-      await prisma.user.create({ data: { email: `${k}@teste`, name: k, role, passwordHash: hash } });
+      await prisma.user.create({ data: { email: `${k}@teste`, name: k, role, passwordHash: hash, companyAccess: { create: { companyId: PARACATU } } } });
     }
     const { AppModule } = await import('../src/app.module');
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -53,12 +54,12 @@ describe('Orçamentos (banco real)', () => {
   });
 
   const api = () => request(app.getHttpServer());
-  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}` });
+  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}`, 'x-empresa': PARACATU });
 
   it('monta, envia, aprova e leva o valor ao projeto e ao CRM', async () => {
     const adm = await prisma.user.findFirstOrThrow({ where: { email: 'adm@teste' } });
     const seller = await prisma.teamMember.create({ data: { name: 'Ana Maria' } });
-    const client = await prisma.client.create({ data: { name: 'Carla Souza', phone: '5538999990001', city: 'Paracatu', sellerId: seller.id } });
+    const client = await prisma.client.create({ data: { companyId: '00000000-0000-4000-8000-000000000001', name: 'Carla Souza', phone: '5538999990001', city: 'Paracatu', sellerId: seller.id } });
     const deal = await prisma.deal.create({ data: { clientId: client.id, title: 'Cozinha', stage: 'PROJETO' } });
     const col = await prisma.boardColumn.create({ data: { name: 'Projeto de venda', position: 1 } });
     const card = await prisma.boardCard.create({ data: { title: 'Cozinha Carla', columnId: col.id, position: 1, clientId: client.id, dealId: deal.id, dinaboxCode: '0717815036' } });

@@ -8,6 +8,7 @@ import { join } from 'path';
 import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
+import { PARACATU } from './company';
 import { newCard } from './new-card';
 
 const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
@@ -34,7 +35,7 @@ describe('Assistência (banco real)', () => {
     prisma = new PrismaClient({ datasources: { db: { url: TEST_DB } } });
     const hash = await bcrypt.hash('senha-forte-1', 4);
     for (const [k, name, role] of [['adm', 'Michael', 'ADMIN'], ['vend', 'Rafael', 'VENDEDOR'], ['mont', 'Rian', 'OPERADOR_CNC'], ['proj', 'Samara', 'PROJETISTA']] as const) {
-      await prisma.user.create({ data: { email: `${k}@teste`, name, role, passwordHash: hash } });
+      await prisma.user.create({ data: { email: `${k}@teste`, name, role, passwordHash: hash, companyAccess: { create: { companyId: PARACATU } } } });
     }
     const { AppModule } = await import('../src/app.module');
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -54,7 +55,7 @@ describe('Assistência (banco real)', () => {
   });
 
   const api = () => request(app.getHttpServer());
-  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}` });
+  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}`, 'x-empresa': PARACATU });
 
   it('chamado pelo cartão, foto, visita na agenda, peça de reposição e pós-venda', async () => {
     await api().post('/api/board/team/varios').set(as('adm')).send({ text: 'Rafael: vendedor\nRian: montador' }).expect(201);

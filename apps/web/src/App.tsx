@@ -125,6 +125,11 @@ export default function App() {
   const loc = useLocation();
   const [moreOpen, setMoreOpenRaw] = useState(localStorage.getItem('ui.more') === '1');
   const setMoreOpen = (f: (o: boolean) => boolean) => setMoreOpenRaw((o) => { const v = f(o); localStorage.setItem('ui.more', v ? '1' : '0'); return v; });
+  // Celular: menu de gaveta (☰) e barra de módulos embaixo.
+  const [drawer, setDrawer] = useState(false);
+  const [openMod, setOpenMod] = useState<string | null>(null);
+  useEffect(() => { setDrawer(false); setOpenMod(null); }, [loc.pathname]);
+  useEffect(() => { document.body.classList.toggle('drawer-open', drawer); }, [drawer]);
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
@@ -307,7 +312,11 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <Link to={visible.find((m) => m.key === 'gestao')?.items[0][0] ?? '/'} className="topbar-brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></Link>
+        <button type="button" className="mob-menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir o menu" aria-expanded={drawer}>
+          <span aria-hidden="true">☰</span><span>Menu</span>{visible.reduce((n, m) => n + modCount(m), 0) > 0 && <span className="nav-count">{visible.reduce((n, m) => n + modCount(m), 0)}</span>}
+        </button>
+        <Link to={visible.find((m) => m.key === 'gestao')?.items[0][0] ?? '/'} className="topbar-brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div className="brand-txt"><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></Link>
+        {page && <div className="mob-page" aria-hidden="true">{page[1]}</div>}
         <nav className="mod-tabs" aria-label="Módulos">
           {visible.filter((m) => m.tab).map((m) => (
             <Link key={m.key} to={m.key === 'crm' && can('crm.view') ? '/crm/empresa' : m.items[0][0]} className={`mod-tab${current?.key === m.key ? ' active' : ''}`} aria-current={current?.key === m.key ? 'page' : undefined}>
@@ -323,6 +332,45 @@ export default function App() {
           <button onClick={logout}>Sair</button>
         </div>
       </header>
+      {drawer && (
+        <div className="mob-drawer-back" onClick={() => setDrawer(false)}>
+          <div className="mob-drawer" role="dialog" aria-label="Menu" onClick={(e) => e.stopPropagation()}>
+            <div className="mob-drawer-head">
+              <div className="mob-drawer-me"><b>{me.name}</b><span>{ROLE_LABEL[me.role] ?? me.role}</span></div>
+              <button type="button" className="mob-drawer-x" onClick={() => setDrawer(false)} aria-label="Fechar o menu">✕</button>
+            </div>
+            <div className="mob-drawer-tools">
+              <ThemeToggle />
+              <FontSize />
+              <button onClick={logout}>Sair</button>
+            </div>
+            <nav className="mob-drawer-nav" aria-label="Menu">
+              {visible.map((m) => {
+                const open = (openMod ?? current?.key) === m.key;
+                return (
+                  <div key={m.key} className={`mob-mod${open ? ' open' : ''}`}>
+                    <button type="button" className="mob-mod-head" onClick={() => setOpenMod(open ? '' : m.key)} aria-expanded={open}>
+                      <Icon name={m.icon} /><span>{m.label}</span>{modCount(m) > 0 && <span className="nav-count">{modCount(m)}</span>}<span className="mob-mod-arrow" aria-hidden="true">{open ? '▴' : '▾'}</span>
+                    </button>
+                    {open && m.items.map(([to, label]) => (
+                      <Link key={to} to={to} className={isActive(to) ? 'active' : ''} onClick={() => setDrawer(false)}>
+                        <span className="nav-ico" aria-hidden="true">{NAV_ICON[to] ?? '•'}</span><span>{label}</span>{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}
+                      </Link>
+                    ))}
+                  </div>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      )}
+      <nav className="mob-tabbar" aria-label="Módulos">
+        {visible.filter((m) => m.tab).map((m) => (
+          <Link key={m.key} to={m.key === 'crm' && can('crm.view') ? '/crm/empresa' : m.items[0][0]} className={current?.key === m.key ? 'active' : ''}>
+            <Icon name={m.icon} /><span>{m.key === 'gestao' ? 'Gestão' : m.label}</span>{modCount(m) > 0 && <span className="nav-count">{modCount(m)}</span>}
+          </Link>
+        ))}
+      </nav>
       <div className="layout">
         <aside className="sidebar">
           {current && (

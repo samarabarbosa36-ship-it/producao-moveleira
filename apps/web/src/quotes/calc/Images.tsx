@@ -49,6 +49,27 @@ async function shrink(f: File, max = 1600) {
   }
 }
 
+/** Pedido em português para colar no app grátis do Gemini ou do ChatGPT, junto com a vista 3D (e a foto do ambiente). */
+export function chatPrompt(matNames: string, pedido: string, foto: boolean) {
+  return [
+    'Transforme a primeira imagem (maquete 3D de móveis planejados) em uma foto realista de ambiente, como foto profissional de projeto de interiores.',
+    'Mantenha EXATAMENTE os mesmos móveis: mesmos módulos, posições, proporções, número de portas, gavetas e prateleiras, e o mesmo ângulo da câmera. Não acrescente nem tire móveis.',
+    foto ? 'A segunda imagem é a foto do ambiente real do cliente: coloque os móveis nesse ambiente, respeitando paredes, piso, luz e perspectiva.' : 'Crie em volta um ambiente moderno, limpo e bem iluminado (paredes, piso, luz natural suave).',
+    matNames ? `Acabamentos em MDF: ${matNames}. Use as texturas da maquete como referência de cor e madeira.` : 'Use as texturas da maquete como referência de cor e madeira.',
+    'Materiais realistas, sombras suaves, muitos detalhes. Sem texto, sem marca d\'água, sem pessoas.',
+    pedido.trim() ? `Pedido do vendedor: ${pedido.trim()}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+function download(data: string, name: string) {
+  const a = document.createElement('a');
+  a.href = data;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 /**
  * Aba "Imagens" da calculadora: vista 3D dos módulos, foto realista pela IA (com a foto do ambiente, se tiver)
  * e as imagens que já vão no orçamento.
@@ -64,6 +85,8 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
   const [res, setRes] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(false);
   const urls = useImgUrls(imgs.map((x) => x.id));
 
   async function keep(data: string, kind: '3d' | 'ia') {
@@ -84,7 +107,12 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
     try {
       const r = await api.post<{ data: string }>('/orcamentos/ia/imagem', { base, foto, pedido, materiais: matNames });
       setRes(r.data);
-    } catch (x) { setErr((x as Error).message); } finally { setBusy(''); }
+    } catch (x) {
+      const m = (x as Error).message;
+      setErr(/quota|free.?tier|billing/i.test(m)
+        ? 'O Google não liberou: a conta da chave está no plano grátis, que não gera imagem pela API. Ligue o faturamento no Google AI Studio (centavos por imagem) ou use o caminho “Grátis” ao lado.'
+        : m);
+    } finally { setBusy(''); }
   }
 
   return (
@@ -97,24 +125,44 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
       {!readOnly && (
         <section className="calc-ai">
           <h3>Foto realista por IA</h3>
-          {ai.data && !ai.data.configured ? (
-            <p className="calc-warn">A IA de imagem ainda não está ligada. {can('board.setup') ? 'Cole a chave do Google em Configurações › IA de imagem (botão Configurações do orçamento).' : 'Peça a um administrador para colar a chave do Google em Configurações do orçamento.'}</p>
-          ) : (
-            <>
-              <p className="muted small">A IA usa a vista 3D acima (gire até o ângulo que quiser antes de gerar) e mantém os módulos e as medidas. Se mandar uma foto do ambiente do cliente, ela coloca os móveis nessa foto. Cada imagem gerada é cobrada pelo Google (centavos).</p>
-              <div className="calc-ai-row">
-                <div>
-                  <b className="mdq-lb">Foto do ambiente (opcional)</b>
-                  {foto ? <div className="calc-thumb"><img src={foto} alt="Foto do ambiente" /><button className="mini" onClick={() => setFoto(null)}>tirar</button></div>
-                    : <label className="btn small">Escolher foto<input type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setFoto(await shrink(f)); } catch (x) { setErr((x as Error).message); } }} /></label>}
-                </div>
-                <label className="mdq-l" style={{ flex: 1 }}>O que mais a IA deve fazer (opcional)
-                  <textarea value={pedido} onChange={(e) => setPedido(e.target.value)} placeholder="Ex.: piso porcelanato claro, parede cinza, iluminação de fim de tarde, bancada de quartzo branco" />
-                </label>
+          <p className="muted small">A IA usa a vista 3D acima (gire até o ângulo que quiser antes) e mantém os módulos e as medidas. Se tiver uma foto do ambiente do cliente, ela coloca os móveis nessa foto.</p>
+          <div className="calc-ai-row">
+            <div>
+              <b className="mdq-lb">Foto do ambiente (opcional)</b>
+              {foto ? <div className="calc-thumb"><img src={foto} alt="Foto do ambiente" /><button className="mini" onClick={() => setFoto(null)}>tirar</button></div>
+                : <label className="btn small">Escolher foto<input type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { setFoto(await shrink(f)); } catch (x) { setErr((x as Error).message); } }} /></label>}
+            </div>
+            <label className="mdq-l" style={{ flex: 1 }}>O que mais a IA deve fazer (opcional)
+              <textarea value={pedido} onChange={(e) => setPedido(e.target.value)} placeholder="Ex.: piso porcelanato claro, parede cinza, iluminação de fim de tarde, bancada de quartzo branco" />
+            </label>
+          </div>
+          <div className="calc-ai-ways">
+            <div className="calc-ai-way">
+              <b>Automática (dentro do sistema)</b>
+              <span className="muted small">Usa a IA do Google com a chave da empresa. Cobrada pelo Google, centavos por imagem.</span>
+              {ai.data && !ai.data.configured
+                ? <span className="calc-warn">Ainda não ligada. {can('board.setup') ? 'Cole a chave do Google em Configurações do orçamento › IA de imagem.' : 'Peça a um administrador para cadastrar a chave do Google.'}</span>
+                : <button className="primary" disabled={!a.mods.length || !!busy} onClick={gerar}>{busy === 'ia' ? 'Gerando… (pode levar até 1 minuto)' : 'Gerar foto realista'}</button>}
+            </div>
+            <div className="calc-ai-way">
+              <b>Grátis (no app do Gemini ou ChatGPT)</b>
+              <span className="muted small">1) Clique em “Usar IA grátis”: baixa a vista 3D{foto ? ' e a foto do ambiente' : ''}, copia o pedido e abre o Gemini. 2) Lá, anexe {foto ? 'as imagens baixadas' : 'a imagem baixada'}, cole o pedido (Ctrl+V) e envie. 3) Baixe a foto que sair e clique em “Enviar foto pronta”.</span>
+              <div className="mdq-bt">
+                <button disabled={!a.mods.length} onClick={async () => {
+                  const base = v3.current?.snapshot();
+                  if (!base) return;
+                  download(base, 'vista-3d.jpg');
+                  if (foto) download(foto, 'foto-do-ambiente.jpg');
+                  try { await navigator.clipboard.writeText(chatPrompt(matNames, pedido, !!foto)); setCopied(true); } catch { setCopied(false); setShowPrompt(true); }
+                  window.open('https://gemini.google.com/app', '_blank', 'noopener');
+                }}>Usar IA grátis</button>
+                <label className="btn">{busy === 'keep-ia' ? 'Guardando…' : 'Enviar foto pronta'}<input type="file" accept="image/*" hidden disabled={!!busy} onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { await keep(await shrink(f, 2048), 'ia'); } catch (x) { setErr((x as Error).message); } }} /></label>
+                <button className="mini" onClick={() => setShowPrompt(!showPrompt)}>{showPrompt ? 'esconder pedido' : 'ver pedido'}</button>
               </div>
-              <button className="primary" disabled={!a.mods.length || !!busy} onClick={gerar}>{busy === 'ia' ? 'Gerando… (pode levar até 1 minuto)' : 'Gerar foto realista'}</button>
-            </>
-          )}
+              {copied && <span className="small" style={{ color: 'var(--ok, #15803d)' }}>Pedido copiado. Cole no Gemini com Ctrl+V.</span>}
+              {showPrompt && <textarea className="calc-prompt" readOnly value={chatPrompt(matNames, pedido, !!foto)} onFocus={(e) => e.target.select()} />}
+            </div>
+          </div>
           {res && (
             <div className="calc-ai-res">
               <img src={res} alt="Foto realista gerada pela IA" />

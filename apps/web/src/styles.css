@@ -2244,3 +2244,8 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .mdq-paper .mdq-pic img { display: block; width: 100%; max-height: 560px; object-fit: contain; border: 1px solid #737373; }
 .mdq-paper .mdq-pic-t { font-family: "Marcellus SC", Georgia, serif; letter-spacing: .03em; margin-bottom: 4px; }
 .mdq-paper .mdq-pic-n { font-size: 9px; color: #666; margin-top: 3px; }
+.calc-ai-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.calc-ai-way { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; }
+.calc-prompt { width: 100%; min-height: 140px; font-size: calc(12px * var(--fs)); }
+@media (max-width: 900px) { .calc-ai-ways { grid-template-columns: 1fr; } }
+.calc-ai label.btn { font-size: calc(14px * var(--fs)); padding: 6px 12px; }

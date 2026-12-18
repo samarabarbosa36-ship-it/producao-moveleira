@@ -77,9 +77,43 @@ const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor', MONTADOR: 'Montador',
 };
 
+
+// Visual fácil: ícone grande em cada item do menu e telas pouco usadas guardadas em "Mais opções".
+const NAV_ICON: Record<string, string> = {
+  '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊',
+  '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
+  '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
+  '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
+  '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
+  '/': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
+  '/avarias': '⚠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
+  '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/empresas': '🏢',
+  '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂',
+};
+const NAV_EXTRA = new Set(['/quadro/concluidos', '/quadro/arquivados', '/quadro/configurar', '/fornecedores', '/cadastro', '/lotes/manual',
+  '/usinagens-padrao', '/modelos-desenho', '/importar', '/importacoes', '/auditoria']);
+
+const FS_KEY = 'ui.fs';
+function applyFs(v: string) { document.documentElement.dataset.fs = v; }
+applyFs(localStorage.getItem(FS_KEY) ?? '2');
+
+function FontSize() {
+  const [fs, setFs] = useState(localStorage.getItem(FS_KEY) ?? '2');
+  const pick = (v: string) => { localStorage.setItem(FS_KEY, v); applyFs(v); setFs(v); };
+  return (
+    <div className="fs-pick" role="group" aria-label="Tamanho das letras" title="Tamanho das letras">
+      {[['1', 13, 'Letra normal'], ['2', 16, 'Letra grande'], ['3', 19, 'Letra muito grande']].map(([v, px, t]) => (
+        <button key={v as string} className={fs === v ? 'on' : ''} style={{ fontSize: px as number }} title={t as string} onClick={() => pick(v as string)}>A</button>
+      ))}
+    </div>
+  );
+}
+
 export default function App() {
   const { me, loading, logout, can } = useAuth();
   const loc = useLocation();
+  const [moreOpen, setMoreOpenRaw] = useState(localStorage.getItem('ui.more') === '1');
+  const setMoreOpen = (f: (o: boolean) => boolean) => setMoreOpenRaw((o) => { const v = f(o); localStorage.setItem('ui.more', v ? '1' : '0'); return v; });
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
@@ -255,6 +289,9 @@ export default function App() {
   const page = current?.items.find(([to]) => isActive(to)) ?? current?.items.filter(([to]) => prefixOf(to)).sort((a, b) => b[0].length - a[0].length)[0];
   const modCount = (m: (typeof visible)[number]) => m.items.reduce((n, [to]) => n + countOf(to), 0);
   const config = visible.find((m) => m.key === 'config');
+  const extras = current ? current.items.filter(([to]) => NAV_EXTRA.has(to)) : [];
+  const extraActive = extras.some(([to]) => isActive(to) || prefixOf(to) || countOf(to) > 0);
+  const showMore = moreOpen || extraActive;
 
   return (
     <div className="app-shell">
@@ -270,6 +307,7 @@ export default function App() {
         <div className="topbar-user">
           {config && <Link to={config.items[0][0]} className={`mod-tab mod-gear${current?.key === 'config' ? ' active' : ''}`} title="Configurações"><Icon name="maquina" /><span>Configurações</span></Link>}
           <div className="topbar-me"><div>{me.name}</div><div className="muted">{ROLE_LABEL[me.role] ?? me.role}</div></div>
+          <FontSize />
           <button onClick={logout}>Sair</button>
         </div>
       </header>
@@ -278,9 +316,14 @@ export default function App() {
           {current && (
             <nav aria-label={current.label}>
               <div className="side-title"><Icon name={current.icon} />{current.label}</div>
-              {current.items.map(([to, label]) => (
-                <NavLink key={to} to={to} end={EXACT.has(to) || to === '/lotes'} className={() => (isActive(to) ? 'active' : '')}>{label}{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
+              {current.items.filter(([to]) => !NAV_EXTRA.has(to) || showMore).map(([to, label]) => (
+                <NavLink key={to} to={to} end={EXACT.has(to) || to === '/lotes'} className={() => (isActive(to) ? 'active' : '')}><span className="nav-ico" aria-hidden="true">{NAV_ICON[to] ?? '•'}</span><span>{label}</span>{countOf(to) > 0 && <span className="nav-count">{countOf(to)}</span>}</NavLink>
               ))}
+              {extras.length > 0 && !extraActive && (
+                <button type="button" className="side-more" onClick={() => setMoreOpen((o) => !o)}>
+                  <span className="nav-ico" aria-hidden="true">{moreOpen ? '▴' : '▾'}</span>{moreOpen ? 'Menos opções' : `Mais opções (${extras.length})`}
+                </button>
+              )}
             </nav>
           )}
         </aside>

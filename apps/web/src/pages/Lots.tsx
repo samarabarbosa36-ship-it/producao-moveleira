@@ -16,6 +16,11 @@ const PHASES: { key: string; label: string; hint: string; tone: string; statuses
   { key: 'finalizado', label: 'Finalizados', hint: 'produção concluída', tone: '', statuses: ['FINALIZADO'] },
 ];
 
+const dueText = (d: string) => {
+  const n = Math.round((new Date(d).getTime() - Date.now()) / 86400000);
+  return n < 0 ? `${-n} dia(s) atrasado` : n === 0 ? 'hoje' : `em ${n} dia(s)`;
+};
+
 export default function Lots() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -51,7 +56,8 @@ export default function Lots() {
         </div>
         <div className="row" style={{ gap: 8 }}>
           {can('lots.view') && <Link className="btn" to="/usinagens-padrao">Usinagens padrão</Link>}
-          {can('lots.manual') && <Link className="btn primary" to="/lotes/manual">+ Criar lote manual</Link>}
+          {can('lots.manual') && <Link className="btn" to="/lotes/manual">+ Lote manual</Link>}
+          {can('imports.manage') && <Link className="btn primary big-btn" to="/lotes/novo">＋ Criar lote</Link>}
         </div>
       </div>
       <ErrorBox error={error} />
@@ -90,22 +96,25 @@ export default function Lots() {
         {data && (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Lote</th><th>Tipo</th><th>Projeto</th><th>Cliente</th><th>Status</th><th className="num">Peças</th><th>Materiais</th><th>Importado por</th><th>Data</th></tr></thead>
+              <thead><tr><th>Lote</th><th>Tipo</th><th>Projetos</th><th>Cliente</th><th>Status</th><th className="num">Peças</th><th>Entrega</th><th>Materiais</th><th></th></tr></thead>
               <tbody>
                 {shown!.map((l) => (
                   <tr key={l.id} className={isAvariaLot(l) ? 'lot-avaria' : ''}>
-                    <td><Link to={`/lotes/${l.id}`}><b>{l.code}</b></Link></td>
+                    <td><Link to={`/lotes/${l.id}`}><b>{l.code}</b></Link>{l.name && <div className="small">{l.name}</div>}{l._count?.reservedOffcuts > 0 && <div className="small muted">♻ {l._count.reservedOffcuts} retalho(s)</div>}</td>
                     <td>
                       <LotKindBadge lot={l} short />
                       {l.sourceLot && <div className="small muted">repõe o <Link to={`/lotes/${l.sourceLot.id}`}>lote {l.sourceLot.code}</Link></div>}
                     </td>
-                    <td><Link to={`/projetos/${l.project.id}`}>{l.project.code}</Link> <span className="muted">{l.project.name}</span></td>
+                    <td>{(l.projects?.length ? l.projects.map((x: any) => x.project) : [l.project]).map((pr: any) => <div key={pr.id}><Link to={`/projetos/${pr.id}`}>{pr.code}</Link> <span className="muted">{pr.name}</span></div>)}</td>
                     <td>{l.client}</td>
                     <td><StatusBadge status={l.status} /><ProductionLine status={l.status} events={[]} mini /></td>
                     <td className="num">{l._count.pieces}</td>
+                    <td>{l.dueDate ? <><b>{new Date(l.dueDate).toLocaleDateString('pt-BR')}</b><div className="small muted">{dueText(l.dueDate)}</div></> : <span className="muted small">criado {fmtDate(l.createdAt).slice(0, 10)}</span>}</td>
                     <td className="small">{l.materials.map((m: any) => `${m.name} (${m.pieces})`).join(', ')}</td>
-                    <td>{l.import.createdBy.name}</td>
-                    <td>{fmtDate(l.createdAt)}</td>
+                    <td className="lot-acts">
+                      <Link className="btn small" to={`/lotes/${l.id}`}>Abrir</Link>
+                      <Link className="btn small" to={`/lotes/${l.id}/plano`}>✂ Plano{l.cutPlans?.[0] ? ` v${l.cutPlans[0].version}` : ''}</Link>
+                    </td>
                   </tr>
                 ))}
                 {shown!.length === 0 && <tr><td colSpan={9} className="muted">{tipo === 'avaria' ? 'Nenhum lote de avaria.' : 'Nenhum lote encontrado.'}</td></tr>}

@@ -5,6 +5,16 @@ import { str } from '../common/http';
 import { parseJsonFile } from '../catalog/catalog.controller';
 import { DinaboxService } from './dinabox.service';
 
+/** Nome, previsão de entrega, observações e retalhos escolhidos na tela Criar lote. */
+export function lotMetaOf(body: any) {
+  const name = str(body, 'name', { max: 120 });
+  const notes = str(body, 'notes', { max: 2000 });
+  const due = typeof body?.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(body.dueDate) ? body.dueDate.slice(0, 10) : null;
+  const offcutIds = Array.isArray(body?.offcutIds) ? [...new Set(body.offcutIds.filter((x: unknown) => typeof x === 'string'))].slice(0, 200) as string[] : [];
+  return { name, notes, dueDate: due, offcutIds };
+}
+export type LotMeta = ReturnType<typeof lotMetaOf>;
+
 @Controller('dinabox')
 export class DinaboxController {
   constructor(private readonly svc: DinaboxService) {}
@@ -62,7 +72,14 @@ export class DinaboxController {
   @RequirePermissions('dinabox.import', 'imports.manage')
   lot(@Body() body: any, @CurrentUser() me: AuthUser) {
     const ids = Array.isArray(body?.projectIds) ? body.projectIds.filter((x: unknown) => typeof x === 'string').slice(0, 50) : [];
-    return this.svc.createLot(ids, str(body, 'lotCode', { required: true, max: 30 })!, me.id);
+    return this.svc.createLot(ids, str(body, 'lotCode', { required: true, max: 30 })!, me.id, lotMetaOf(body));
+  }
+
+  /** Projetos aprovados que ainda não têm lote (tela Criar lote, como o "Projetos aguardando produção" do Dinabox). */
+  @Get('aguardando')
+  @RequirePermissions('dinabox.import', 'imports.manage')
+  waiting() {
+    return this.svc.waitingProjects();
   }
 
   @Post('needs')

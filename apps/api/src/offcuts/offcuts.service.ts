@@ -49,16 +49,19 @@ const include = {
   material: { select: { id: true, code: true, name: true, thicknessMm: true } },
   sourcePlan: { select: { id: true, version: true, lotId: true } },
   createdBy: { select: { name: true } },
+  reservedLot: { select: { id: true, code: true, name: true } },
 } as const;
 
 @Injectable()
 export class OffcutsService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
-  list(q: { materialId?: string; status?: string; minLength?: string; minWidth?: string; search?: string; planId?: string }) {
+  list(q: { materialId?: string; status?: string; minLength?: string; minWidth?: string; search?: string; planId?: string; livresPara?: string }) {
     const where: Prisma.OffcutWhereInput = {};
     if (q.materialId) where.materialId = q.materialId;
     if (q.planId) where.sourcePlanId = q.planId;
+    // livresPara=<lotId>: os livres e os já reservados para esse lote (tela de escolher retalhos). livresPara=novo: só livres.
+    if (q.livresPara) where.OR = [{ reservedLotId: null }, ...(q.livresPara !== 'novo' ? [{ reservedLotId: q.livresPara }] : [])];
     if (q.status) {
       const list = q.status.split(',').filter((s) => OFFCUT_STATUSES.includes(s as OffcutStatus)) as OffcutStatus[];
       if (list.length) where.status = { in: list };
@@ -69,14 +72,14 @@ export class OffcutsService {
     if (minL > 0 || minW > 0) {
       const a = Math.max(minL || 0, minW || 0);
       const b = Math.min(minL || 0, minW || 0);
-      where.OR = [
+      where.AND = [...((where.AND as Prisma.OffcutWhereInput[]) ?? []), { OR: [
         { lengthMm: { gte: a }, widthMm: { gte: b } },
         { lengthMm: { gte: b }, widthMm: { gte: a } },
-      ];
+      ] }];
     }
     if (q.search) {
       const s = q.search.trim();
-      where.AND = [{ OR: [{ code: { contains: s, mode: 'insensitive' } }, { location: { contains: s, mode: 'insensitive' } }, { sourceLotCode: { contains: s } }] }];
+      where.AND = [...((where.AND as Prisma.OffcutWhereInput[]) ?? []), { OR: [{ code: { contains: s, mode: 'insensitive' } }, { location: { contains: s, mode: 'insensitive' } }, { sourceLotCode: { contains: s } }] }];
     }
     return this.prisma.offcut.findMany({ where, include, orderBy: [{ code: 'desc' }], take: 2000 });
   }

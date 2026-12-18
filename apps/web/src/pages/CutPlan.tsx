@@ -8,6 +8,7 @@ import { PieceModal } from './LotDetail';
 import { MachiningShapes } from '../MachiningView';
 import { faceUp } from '../faceUp';
 import GcodeModal from '../GcodeModal';
+import OffcutPicker from '../lots/OffcutPicker';
 
 const CAN_GENERATE = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
 const PLAN_STATUS: Record<string, [string, string]> = {
@@ -687,6 +688,12 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
   const [useStock, setUseStock] = useState(true);
   const [useShapes, setUseShapes] = useState(true);
   const [stock, setStock] = useState<number | null>(null);
+  // Retalhos escolhidos para este lote (os já reservados vêm marcados).
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const [pickOpen, setPickOpen] = useState(false);
+  useEffect(() => {
+    api.get<any[]>(`/offcuts?status=DISPONIVEL&livresPara=${lotId}`).then((r) => setChosen(r.filter((o) => o.reservedLot?.id === lotId).map((o) => o.id))).catch(() => setChosen([]));
+  }, [lotId]);
   // Sobra mínima padrão e "trabalhar com retalhos" vêm da máquina (Configurações).
   useEffect(() => {
     api.get<any>('/machines/default').then((m) => { setMinL(String(Number(m.minOffcutLengthMm))); setMinW(String(Number(m.minOffcutWidthMm))); setUseStock(m.useOffcuts !== false); }).catch(() => undefined);
@@ -695,11 +702,14 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [options, setOptions] = useState<any[] | null>(null);
-  const settings = { minOffcutLengthMm: minL, minOffcutWidthMm: minW, useOffcuts: useStock, useShapes };
+  const settings = { minOffcutLengthMm: minL, minOffcutWidthMm: minW, useOffcuts: useStock, useShapes, offcutIds: chosen ?? [] };
+  // Guarda a escolha no lote (o retalho fica reservado e outros lotes não usam).
+  const saveChosen = async () => { if (chosen) await api.put(`/lots/${lotId}/retalhos`, { offcutIds: chosen }); };
   const run = async (strategy?: string, alternative?: number) => {
     setBusy(true);
     setErr(null);
     try {
+      await saveChosen();
       const r = await api.post(`/lots/${lotId}/cut-plans`, { ...settings, ...(strategy ? { strategy, alternative } : {}) });
       onDone(r.id);
     } catch (e) {
@@ -761,8 +771,22 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
         Usa, de cada material, o tamanho da chapa, a margem (refilo), o kerf (fresa) e o veio. Para mudar esses valores, edite o material em <Link to="/materiais">Materiais</Link>.
         {hasPlan && ' A versão atual fica guardada no histórico.'}
       </p>
+      <div className="gen-chosen">
+        <div>
+          <b>♻ Retalhos escolhidos para este lote</b>
+          <span className="muted small" style={{ display: 'block' }}>
+            {chosen?.length ? `${chosen.length} retalho(s) marcado(s): recebem peças primeiro. O que não couber vai para chapa inteira.` : 'Nenhum. Marque retalhos específicos que você quer usar neste lote.'}
+          </span>
+        </div>
+        <button onClick={() => setPickOpen(true)} disabled={chosen === null}>{chosen?.length ? 'Trocar retalhos' : 'Escolher retalhos'}</button>
+      </div>
+      {pickOpen && chosen && (
+        <Modal title="Retalhos para este lote" onClose={() => setPickOpen(false)} wide actions={<button className="primary" onClick={() => setPickOpen(false)}>Pronto ({chosen.length})</button>}>
+          <OffcutPicker lotId={lotId} selected={chosen} onChange={setChosen} />
+        </Modal>
+      )}
       <label className="switch" style={{ margin: '8px 0 12px', display: 'block' }}>
-        <input type="checkbox" checked={useStock} onChange={(e) => setUseStock(e.target.checked)} /> <b>Usar retalhos do estoque</b>
+        <input type="checkbox" checked={useStock} onChange={(e) => setUseStock(e.target.checked)} /> <b>Usar também outros retalhos do estoque</b>
         <span className="muted small" style={{ display: 'block', marginLeft: 24 }}>
           Antes de abrir chapa nova, o sistema tenta encaixar peças nos retalhos disponíveis do mesmo material (do menor para o maior){stock !== null ? ` · ${stock} retalho(s) disponível(is) agora` : ''}.
           O retalho usado sai do estoque quando o plano é aprovado.

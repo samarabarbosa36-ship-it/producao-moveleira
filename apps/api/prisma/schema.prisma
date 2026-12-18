@@ -233,6 +233,9 @@ model Import {
   confirmedAt DateTime?
   // De onde veio a lista: null = CSV enviado, DINABOX = gerado do Dinabox, MANUAL = lote manual (peças digitadas).
   origin      String?
+  // Dados do lote escolhidos na tela "Criar lote" (nome, previsão de entrega, observações, retalhos reservados).
+  // Copiados para o lote quando a conferência é confirmada.
+  lotMeta     Json?
 
   rows ImportRow[]
   lot  Lot?
@@ -269,25 +272,31 @@ enum LotStatus {
 }
 
 model Lot {
-  id        String    @id @default(uuid())
+  id        String       @id @default(uuid())
   code      String // número do lote no Speedy
   projectId String
-  project   Project   @relation(fields: [projectId], references: [id])
+  project   Project      @relation(fields: [projectId], references: [id])
   // Todos os projetos do lote (um lote pode juntar vários; o "project" acima é o principal e também está aqui).
   projects  LotProject[]
   client    String?
-  status    LotStatus @default(IMPORTADO)
-  importId  String    @unique
-  import    Import    @relation(fields: [importId], references: [id])
+  status    LotStatus    @default(IMPORTADO)
+  importId  String       @unique
+  import    Import       @relation(fields: [importId], references: [id])
   // Copiado da importação: MANUAL = lote criado à mão (Lotes › Criar lote manual), DINABOX, ou null (CSV).
   origin    String?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  // Nome, previsão de entrega e observações (tela Criar lote, como no Dinabox).
+  name      String?
+  dueDate   DateTime?
+  notes     String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
 
-  pieces   Piece[]
-  events   LotEvent[]
-  scans    PieceScan[]
-  cutPlans CutPlan[]
+  // Retalhos escolhidos para este lote: o plano de corte usa estes primeiro.
+  reservedOffcuts Offcut[]    @relation("OffcutReservedLot")
+  pieces          Piece[]
+  events          LotEvent[]
+  scans           PieceScan[]
+  cutPlans        CutPlan[]
 
   // Lote de reposição: criado a partir de avarias de outro lote.
   sourceLotId  String?
@@ -473,6 +482,9 @@ model Offcut {
   sourceSheet   Int?
   sourceLotCode String?
   usedNote      String?
+  // Reservado para um lote (escolhido ao criar o lote ou ao gerar o plano). Outros lotes não usam sozinhos.
+  reservedLotId String?
+  reservedLot   Lot?           @relation("OffcutReservedLot", fields: [reservedLotId], references: [id], onDelete: SetNull)
   usedInSheets  CutPlanSheet[] @relation("OffcutCutFrom")
   createdById   String
   createdBy     User           @relation("OffcutCreatedBy", fields: [createdById], references: [id])
@@ -480,6 +492,7 @@ model Offcut {
   updatedAt     DateTime       @updatedAt
 
   @@index([materialId, status])
+  @@index([reservedLotId])
 }
 
 // ---------- Etiquetas ----------

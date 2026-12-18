@@ -104,7 +104,7 @@ export class QuoteImagesService {
     if (b.removeKey === true) delete next.key;
     const key = String(b.key ?? '').trim();
     if (key) {
-      if (!/^[A-Za-z0-9_\-]{20,200}$/.test(key)) throw new BadRequestException('Chave inválida: copie a chave inteira do Google AI Studio.');
+      if (!/^[A-Za-z0-9_.\-]{20,300}$/.test(key)) throw new BadRequestException('Chave inválida: copie a chave inteira do Google AI Studio.');
       next.key = key;
     }
     if (b.model !== undefined) {

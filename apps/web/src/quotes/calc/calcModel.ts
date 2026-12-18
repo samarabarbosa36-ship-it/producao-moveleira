@@ -15,7 +15,9 @@ export type MatPrice = {
 /** Preço do material (tela Materiais): chapa por m² ou por chapa + margem; fita do material por metro ou rolo + margem. */
 export type MatPricing = {
   modo: 'm2' | 'chapa'; valor: number | null; margem: number | null; perda: number | null;
-  fita: number | null; fitaUn: 'm' | 'rolo'; rolo: number | null; margemFita: number | null;
+  /** fitas = valor por largura (19, 22, 29, 35, 45, 64 mm); fita = valor único antigo (vale para qualquer largura). */
+  fitas?: Record<string, number>; fita?: number | null; fitaUn: 'm' | 'rolo'; rolo: number | null; margemFita: number | null;
+  acr045?: number | null; acr10?: number | null;
 };
 const mpOf = (m?: MatPrice) => (m && !m.source && m.pricing ? m.pricing : null);
 /** Valor da chapa pelo preço do material (null = não preenchido). */
@@ -24,12 +26,15 @@ export const chapaPorPreco = (m?: MatPrice) => {
   if (!m || !p?.valor) return null;
   return p.modo === 'chapa' ? p.valor : (p.valor * m.sheetLengthMm * m.sheetWidthMm) / 1e6;
 };
-/** Fita do material por metro (null = não preenchida). */
-export const fitaPorPreco = (m?: MatPrice) => {
+/** Fita do material por metro na largura pedida, com o acréscimo da espessura da fita (null = não preenchida). */
+export const fitaPorPreco = (m: MatPrice | undefined, larg: number, esp: FitaEsp = '') => {
   const p = mpOf(m);
-  if (!p?.fita) return null;
-  return p.fitaUn === 'rolo' ? p.fita / Math.max(1, p.rolo || 1) : p.fita;
+  const v = p?.fitas?.[String(larg)] || p?.fita;
+  if (!p || !v) return null;
+  const acr = 1 + Math.max(0, (esp === '0.45' ? p.acr045 : esp === '1.0' ? p.acr10 : 0) ?? 0) / 100;
+  return (p.fitaUn === 'rolo' ? v / Math.max(1, p.rolo || 1) : v) * acr;
 };
+export type FitaEsp = '' | '0.45' | '1.0';
 const pct = (v: number | null | undefined) => (v == null ? null : 1 + Math.max(0, v) / 100);
 export type ProdPrice = { id: string; code: string; name: string; unit: string; category: string | null; cost: number };
 export type Precos = { materials: MatPrice[]; products: ProdPrice[]; dinabox: { projects: number; lastCode: string; lastAt: string } | null };
@@ -108,7 +113,11 @@ export function withCfg(c: Partial<CalcCfg> | null | undefined): CalcCfg {
 }
 
 /** O que fica guardado no ambiente do orçamento, para abrir de novo na calculadora. */
-export type CalcAmb = { mods: Mod[]; matInt: string; matExt: string; fator?: number; extras: { n: string; v: number }[] };
+export type CalcAmb = {
+  mods: Mod[]; matInt: string; matExt: string; fator?: number; extras: { n: string; v: number }[];
+  /** Fita escolhida no orçamento: largura (0/vazio = pela espessura da chapa) e espessura da fita (acréscimo). */
+  fitaLarg?: number; fitaEsp?: FitaEsp;
+};
 
 export const TIPOS: Record<ModTipo, { nome: string; l: number; a: number; p: number; portas: number; porta: PortaTipo; gavetas: number; prateleiras: number; fundo: boolean }> = {
   balcao: { nome: 'Balcão', l: 800, a: 720, p: 550, portas: 2, porta: 'giro', gavetas: 0, prateleiras: 1, fundo: true },
@@ -293,20 +302,23 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   const restoPartes: typeof partesFita = [];
   partesFita.forEach(([mts, mat, quem]) => {
     if (mts <= 0) return;
-    const unit = fitaPorPreco(mat);
+    const w = a.fitaLarg || fitaPara(mat?.thicknessMm || esp);
+    const unit = fitaPorPreco(mat, w, a.fitaEsp ?? '');
     if (unit == null || !mat) { fitaResto += mts; restoPartes.push([mts, mat, quem]); return; }
     const q = mts * sobraFita;
     const u = r2(unit * 10000) / 10000;
-    linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${mat.name}${quem ? ` (${quem})` : ''}`, q: r2(q), un: 'metro', unit: u, total: r2(q * u), mult: 'fita', mx: pct(mpOf(mat)?.margemFita) ?? undefined });
+    const espTxt = a.fitaEsp ? ` ${a.fitaEsp.replace('.', ',')} mm` : '';
+    linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${w} mm${espTxt} ${mat.name}${quem ? ` (${quem})` : ''}`, q: r2(q), un: 'metro', unit: u, total: r2(q * u), mult: 'fita', mx: pct(mpOf(mat)?.margemFita) ?? undefined });
   });
   if (fitaResto <= 0) { /* toda a fita tem preço no material */ } else if (tab) {
     // Fita pela tabela: largura conforme a espessura da chapa de cada parte, + acréscimo da espessura da fita.
-    const acr = 1 + (tab.espFita === '0.45' ? tab.acr045 : tab.espFita === '1.0' ? tab.acr10 : 0) / 100;
+    const espF = a.fitaEsp || tab.espFita;
+    const acr = 1 + (espF === '0.45' ? tab.acr045 : espF === '1.0' ? tab.acr10 : 0) / 100;
     const partes = restoPartes;
     const porLarg = new Map<number, { m: number; quem: string[] }>();
     partes.forEach(([mts, mat, quem]) => {
       if (mts <= 0) return;
-      const w = fitaPara(mat?.thicknessMm || esp);
+      const w = a.fitaLarg || fitaPara(mat?.thicknessMm || esp);
       const cur = porLarg.get(w) ?? { m: 0, quem: [] };
       cur.m += mts;
       if (quem) cur.quem.push(quem);
@@ -316,7 +328,7 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
       const v = tab.fita[String(w)] ?? 0;
       const unit = r2((tab.fitaUn === 'rolo' ? v / Math.max(1, tab.rolo || 1) : v) * acr * 10000) / 10000;
       const q = x.m * sobraFita;
-      linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${w} mm${x.quem.length ? ` (${x.quem.join(' e ')})` : ''}${tab.espFita ? ` ${tab.espFita.replace('.', ',')} mm` : ''}`, q: r2(q), un: 'metro', unit, total: r2(q * unit), falta: !unit, mult: 'fita' });
+      linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${w} mm${x.quem.length ? ` (${x.quem.join(' e ')})` : ''}${espF ? ` ${espF.replace('.', ',')} mm` : ''}`, q: r2(q), un: 'metro', unit, total: r2(q * unit), falta: !unit, mult: 'fita' });
     });
   } else {
     add('Fita e fundo', 'fita', fitaResto * sobraFita);

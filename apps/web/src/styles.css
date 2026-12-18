@@ -2266,3 +2266,5 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .mt-pin.bad { border-color: var(--err); background: var(--err-soft); }
 .mt-pall td { background: var(--accent-soft); }
 .mt-dirty td { background: var(--warn-soft); }
+.mt-fitas-h { margin: 10px 0 2px; font-weight: 600; font-size: calc(13px * var(--fs)); }
+.mt-ptable .mt-pin { width: 64px; }

@@ -41,6 +41,7 @@ function materialData(body: any, partial: boolean) {
  * valor da chapa por m² ou por chapa, margem de lucro (%), desperdício (% ou vazio = o da calculadora),
  * fita de borda deste material por metro ou por rolo e a margem da fita. Tudo vazio = sem preço (null).
  */
+const FITAS = ['19', '22', '29', '35', '45', '64'];
 export function pricingData(p: any): Prisma.InputJsonObject | null {
   if (p === null) return null;
   if (typeof p !== 'object' || Array.isArray(p)) throw new BadRequestException('Preço do material inválido.');
@@ -55,8 +56,20 @@ export function pricingData(p: any): Prisma.InputJsonObject | null {
     modo: p.modo === 'chapa' ? 'chapa' : 'm2',
     valor: n('valor', 1e6), margem: n('margem', 10000), perda: n('perda', 500),
     fita: n('fita', 1e6), fitaUn: p.fitaUn === 'rolo' ? 'rolo' : 'm', rolo: n('rolo', 100000), margemFita: n('margemFita', 10000),
+    acr045: n('acr045', 1000), acr10: n('acr10', 1000), fitas: {} as Record<string, number>,
   };
-  if (out.valor == null && out.margem == null && out.perda == null && out.fita == null && out.margemFita == null) return null;
+  // Fita por largura (19, 22, 29, 35, 45, 64 mm), como no Dinabox.
+  if (p.fitas != null) {
+    if (typeof p.fitas !== 'object' || Array.isArray(p.fitas)) throw new BadRequestException('Fitas do material inválidas.');
+    for (const w of FITAS) {
+      const v = p.fitas[w];
+      if (v === null || v === undefined || v === '') continue;
+      const x = typeof v === 'number' ? v : Number(String(v).replace(',', '.'));
+      if (!Number.isFinite(x) || x < 0 || x > 1e6) throw new BadRequestException(`Valor inválido na fita de ${w} mm.`);
+      out.fitas[w] = Math.round(x * 10000) / 10000;
+    }
+  }
+  if ([out.valor, out.margem, out.perda, out.fita, out.margemFita, out.acr045, out.acr10].every((x) => x == null) && !Object.keys(out.fitas).length) return null;
   return out;
 }
 

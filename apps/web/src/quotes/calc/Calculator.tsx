@@ -5,6 +5,7 @@ import { ErrorBox, Loading, Modal } from '../../ui';
 import { ImagesTab, QImg } from './Images';
 import {
   CAIXA, CalcAmb, CalcCfg, calcular, FAIXAS_MDF, FITAS, Tabela, TAB0, MatPrice, Mod, ModTipo, nMod, PortaTipo, Precos, PRECO_KEYS, PRECO_LABEL, PrecoKey, precoDe, ProdPrice, R, r2, resumo, TIPOS, uid,
+  fitaPara, type FitaEsp,
 } from './calcModel';
 
 const n0 = (s: string) => { const t = String(s).trim(); const x = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return Number.isFinite(x) ? x : 0; };
@@ -31,6 +32,8 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
   const setMod = (id: string, p: Partial<Mod>) => setA({ ...a, mods: a.mods.map((m) => (m.id === id ? { ...m, ...p } : m)) });
   const mats = pr.data?.materials ?? [];
   const matName = (id: string) => mats.find((m) => m.id === id)?.name ?? '';
+  const matCaixa = mats.find((m) => m.id === (a.matInt || cfg.matInt));
+  const fitaAuto = matCaixa ? fitaPara(matCaixa.thicknessMm) : 0;
 
   return (
     <Modal title="Calcular por módulos" onClose={onClose} wide actions={<>
@@ -48,6 +51,19 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
             <label className="mdq-l">Ambiente<input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Cozinha, Quarto casal…" /></label>
             <MatSel label="Material da caixa" mats={mats} value={a.matInt} onChange={(v) => setA({ ...a, matInt: v })} />
             <MatSel label="Material das frentes (portas, gavetas, painéis)" mats={mats} value={a.matExt} onChange={(v) => setA({ ...a, matExt: v })} empty="Igual à caixa" />
+            <label className="mdq-l">Fita de borda
+              <select value={a.fitaLarg ?? 0} onChange={(e) => setA({ ...a, fitaLarg: Number(e.target.value) || undefined })}>
+                <option value={0}>Pela espessura da chapa{fitaAuto ? ` (${fitaAuto} mm)` : ''}</option>
+                {FITAS.map((w) => <option key={w} value={w}>{w} mm</option>)}
+              </select>
+            </label>
+            <label className="mdq-l">Espessura da fita
+              <select value={a.fitaEsp ?? ''} onChange={(e) => setA({ ...a, fitaEsp: (e.target.value || undefined) as FitaEsp | undefined })}>
+                <option value="">Normal (sem acréscimo)</option>
+                <option value="0.45">0,45 mm</option>
+                <option value="1.0">1,0 mm</option>
+              </select>
+            </label>
           </div>
           <div className="seg calc-tabs">
             <button className={tab === 'mods' ? 'on' : ''} onClick={() => setTab('mods')}>Módulos ({a.mods.length})</button>

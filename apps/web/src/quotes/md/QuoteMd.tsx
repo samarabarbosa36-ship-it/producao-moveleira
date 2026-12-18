@@ -14,6 +14,7 @@ import { ItemCard, PayEditor } from './Parts';
 import { Head, Proposal } from './Proposal';
 import { Settings } from './Settings';
 import { Contract, CtPatch } from './Contract';
+import { Accessories } from './Accessories';
 import type { Template } from './contract';
 import '@fontsource/raleway/300.css';
 import '@fontsource/raleway/400.css';
@@ -55,6 +56,7 @@ export default function QuoteMd() {
   const [busy, setBusy] = useState('');
   const [armV, setArmV] = useState(false);
   const [ct, setCt] = useState<null | 'q' | 'tpl'>(null);
+  const [acc, setAcc] = useState(false);
   const ctTimer = useRef<number | undefined>(undefined);
   const paper = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -190,6 +192,7 @@ export default function QuoteMd() {
         <span className="mdq-seg"><button className={view === 'ed' ? 'on' : ''} onClick={() => setView('ed')}>Editar</button><button className={view === 'pv' ? 'on' : ''} onClick={() => setView('pv')}>Prévia</button></span>
         {manage && <button onClick={() => setSettings(true)}>Configurações</button>}
         {manage && <button onClick={() => setCt('q')}>Contrato</button>}
+        <button onClick={() => setAcc(true)}>Lista de acessórios</button>
         <button onClick={async () => { try { await navigator.clipboard.writeText(text()); say('Texto copiado'); } catch { say('Não foi possível copiar'); } }}>Copiar texto</button>
         {waLink(d.contato) && <a className="btn" href={waLink(d.contato, text())} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
         <button disabled={!!busy} onClick={() => run('pr', () => printSheets(paper.current!, nm))}>Imprimir</button>
@@ -287,6 +290,7 @@ export default function QuoteMd() {
       </div>
 
       {settings && <Settings o={o} company={c.name} set={saveOptions} onClose={() => setSettings(false)} onContract={() => { setSettings(false); setCt('tpl'); }} />}
+      {acc && <Accessories d={d} cliente={cliente} proj={d.proj} say={say} onClose={() => setAcc(false)} />}
       {ct && <Contract mode={ct} d={d} cliente={cliente} o={o} head={head} say={say} save={saveCt}
         openTpl={ct === 'q' ? () => setCt('tpl') : undefined}
         saveTpl={(t: Template) => saveOptions({ ...o, ct: t })} onClose={() => setCt(null)} />}

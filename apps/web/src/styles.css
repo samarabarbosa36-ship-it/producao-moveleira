@@ -2154,3 +2154,27 @@ button.mini { margin-top: 4px; padding: 2px 8px; font-size: calc(12px * var(--fs
 .mdq-anx { text-align: center; font: 400 14px "Marcellus SC", Georgia, serif; letter-spacing: .04em; padding: 10px; border-bottom: 1px solid #737373; color: #000; background: #fff; }
 @media (min-width: 900px) { .mdq-cte, .mdq-ctv { max-height: calc(100vh - 58px); overflow: auto; } }
 @media (max-width: 899px) { .mdq-ctw { grid-template-columns: 1fr; } .mdq-ctp { padding: 24px 18px; } .mdq-ctm { padding: 0; } }
+
+/* ===== Lista de acessórios do orçamento ===== */
+.mdq-accbox { margin-top: 10px; }
+.mdq-acc-pdfh { display: none; }
+.mdq-acc-h { margin: 14px 0 4px; font-size: calc(15px * var(--fs)); }
+.mdq-acc-empty { color: var(--muted); font-size: calc(13px * var(--fs)); }
+.mdq-acc-sub { font-weight: 700; margin: 8px 0 3px; font-size: calc(13px * var(--fs)); }
+table.mdq-acc { border-collapse: collapse; width: 100%; margin-bottom: 8px; }
+table.mdq-acc th, table.mdq-acc td { border: 1px solid var(--border); padding: 5px 8px; font-size: calc(13px * var(--fs)); position: static; }
+table.mdq-acc th { text-align: left; text-transform: none; letter-spacing: 0; }
+table.mdq-acc td.r { text-align: right; white-space: nowrap; }
+table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
+/* versão que vira PDF: sempre clara, A4 */
+.mdq-accbox.pdf { width: 794px; padding: 36px 40px; background: #fff; color: #000; box-sizing: border-box; font-family: Raleway, system-ui, sans-serif; margin: 0; }
+.mdq-accbox.pdf .mdq-acc-pdfh { display: block; }
+.mdq-accbox.pdf .mdq-acc-pdfh .t { font: 400 20px "Marcellus SC", Georgia, serif; margin-bottom: 2px; }
+.mdq-accbox.pdf .mdq-acc-pdfh .s { font-size: 12px; margin-bottom: 14px; }
+.mdq-accbox.pdf h3 { font-size: 14px; color: #000; }
+.mdq-accbox.pdf .mdq-acc-sub { font-size: 12px; }
+.mdq-accbox.pdf .mdq-acc-empty { color: #737373; font-size: 12px; }
+.mdq-accbox.pdf table.mdq-acc { background: #fff; }
+.mdq-accbox.pdf table.mdq-acc th, .mdq-accbox.pdf table.mdq-acc td { border-color: #737373; font-size: 12px; color: #000; background: #fff; }
+.mdq-accbox.pdf table.mdq-acc th { background: #eae5dc; }
+.mdq-accbox.pdf table.mdq-acc td.tot { background: #975243; color: #fff; }

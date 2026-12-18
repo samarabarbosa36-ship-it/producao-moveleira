@@ -3,6 +3,7 @@ import { PrismaService } from '../common/prisma.service';
 import { BoardFinanceService } from '../board/finance.service';
 import { BoardService } from '../board/board.service';
 import { OPEN_STAGES } from '../crm/crm.service';
+import { backupStatus } from '../common/backup-status';
 
 const DAY = 86400000;
 const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
@@ -49,6 +50,10 @@ export class OverviewService {
         lateList: late.sort((a, b) => +a.dueDate! - +b.dueDate!).slice(0, 8).map(pick),
         stalledList: stalled.sort((a, b) => +a.enteredAt - +b.enteredAt).slice(0, 8).map(pick),
       };
+    }
+    if (can('users.manage')) {
+      const st = backupStatus();
+      out.backup = { avisos: st.avisos, nuvemEm: st.nuvem.em, localEm: st.local.em };
     }
     if (can('projects.cancel.request') || can('projects.cancel')) {
       out.cancel = { pending: await this.prisma.projectCancelRequest.count({ where: { status: 'PENDENTE' } }) };

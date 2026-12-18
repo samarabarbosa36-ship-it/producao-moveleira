@@ -1,4 +1,5 @@
 import { MaterialInfoService } from './materials/material-info.service';
+import { BackupController } from './common/backup-status';
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { UploadCleanupInterceptor } from './common/upload-cleanup.interceptor';
@@ -80,7 +81,7 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
 
 @Module({
   imports: [JwtModule.register({ global: true, secret, signOptions: { expiresIn: '12h' } })],
-  controllers: [
+  controllers: [BackupController,
     DocumentsController,
     MeasureController,
     AuthController, UploadsController, PushController, UsersController, MaterialsController, ProjectsController, LotsController,

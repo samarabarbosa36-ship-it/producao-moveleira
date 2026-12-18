@@ -13,6 +13,7 @@ type Data = {
   agenda?: { today: { id: string; number: number; kind: string; status: string; time: string | null; title: string; clientName: string | null; city: string | null }[] };
   crm?: { due: number; open: number };
   service?: { open: number };
+  backup?: { avisos: string[]; nuvemEm: string | null; localEm: string | null };
   sales?: { month: string; soldCount: number; soldTotal: number; soldNoValue: number; negCount: number; negTotal: number; receivableCount: number; receivable: number; saleColumn: { name: string } | null };
 };
 
@@ -59,6 +60,7 @@ export default function Overview() {
           {data.approvals && <Kpi to="/aprovacoes" value={data.approvals.pending} label="Projetos para aprovar" tone={data.approvals.pending ? 'warn' : 'ok'} />}
           {data.crm && <Kpi to="/crm/retornos" value={data.crm.due} label="Retornos do CRM" hint="para hoje ou atrasados (todos os vendedores)" tone={data.crm.due ? 'warn' : 'ok'} />}
           {data.service && <Kpi to="/assistencia" value={data.service.open} label="Assistências abertas" tone={data.service.open ? 'warn' : 'ok'} />}
+          {data.backup && data.backup.avisos.length > 0 && <Kpi to="/configuracoes/backup" value="⚠️" label="Cópia de segurança" hint={data.backup.avisos[0]} tone="err" />}
           {data.lots && <Kpi to="/avarias" value={data.lots.damages} label="Avarias sem reposição" tone={data.lots.damages ? 'warn' : 'ok'} />}
         </div>
       </section>

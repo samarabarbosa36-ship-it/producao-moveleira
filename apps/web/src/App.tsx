@@ -72,6 +72,7 @@ import Quotes from './quotes/Quotes';
 import QuoteEditor from './quotes/QuoteEditor';
 import TvPanel from './tv/TvPanel';
 import TvSettings from './tv/TvSettings';
+import BackupStatusPage from './backup/BackupStatus';
 import MobileApp from './mobile/MobileApp';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -88,7 +89,7 @@ const NAV_ICON: Record<string, string> = {
   '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
   '/': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
   '/avarias': '⚠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
-  '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/empresas': '🏢',
+  '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/backup': '💾', '/configuracoes/empresas': '🏢',
   '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂',
 };
 const NAV_EXTRA = new Set(['/quadro/concluidos', '/quadro/arquivados', '/quadro/configurar', '/fornecedores', '/cadastro', '/lotes/manual',
@@ -284,6 +285,7 @@ export default function App() {
       ['/etiquetas', 'Etiquetas', can('lots.view')],
       ['/configuracoes/dinabox', 'Dinabox', can('dinabox.settings')],
       ['/configuracoes/tv', 'Painel da TV', can('lots.view')],
+      ['/configuracoes/backup', 'Cópia de segurança', can('users.manage')],
       ['/configuracoes/empresas', 'Empresas do CRM', can('users.manage')],
       ['/usuarios', 'Usuários', can('users.manage')],
       ['/auditoria', 'Auditoria', can('audit.view')],
@@ -422,6 +424,7 @@ export default function App() {
           <Route path="/dinabox/pedir" element={<DinaboxNeeds />} />
           <Route path="/dinabox/:id" element={<DinaboxProject />} />
           <Route path="/configuracoes/dinabox" element={<DinaboxSettings />} />
+          <Route path="/configuracoes/backup" element={<BackupStatusPage />} />
           <Route path="/configuracoes/tv" element={<TvSettings admin={can('users.manage')} />} />
           <Route path="/cadastro" element={<Catalog />} />
           <Route path="/estoque" element={<Stock />} />

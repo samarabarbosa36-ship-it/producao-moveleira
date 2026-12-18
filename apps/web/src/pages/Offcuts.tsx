@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 
 export const OFFCUT_STATUS: Record<string, [string, string]> = {
@@ -96,6 +96,8 @@ export default function Offcuts() {
   const { can } = useAuth();
   const [filters, setFilters] = useState({ materialId: '', status: 'DISPONIVEL,RESERVADO', minLength: '', minWidth: '', search: '' });
   const [applied, setApplied] = useState(filters);
+  // Filtra sozinho ao escolher o material ou digitar medidas/código (o botão Filtrar continua valendo).
+  useSearchAsYouType(filters, (f) => { setApplied(f); setSel(new Set()); });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);

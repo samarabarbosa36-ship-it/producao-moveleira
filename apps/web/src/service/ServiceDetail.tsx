@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { fmtDate } from '../board/common';
 import { fmtPhone, waUrl } from '../crm/common';
@@ -218,6 +218,7 @@ type PieceRow = { id: string; externalId: string; name: string; lengthMm: number
 function PieceModal({ c, onClose, onSaved }: { c: Full; onClose: () => void; onSaved: (r: Full) => void }) {
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
+  useSearchAsYouType(q, (v) => setQuery(v.trim()));
   const list = useLoad<PieceRow[]>(() => api.get(`/assistencia/${c.id}/pecas?q=${encodeURIComponent(query)}`), [query]);
   const [sel, setSel] = useState<PieceRow | null>(null);
   const [reason, setReason] = useState(c.type === 'PECA_FALTANDO' ? 'Peça faltando' : 'Peça danificada');

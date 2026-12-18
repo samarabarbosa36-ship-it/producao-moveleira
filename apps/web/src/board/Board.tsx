@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import BigAlert from '../BigAlert';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
 import HScroll from './HScroll';
@@ -441,6 +441,7 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
 function QueueDone({ column, data, onOpen, onClose, reloadKey }: { column: Column; data: BoardData; onOpen: (id: string) => void; onClose: () => void; reloadKey: number }) {
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
+  useSearchAsYouType(q, (v) => setSearch(v.trim()));
   const list = useLoad<(CardSummary & { sourceCard: { number: number; column: { name: string } } | null })[]>(
     () => api.get(`/board/columns/${column.id}/prontos?q=${encodeURIComponent(search)}`), [column.id, search, reloadKey],
   );

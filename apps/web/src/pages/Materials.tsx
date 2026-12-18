@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { useBlobUrl } from '../tickets/attachments';
 
@@ -189,6 +189,7 @@ export default function Materials() {
   const { can } = useAuth();
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
+  useSearchAsYouType(q, (v) => setSearch(v.trim()));
   const [inactive, setInactive] = useState(false);
   const [view, setView] = useState<'cards' | 'table'>(() => (localStorage.getItem('pm_materials_view') === 'table' ? 'table' : 'cards'));
   const [maker, setMaker] = useState<string>('');

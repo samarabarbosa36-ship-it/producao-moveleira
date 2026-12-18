@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 
 const FIELD: Record<string, string> = { REFERENCIA: 'A referência', DESCRICAO: 'A descrição', ACABAMENTO: 'O acabamento', PRIMEIRA_MEDIDA: 'A primeira medida (mm)' };
@@ -47,6 +47,7 @@ export default function Catalog() {
   const [q, setQ] = useState('');
   const [kind, setKind] = useState('');
   const [search, setSearch] = useState({ q: '', kind: '' });
+  useSearchAsYouType(q, (v) => setSearch((s) => ({ ...s, q: v.trim() })));
   const prods = useLoad(() => api.get<any[]>(`/catalog/products?q=${encodeURIComponent(search.q)}&kind=${search.kind}`), [search]);
   const rules = useLoad(() => api.get<any[]>('/catalog/rules'), []);
   const ops = useLoad(() => api.get<any[]>('/catalog/operations'), []);

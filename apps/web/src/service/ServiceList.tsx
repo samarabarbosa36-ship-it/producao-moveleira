@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { fmtDate } from '../board/common';
 import { fmtPhone, waUrl } from '../crm/common';
@@ -17,6 +17,7 @@ export default function ServiceList() {
   const [type, setType] = useState('');
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
+  useSearchAsYouType(q, (v) => setQuery(v.trim()));
   const [adding, setAdding] = useState(false);
   const { data, error, loading } = useLoad<{ rows: CaseRow[]; counts: Record<string, number> }>(
     () => api.get(`/assistencia?status=${tab}${type ? `&tipo=${type}` : ''}${query ? `&q=${encodeURIComponent(query)}` : ''}`), [tab, type, query]);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import CardModal from './CardModal';
 import { BoardData, fmtDate, fmtMoney } from './common';
@@ -27,7 +27,8 @@ export default function Archived() {
   const [open, setOpen] = useState<string | null>(null);
   const values = board.data?.canValues;
   const d = list.data;
-  const go = (e?: React.FormEvent) => { e?.preventDefault(); setPage(1); setSearch({ q, de, ate }); };
+  const go = (e?: React.FormEvent) => { e?.preventDefault(); setPage(1); setSearch({ q: q.trim(), de, ate }); };
+  useSearchAsYouType({ q, de, ate }, () => go());
   return (
     <div>
       <div className="page-head">

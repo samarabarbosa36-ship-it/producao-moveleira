@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { fmtDate } from '../board/common';
 import { fmtPhone, Meta, useMeta } from './common';
@@ -20,6 +20,7 @@ export default function Clients() {
   const nav = useNavigate();
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
+  useSearchAsYouType(q, (v) => setQuery(v.trim()));
   const [seller, setSeller] = useState('');
   const { data, error, loading, reload } = useLoad<{ total: number; rows: Row[] }>(
     () => api.get(`/crm/clientes?q=${encodeURIComponent(query)}${seller ? `&sellerId=${seller}` : ''}`), [query, seller]);

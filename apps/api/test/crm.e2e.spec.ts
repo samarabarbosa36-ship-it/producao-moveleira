@@ -7,6 +7,7 @@ import { execSync } from 'child_process';
 import { join } from 'path';
 import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
+import { PARACATU } from './company';
 import { PrismaClient } from '@prisma/client';
 
 const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
@@ -33,7 +34,7 @@ describe('CRM (banco real)', () => {
     prisma = new PrismaClient({ datasources: { db: { url: TEST_DB } } });
     const hash = await bcrypt.hash('senha-forte-1', 4);
     for (const [k, name, role] of [['adm', 'Michael', 'ADMIN'], ['vend', 'Rafael', 'VENDEDOR'], ['proj', 'Samara', 'PROJETISTA']] as const) {
-      await prisma.user.create({ data: { email: `${k}@teste`, name, role, passwordHash: hash } });
+      await prisma.user.create({ data: { email: `${k}@teste`, name, role, passwordHash: hash, companyAccess: { create: { companyId: PARACATU } } } });
     }
     const { AppModule } = await import('../src/app.module');
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -53,7 +54,7 @@ describe('CRM (banco real)', () => {
   });
 
   const api = () => request(app.getHttpServer());
-  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}` });
+  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}`, 'x-empresa': PARACATU });
 
   it('cliente, atendimento, retorno, virar projeto e venda fechada pelo quadro', async () => {
     await api().post('/api/board/team/varios').set(as('adm')).send({ text: 'Rafael: vendedor\nSamara: projetista\nMichael: chefe, vendedor' }).expect(201);
@@ -121,5 +122,34 @@ describe('CRM (banco real)', () => {
     expect(r).toMatchObject({ created: 1, linked: 2 });
     const list = (await api().get('/api/crm/clientes?q=9876').set(as('vend')).expect(200)).body;
     expect(list.rows.map((x: any) => x.name)).toEqual(['Carla Souza']);
+  });
+
+  it('CRM separado por empresa: cada uma com seus clientes e só entra quem tem acesso', async () => {
+    await api().post('/api/empresas').set(as('vend')).send({ name: 'MD Ambientes' }).expect(403);
+    const md = (await api().post('/api/empresas').set(as('adm')).send({ name: 'MD Ambientes' }).expect(201)).body;
+    await api().post('/api/empresas').set(as('adm')).send({ name: 'MD Ambientes' }).expect(400);
+    const inMd = (k: string) => ({ ...as(k), 'x-empresa': md.id });
+    // Rafael só tem acesso à Paracatu.
+    expect((await api().get('/api/empresas/minhas').set(as('vend')).expect(200)).body.map((c: any) => c.name)).toEqual(['Paracatu Madeiras']);
+    expect((await api().get('/api/crm/clientes').set(inMd('vend')).expect(403)).body.message).toContain('MD Ambientes');
+    await api().get('/api/crm/clientes').set({ Authorization: as('vend').Authorization }).expect(400);
+    // Admin entra em todas; cliente criado na MD não aparece na Paracatu (nem o mesmo telefone conta como repetido).
+    const before = (await api().get('/api/crm/clientes').set(as('adm')).expect(200)).body.total;
+    const c = (await api().post('/api/crm/clientes').set(inMd('adm')).send({ name: 'Cliente da MD', phone: '38999990001' }).expect(201)).body;
+    expect((await api().get('/api/crm/clientes').set(inMd('adm')).expect(200)).body.rows.map((r: any) => r.name)).toEqual(['Cliente da MD']);
+    expect((await api().get('/api/crm/clientes').set(as('adm')).expect(200)).body.total).toBe(before);
+    await api().get(`/api/crm/clientes/${c.id}`).set(as('adm')).expect(404);
+    // Dando acesso ao Rafael, ele passa a ver a MD.
+    const users = await prisma.user.findMany({ where: { email: { in: ['vend@teste', 'adm@teste'] } } });
+    await api().put(`/api/empresas/${md.id}/acessos`).set(as('adm')).send({ userIds: users.map((u) => u.id) }).expect(200);
+    expect((await api().get('/api/crm/clientes').set(inMd('vend')).expect(200)).body.rows).toHaveLength(1);
+    const all = (await api().get('/api/empresas').set(as('adm')).expect(200)).body;
+    expect(all.find((x: any) => x.id === md.id)).toMatchObject({ _count: { clients: 1 } });
+    // Empresa desativada some da lista e não abre.
+    await api().patch(`/api/empresas/${md.id}`).set(as('adm')).send({ active: false }).expect(200);
+    await api().get('/api/crm/clientes').set(inMd('adm')).expect(400);
+    // Orçamento: cabeçalho próprio da empresa.
+    await api().patch(`/api/empresas/${md.id}`).set(as('adm')).send({ active: true }).expect(200);
+    expect((await api().get('/api/orcamentos/config').set(inMd('adm')).expect(200)).body.company.name).toBe('MD Ambientes');
   });
 });

@@ -1719,3 +1719,19 @@ th { font-size: calc(12.5px * var(--fs)); }
 .fs-pick button + button { border-left: 1px solid #4b5563; }
 .fs-pick button.on { background: var(--accent); color: #fff; }
 .fs-pick button:hover:not(:disabled):not(.on) { background: var(--side-active); }
+.big-btn { font-size: calc(16px * var(--fs)); padding: 10px 18px; font-weight: 700; }
+a.btn.small { padding: 4px 10px; font-size: calc(13px * var(--fs)); }
+
+/* CRM por empresa */
+.co-pick { max-width: 900px; margin: 30px auto; text-align: center; }
+.co-pick h1 { font-size: calc(30px * var(--fs)); }
+.co-pick > p { font-size: calc(16px * var(--fs)); }
+.co-cards { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; margin-top: 24px; }
+.co-card { width: 240px; min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px solid var(--border); border-radius: 14px; background: #fff; font-size: calc(19px * var(--fs)); cursor: pointer; box-shadow: var(--shadow); }
+.co-card:hover { border-color: var(--accent); background: var(--accent-soft); }
+.co-card.last { border-color: var(--accent); }
+.co-ico { font-size: calc(44px * var(--fs)); }
+.co-bar { display: flex; align-items: center; gap: 12px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: var(--radius); padding: 8px 14px; margin-bottom: 12px; font-size: calc(15px * var(--fs)); }
+.co-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.co-row.off { opacity: .6; }
+.co-users { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; margin-top: 8px; max-height: 50vh; overflow-y: auto; }

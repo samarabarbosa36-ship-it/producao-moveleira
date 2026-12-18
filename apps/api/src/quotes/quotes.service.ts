@@ -57,20 +57,31 @@ export class QuotesService {
 
   // ---------- Configuração (dados da empresa no cabeçalho e textos padrão) ----------
 
-  async config() {
+  /**
+   * Com empresa do CRM escolhida, o cabeçalho é o dela (se já foi preenchido; senão o geral com o nome dela).
+   * Os textos padrão (validade, prazo, pagamento) são os mesmos para todas.
+   */
+  async config(co: string | null = null) {
     const rows = await this.prisma.appSetting.findMany({ where: { key: { in: [COMPANY_KEY, DEFAULTS_KEY] } } });
     const get = <T>(k: string, empty: T) => ({ ...empty, ...((rows.find((r) => r.key === k)?.value as object) ?? {}) }) as T;
-    return { company: get(COMPANY_KEY, EMPTY_COMPANY), defaults: get(DEFAULTS_KEY, EMPTY_DEFAULTS) };
+    let company = get(COMPANY_KEY, EMPTY_COMPANY);
+    if (co) {
+      const c = await this.prisma.company.findUnique({ where: { id: co } });
+      const own = (c?.quoteInfo as Partial<Company> | null) ?? null;
+      company = own ? { ...EMPTY_COMPANY, ...own } : { ...company, name: c?.name ?? company.name };
+    }
+    return { company, defaults: get(DEFAULTS_KEY, EMPTY_DEFAULTS) };
   }
 
-  async saveConfig(b: { company?: Partial<Company>; defaults?: Partial<Defaults> }, userId: string) {
-    const cur = await this.config();
+  async saveConfig(b: { company?: Partial<Company>; defaults?: Partial<Defaults> }, userId: string, co: string | null = null) {
+    const cur = await this.config(co);
     const txt = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
     if (b.company) {
       const c: Company = { ...cur.company };
       for (const k of Object.keys(EMPTY_COMPANY) as (keyof Company)[]) if (b.company[k] !== undefined) c[k] = txt(b.company[k], 200);
       if (!c.name) throw new BadRequestException('Escreva o nome da empresa.');
-      await this.prisma.appSetting.upsert({ where: { key: COMPANY_KEY }, create: { key: COMPANY_KEY, value: c }, update: { value: c } });
+      if (co) await this.prisma.company.update({ where: { id: co }, data: { quoteInfo: c } });
+      else await this.prisma.appSetting.upsert({ where: { key: COMPANY_KEY }, create: { key: COMPANY_KEY, value: c }, update: { value: c } });
     }
     if (b.defaults) {
       const d: Defaults = { ...cur.defaults };
@@ -89,13 +100,13 @@ export class QuotesService {
       await this.prisma.appSetting.upsert({ where: { key: DEFAULTS_KEY }, create: { key: DEFAULTS_KEY, value: d }, update: { value: d } });
     }
     await this.audit.log({ userId, action: 'orcamento-configurar', entity: 'setting', details: { company: !!b.company, defaults: !!b.defaults } });
-    return this.config();
+    return this.config(co);
   }
 
   // ---------- Lista e leitura ----------
 
-  async list(q: { status?: string; clientId?: string; cardId?: string; dealId?: string }) {
-    const where: Prisma.QuoteWhereInput = {};
+  async list(q: { status?: string; clientId?: string; cardId?: string; dealId?: string }, co: string | null = null) {
+    const where: Prisma.QuoteWhereInput = co ? { companyId: co } : {};
     if (q.status && (Object.values(QuoteStatus) as string[]).includes(q.status)) where.status = q.status as QuoteStatus;
     if (q.clientId) where.clientId = q.clientId;
     if (q.cardId) where.cardId = q.cardId;
@@ -164,16 +175,17 @@ export class QuotesService {
     return d;
   }
 
-  async create(b: QuoteInput, userId: string) {
+  async create(b: QuoteInput, userId: string, co: string | null = null) {
     const f = await this.fill(b);
     const name = f.clientName?.trim();
     if (!name) throw new BadRequestException('Escolha o cliente ou escreva o nome.');
     const items = f.items ?? [];
     this.checkItems(items);
-    const { defaults } = await this.config();
+    const { defaults } = await this.config(co);
     const valid = f.validUntil ?? new Date(Date.now() + defaults.validityDays * 86400000).toISOString().slice(0, 10);
     const q = await this.prisma.quote.create({
       data: {
+        companyId: co ?? (f.clientId ? (await this.prisma.client.findUnique({ where: { id: f.clientId }, select: { companyId: true } }))?.companyId ?? null : null),
         clientId: f.clientId ?? null, dealId: f.dealId ?? null, cardId: f.cardId ?? null, clientName: name, phone: this.phone(f.phone), email: f.email ?? null,
         city: f.city ?? null, address: f.address ?? null, sellerId: f.sellerId ?? null, dinaboxCodes: f.dinaboxCodes ?? [],
         validUntil: new Date(`${valid}T00:00:00Z`), deliveryDays: f.deliveryDays ?? defaults.deliveryDays, paymentTerms: f.paymentTerms ?? (defaults.paymentTerms || null),

@@ -45,6 +45,7 @@ import Board from './board/Board';
 import BoardDone from './board/BoardDone';
 import Archived from './board/Archived';
 import CreateLot from './lots/CreateLot';
+import { CompaniesAdmin, CompanyGate, CompanyPicker } from './crm/Companies';
 import ManualLot from './lots/ManualLot';
 import Presets from './lots/Presets';
 import CamTemplates from './cam/CamTemplates';
@@ -155,8 +156,9 @@ export default function App() {
     if (!me || !can('crm.view')) return;
     const load = () => api.get<{ due: number }>('/crm/retornos/contagem').then((r) => setCrmDue(r.due)).catch(() => undefined);
     load();
+    window.addEventListener('pm-empresa', load);
     const t = window.setInterval(load, 60_000);
-    return () => window.clearInterval(t);
+    return () => { window.clearInterval(t); window.removeEventListener('pm-empresa', load); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, loc.pathname]);
   // Compromissos meus de hoje (montador / motorista).
@@ -266,6 +268,7 @@ export default function App() {
       ['/etiquetas', 'Etiquetas', can('lots.view')],
       ['/configuracoes/dinabox', 'Dinabox', can('dinabox.settings')],
       ['/configuracoes/tv', 'Painel da TV', can('lots.view')],
+      ['/configuracoes/empresas', 'Empresas do CRM', can('users.manage')],
       ['/usuarios', 'Usuários', can('users.manage')],
       ['/auditoria', 'Auditoria', can('audit.view')],
       ['/perfil', 'Meu perfil', true],
@@ -296,7 +299,7 @@ export default function App() {
         <Link to={visible.find((m) => m.key === 'gestao')?.items[0][0] ?? '/'} className="topbar-brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></Link>
         <nav className="mod-tabs" aria-label="Módulos">
           {visible.filter((m) => m.tab).map((m) => (
-            <Link key={m.key} to={m.items[0][0]} className={`mod-tab${current?.key === m.key ? ' active' : ''}`} aria-current={current?.key === m.key ? 'page' : undefined}>
+            <Link key={m.key} to={m.key === 'crm' && can('crm.view') ? '/crm/empresa' : m.items[0][0]} className={`mod-tab${current?.key === m.key ? ' active' : ''}`} aria-current={current?.key === m.key ? 'page' : undefined}>
               <Icon name={m.icon} /><span>{m.label}</span>{modCount(m) > 0 && <span className="nav-count">{modCount(m)}</span>}
             </Link>
           ))}
@@ -348,7 +351,7 @@ export default function App() {
           <Route path="/outro-lado" element={<OtherSide />} />
           <Route path="/chamados" element={<Tickets />} />
           <Route path="/documentos" element={<Documents />} />
-          <Route path="/medicao" element={<Measure />} />
+          <Route path="/medicao" element={<CompanyGate><Measure /></CompanyGate>} />
           <Route path="/chamados/novo" element={<TicketNew />} />
           <Route path="/chamados/:id" element={<TicketDetail />} />
           <Route path="/etiquetas" element={<LabelTemplates />} />
@@ -371,18 +374,20 @@ export default function App() {
           <Route path="/compras/:id" element={<PurchaseOrderPage />} />
           <Route path="/fornecedores" element={<Suppliers />} />
           <Route path="/contas-pagar" element={<Payables />} />
-          <Route path="/orcamentos" element={<Quotes />} />
-          <Route path="/orcamentos/:id" element={<QuoteEditor />} />
+          <Route path="/orcamentos" element={<CompanyGate><Quotes /></CompanyGate>} />
+          <Route path="/orcamentos/:id" element={<CompanyGate><QuoteEditor /></CompanyGate>} />
           <Route path="/quadro" element={<Board />} />
           <Route path="/quadro/concluidos" element={<BoardDone />} />
           <Route path="/quadro/arquivados" element={<Archived />} />
           <Route path="/cancelamentos" element={<CancelRequests />} />
           <Route path="/quadro/vendas" element={<SalesPanel />} />
           <Route path="/perfil" element={<Profile />} />
-          <Route path="/crm" element={<Funnel />} />
-          <Route path="/crm/clientes" element={<Clients />} />
-          <Route path="/crm/clientes/:id" element={<ClientDetail />} />
-          <Route path="/crm/retornos" element={<FollowUps />} />
+          <Route path="/crm/empresa" element={<CompanyPicker />} />
+          <Route path="/configuracoes/empresas" element={<CompaniesAdmin />} />
+          <Route path="/crm" element={<CompanyGate><Funnel /></CompanyGate>} />
+          <Route path="/crm/clientes" element={<CompanyGate><Clients /></CompanyGate>} />
+          <Route path="/crm/clientes/:id" element={<CompanyGate><ClientDetail /></CompanyGate>} />
+          <Route path="/crm/retornos" element={<CompanyGate><FollowUps /></CompanyGate>} />
           <Route path="/agenda" element={<Agenda />} />
           <Route path="/agenda/minha" element={<MyAgenda />} />
           <Route path="/assistencia" element={<ServiceList />} />

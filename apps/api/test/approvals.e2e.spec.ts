@@ -9,6 +9,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import request from 'supertest';
 import * as bcrypt from 'bcryptjs';
+import { PARACATU } from './company';
 import { PrismaClient } from '@prisma/client';
 
 const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
@@ -54,7 +55,7 @@ describe('Aprovação de projetos (banco real)', () => {
     prisma = new PrismaClient({ datasources: { db: { url: TEST_DB } } });
     const hash = await bcrypt.hash('senha-forte-1', 4);
     for (const [k, role] of [['adm', 'ADMIN'], ['proj', 'PROJETISTA'], ['ges', 'GESTOR']] as const) {
-      await prisma.user.create({ data: { email: `${k}@teste`, name: k, role, passwordHash: hash } });
+      await prisma.user.create({ data: { email: `${k}@teste`, name: k, role, passwordHash: hash, companyAccess: { create: { companyId: PARACATU } } } });
     }
     const { AppModule } = await import('../src/app.module');
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -74,7 +75,7 @@ describe('Aprovação de projetos (banco real)', () => {
   });
 
   const api = () => request(app.getHttpServer());
-  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}` });
+  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}`, 'x-empresa': PARACATU });
   const stockOf = async (code: string) => Number((await prisma.product.findFirst({ where: { code } }))!.stock);
   let projectId = '';
   let approvalId = '';

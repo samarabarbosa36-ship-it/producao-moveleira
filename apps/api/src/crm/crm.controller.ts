@@ -1,12 +1,18 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { CrmService } from './crm.service';
+import { CompaniesService, Empresa } from '../companies/companies';
 
 const values = (me: AuthUser) => (me.permissions as string[]).includes('board.values');
 
 @Controller('crm')
 export class CrmController {
-  constructor(private readonly svc: CrmService) {}
+  constructor(private readonly svc: CrmService, private readonly companies: CompaniesService) {}
+
+  /** Empresa do CRM escolhida na tela, conferindo o acesso. */
+  private async co(id: string | null, me: AuthUser) {
+    return (await this.companies.resolve(id, me)).id;
+  }
 
   @Get('meta')
   @RequirePermissions('crm.view')
@@ -16,97 +22,100 @@ export class CrmController {
 
   @Get('clientes')
   @RequirePermissions('crm.view')
-  clients(@Query() q: any) {
-    return this.svc.clients(q);
+  async clients(@Query() q: any, @Empresa() e: string | null, @CurrentUser() me: AuthUser) {
+    return this.svc.clients(await this.co(e, me), q);
   }
 
   @Post('clientes')
   @RequirePermissions('crm.manage')
-  createClient(@Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.createClient(b, me.id, values(me));
+  async createClient(@Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.createClient(await this.co(e, me), b, me.id, values(me));
   }
 
   @Post('clientes/do-quadro')
   @RequirePermissions('crm.manage')
-  fromBoard(@Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.fromBoard(me.id, b?.titulo === true);
+  async fromBoard(@Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.fromBoard(await this.co(e, me), me.id, b?.titulo === true);
   }
 
   @Get('clientes/:id')
   @RequirePermissions('crm.view')
-  client(@Param('id') id: string, @CurrentUser() me: AuthUser) {
-    return this.svc.client(id, values(me));
+  async client(@Param('id') id: string, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.client(await this.co(e, me), id, values(me));
   }
 
   @Patch('clientes/:id')
   @RequirePermissions('crm.manage')
-  updateClient(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.updateClient(id, b, me.id, values(me));
+  async updateClient(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.updateClient(await this.co(e, me), id, b, me.id, values(me));
   }
 
   @Post('clientes/:id/juntar')
   @RequirePermissions('crm.manage')
-  merge(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.mergeClient(id, String(b?.intoId ?? ''), me.id);
+  async merge(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.mergeClient(await this.co(e, me), id, String(b?.intoId ?? ''), me.id);
   }
 
   @Post('clientes/:id/contatos')
   @RequirePermissions('crm.manage')
-  addInteraction(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.addInteraction(id, b, me.id);
+  async addInteraction(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.addInteraction(await this.co(e, me), id, b, me.id);
   }
 
   @Delete('contatos/:id')
   @RequirePermissions('crm.manage')
-  deleteInteraction(@Param('id') id: string, @CurrentUser() me: AuthUser) {
-    return this.svc.deleteInteraction(id, me.id);
+  async deleteInteraction(@Param('id') id: string, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.deleteInteraction(await this.co(e, me), id, me.id);
   }
 
   @Get('atendimentos')
   @RequirePermissions('crm.view')
-  deals(@Query() q: any, @CurrentUser() me: AuthUser) {
-    return this.svc.deals(q, values(me));
+  async deals(@Query() q: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.deals(await this.co(e, me), q, values(me));
   }
 
   @Post('atendimentos')
   @RequirePermissions('crm.manage')
-  createDeal(@Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.createDeal(b, me.id, values(me));
+  async createDeal(@Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.createDeal(await this.co(e, me), b, me.id, values(me));
   }
 
   @Get('atendimentos/:id')
   @RequirePermissions('crm.view')
-  deal(@Param('id') id: string, @CurrentUser() me: AuthUser) {
-    return this.svc.deal(id, values(me));
+  async deal(@Param('id') id: string, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.deal(await this.co(e, me), id, values(me));
   }
 
   @Patch('atendimentos/:id')
   @RequirePermissions('crm.manage')
-  updateDeal(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.updateDeal(id, b, me.id, values(me));
+  async updateDeal(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.updateDeal(await this.co(e, me), id, b, me.id, values(me));
   }
 
   @Post('atendimentos/:id/projeto')
   @RequirePermissions('crm.manage', 'board.manage')
-  toProject(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
-    return this.svc.toProject(id, b, me.id, values(me));
+  async toProject(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.toProject(await this.co(e, me), id, b, me.id, values(me));
   }
 
   @Get('retornos')
   @RequirePermissions('crm.view')
-  followUps(@Query('todos') todos: string, @CurrentUser() me: AuthUser) {
-    return this.svc.followUps(me.id, todos === '1', values(me));
+  async followUps(@Query('todos') todos: string, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.followUps(await this.co(e, me), me.id, todos === '1', values(me));
   }
 
   @Get('retornos/contagem')
   @RequirePermissions('crm.view')
-  followUpCount(@CurrentUser() me: AuthUser) {
-    return this.svc.followUpCount(me.id);
+  async followUpCount(@CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    // Contador do menu: sem empresa escolhida (ou sem acesso) conta 0 em vez de dar erro.
+    const co = await this.companies.resolve(e, me).then((c) => c.id, () => null);
+    if (!co) return { due: 0 };
+    return this.svc.followUpCount(co, me.id);
   }
 
   @Patch('cartao/:cardId')
   @RequirePermissions('crm.manage', 'board.manage')
-  linkCard(@Param('cardId') cardId: string, @Body() b: any) {
-    return this.svc.linkCard(cardId, b?.clientId ? String(b.clientId) : null);
+  async linkCard(@Param('cardId') cardId: string, @Body() b: any, @CurrentUser() me: AuthUser, @Empresa() e: string | null) {
+    return this.svc.linkCard(await this.co(e, me), cardId, b?.clientId ? String(b.clientId) : null);
   }
 }

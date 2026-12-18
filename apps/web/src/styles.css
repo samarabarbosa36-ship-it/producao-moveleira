@@ -1742,21 +1742,21 @@ a.btn.small { padding: 4px 10px; font-size: calc(13px * var(--fs)); }
   --bg: #0f172a;
   --panel: #1e293b;
   --side: #0b1220;
-  --side-text: #cbd5e1;
-  --side-active: #1e293b;
-  --text: #e5e7eb;
-  --muted: #a3adbd;
-  --border: #334155;
+  --side-text: #dbe3ee;
+  --side-active: #243044;
+  --text: #f1f5f9;
+  --muted: #b9c3d1;
+  --border: #3b4a63;
   --accent: #3b82f6;
   --accent-soft: #1e3a8a;
   --link: #93c5fd;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 1px 3px rgba(0,0,0,.5);
-  --ok: #4ade80;
-  --ok-soft: #14532d;
-  --warn: #fbbf24;
-  --warn-soft: #451a03;
-  --err: #f87171;
-  --err-soft: #450a0a;
+  --ok: #86efac;
+  --ok-soft: #166534;
+  --warn: #fde68a;
+  --warn-soft: #854d0e;
+  --err: #fecaca;
+  --err-soft: #991b1b;
 }
 :root[data-theme="dark"] .app-shell .sidebar nav a { color: #cbd5e1; }
 :root[data-theme="dark"] .app-shell .sidebar nav a:hover { background: #273449; color: #fff; }
@@ -1767,99 +1767,119 @@ a.btn.small { padding: 4px 10px; font-size: calc(13px * var(--fs)); }
 .theme-btn { background: transparent; color: #e5e7eb; border-color: #4b5563; padding: 4px 10px; font-size: calc(16px * var(--fs)); line-height: 1.1; }
 .theme-btn:hover:not(:disabled) { background: var(--side-active); }
 :root[data-theme="dark"] {
-  --dk-bd-86efac: #218344;
-  --dk-bd-9fcdae: #386b49;
-  --dk-bd-bbf0cf: #218346;
-  --dk-bd-bfdbfe: #214c83;
-  --dk-bd-c4c9d2: #3b4a63;
-  --dk-bd-c7d2fe: #213483;
-  --dk-bd-cbd5e1: #3c5067;
-  --dk-bd-d1d5db: #3b4a63;
-  --dk-bd-d5d9e0: #3b4a63;
-  --dk-bd-dbeafe: #214b83;
-  --dk-bd-ddd: #3b4a63;
-  --dk-bd-e5e5e5: #3b4a63;
-  --dk-bd-e5e7eb: #3b4a63;
-  --dk-bd-eee: #3b4a63;
-  --dk-bd-f3b996: #834521;
-  --dk-bd-f5c77a: #835e21;
-  --dk-bd-fcd34d: #836c21;
-  --dk-bd-fecaca: #832121;
-  --dk-bd-fff: #3b4a63;
+  --dk-bd-86efac: #2eb860;
+  --dk-bd-9fcdae: #2eb85b;
+  --dk-bd-bbf0cf: #2eb862;
+  --dk-bd-bfdbfe: #2e6bb8;
+  --dk-bd-c4c9d2: #475569;
+  --dk-bd-c7d2fe: #2e49b8;
+  --dk-bd-cbd5e1: #2e6cb8;
+  --dk-bd-d1d5db: #475569;
+  --dk-bd-d5d9e0: #475569;
+  --dk-bd-dbeafe: #2e69b8;
+  --dk-bd-ddd: #475569;
+  --dk-bd-e5e5e5: #475569;
+  --dk-bd-e5e7eb: #475569;
+  --dk-bd-eee: #475569;
+  --dk-bd-f3b996: #b8622e;
+  --dk-bd-f5c77a: #b8842e;
+  --dk-bd-fcd34d: #b8972e;
+  --dk-bd-fecaca: #b82e2e;
+  --dk-bd-fff: #475569;
   --dk-bg-d1d5db: #3b4a63;
-  --dk-bg-d6e2f0: #172a3f;
-  --dk-bg-dff3e6: #183f25;
-  --dk-bg-e0f2fe: #113145;
-  --dk-bg-e3e6eb: #242a33;
-  --dk-bg-e3f6ec: #15422a;
-  --dk-bg-e5e7eb: #2d3b52;
-  --dk-bg-e6e9ee: #232934;
-  --dk-bg-e6efff: #112445;
-  --dk-bg-e7f3ea: #1d3a24;
-  --dk-bg-e9ecf1: #222935;
-  --dk-bg-eceef2: #232933;
-  --dk-bg-ede9fe: #1b1145;
-  --dk-bg-eef0f3: #242a33;
-  --dk-bg-eef2ff: #111e45;
-  --dk-bg-eef4fb: #112945;
-  --dk-bg-eef6f0: #1e3925;
-  --dk-bg-eff6ff: #112845;
-  --dk-bg-effaf3: #154225;
-  --dk-bg-f0fdf4: #114521;
-  --dk-bg-f1e8ff: #261145;
-  --dk-bg-f1f3f6: #222935;
-  --dk-bg-f1faf4: #174025;
-  --dk-bg-f3e8e1: #3e2719;
-  --dk-bg-f3f3f3: #243247;
-  --dk-bg-f3f4f6: #243247;
-  --dk-bg-f4f1ec: #372e20;
-  --dk-bg-f4f5f7: #252932;
-  --dk-bg-f6eceb: #3c1e1b;
-  --dk-bg-f6f3ee: #392f1e;
-  --dk-bg-f6f4ef: #37311f;
-  --dk-bg-f6f6f6: #243247;
-  --dk-bg-f6f7f9: #232834;
-  --dk-bg-f8f9fb: #202737;
-  --dk-bg-f8fafc: #1a2b3d;
-  --dk-bg-f9fafb: #232b34;
-  --dk-bg-faf8f5: #3a2e1d;
-  --dk-bg-faf8ff: #201145;
-  --dk-bg-fafafa: #243247;
-  --dk-bg-fafbfc: #212b36;
-  --dk-bg-fbfaf8: #372f20;
-  --dk-bg-fde8e8: #451111;
-  --dk-bg-fee2e2: #451111;
-  --dk-bg-fef3c7: #453b11;
-  --dk-bg-fff: #1e293b;
-  --dk-bg-fff1f2: #451115;
-  --dk-bg-fff5f5: #451111;
-  --dk-bg-fff7d6: #453b11;
-  --dk-bg-fff7f5: #451c11;
-  --dk-bg-fff8eb: #453311;
-  --dk-bg-fffaf0: #453411;
-  --dk-bg-fffaf7: #452511;
-  --dk-bg-fffbeb: #453b11;
-  --dk-fg-075985: #7ec9f1;
-  --dk-fg-111827: #e5e7eb;
-  --dk-fg-166534: #8ae5ad;
-  --dk-fg-16794a: #86e9ba;
-  --dk-fg-1e3a5f: #92b2dd;
-  --dk-fg-1e40af: #859dea;
-  --dk-fg-1f7a45: #8de2b1;
-  --dk-fg-2453c7: #86a3e9;
-  --dk-fg-374151: #e5e7eb;
-  --dk-fg-475569: #a3adbd;
-  --dk-fg-4b5563: #a3adbd;
-  --dk-fg-4c1d95: #ad87e8;
-  --dk-fg-6b7280: #a3adbd;
-  --dk-fg-6d28d9: #ad86ea;
-  --dk-fg-7535d1: #b08be5;
-  --dk-fg-7f1d1d: #e48b8b;
-  --dk-fg-8a3a12: #efa581;
-  --dk-fg-8b95a5: #a3adbd;
-  --dk-fg-92400e: #f1aa7e;
-  --dk-fg-b00020: #f17e93;
-  --dk-fg-b42318: #ee8981;
-  --dk-fg-b45309: #f1b07e;
-  --dk-fg-b91c1c: #ec8383;
+  --dk-bg-d6e2f0: #1c426e;
+  --dk-bg-dff3e6: #1c6e38;
+  --dk-bg-e0f2fe: #1c4d6e;
+  --dk-bg-e3e6eb: #1c3b6e;
+  --dk-bg-e3f6ec: #1c6e43;
+  --dk-bg-e5e7eb: #2c3a50;
+  --dk-bg-e6e9ee: #1c3b6e;
+  --dk-bg-e6efff: #1c396e;
+  --dk-bg-e7f3ea: #1c6e30;
+  --dk-bg-e9ecf1: #1c3b6e;
+  --dk-bg-eceef2: #1c376e;
+  --dk-bg-ede9fe: #2b1c6e;
+  --dk-bg-eef0f3: #1c3d6e;
+  --dk-bg-eef2ff: #1c2f6e;
+  --dk-bg-eef4fb: #1c426e;
+  --dk-bg-eef6f0: #1c6e30;
+  --dk-bg-eff6ff: #1c406e;
+  --dk-bg-effaf3: #1c6e3a;
+  --dk-bg-f0fdf4: #1c6e35;
+  --dk-bg-f1e8ff: #3c1c6e;
+  --dk-bg-f1f3f6: #1c3d6e;
+  --dk-bg-f1faf4: #1c6e37;
+  --dk-bg-f3e8e1: #6e3c1c;
+  --dk-bg-f3f3f3: #1b2536;
+  --dk-bg-f3f4f6: #1b2536;
+  --dk-bg-f4f1ec: #6e4f1c;
+  --dk-bg-f4f5f7: #1c376e;
+  --dk-bg-f6eceb: #6e231c;
+  --dk-bg-f6f3ee: #6e4f1c;
+  --dk-bg-f6f4ef: #6e571c;
+  --dk-bg-f6f6f6: #1b2536;
+  --dk-bg-f6f7f9: #1c376e;
+  --dk-bg-f8f9fb: #1c376e;
+  --dk-bg-f8fafc: #1c456e;
+  --dk-bg-f9fafb: #1c456e;
+  --dk-bg-faf8f5: #6e4d1c;
+  --dk-bg-faf8ff: #331c6e;
+  --dk-bg-fafafa: #1b2536;
+  --dk-bg-fafbfc: #1c456e;
+  --dk-bg-fbfaf8: #6e531c;
+  --dk-bg-fde8e8: #6e1c1c;
+  --dk-bg-fee2e2: #6e1c1c;
+  --dk-bg-fef3c7: #6e5e1c;
+  --dk-bg-fff: #243044;
+  --dk-bg-fff1f2: #6e1c21;
+  --dk-bg-fff5f5: #6e1c1c;
+  --dk-bg-fff7d6: #6e5e1c;
+  --dk-bg-fff7f5: #6e2c1c;
+  --dk-bg-fff8eb: #6e511c;
+  --dk-bg-fffaf0: #6e531c;
+  --dk-bg-fffaf7: #6e3b1c;
+  --dk-bg-fffbeb: #6e5e1c;
+  --dk-fg-075985: #aaddf8;
+  --dk-fg-111827: #eef2f7;
+  --dk-fg-166534: #aaf8c8;
+  --dk-fg-16794a: #aaf8d3;
+  --dk-fg-1e3a5f: #aaccf8;
+  --dk-fg-1e40af: #aabcf8;
+  --dk-fg-1f7a45: #aaf8cb;
+  --dk-fg-2453c7: #aac1f8;
+  --dk-fg-374151: #eef2f7;
+  --dk-fg-475569: #b9c3d1;
+  --dk-fg-4b5563: #b9c3d1;
+  --dk-fg-4c1d95: #c9aaf8;
+  --dk-fg-6b7280: #b9c3d1;
+  --dk-fg-6d28d9: #c9aaf8;
+  --dk-fg-7535d1: #caaaf8;
+  --dk-fg-7f1d1d: #f8aaaa;
+  --dk-fg-8a3a12: #f8c4aa;
+  --dk-fg-8b95a5: #b9c3d1;
+  --dk-fg-92400e: #f8c8aa;
+  --dk-fg-b00020: #f8aab8;
+  --dk-fg-b42318: #f8b0aa;
+  --dk-fg-b45309: #f8ccaa;
+  --dk-fg-b91c1c: #f8aaaa;
 }
+
+/* Quadro no modo noturno: coluna escura, cartão mais claro com borda, para separar bem */
+:root[data-theme="dark"] .board-col { background: #131c2c; border-color: #263349; }
+:root[data-theme="dark"] .board-col.done { background: #11261b; }
+:root[data-theme="dark"] .board-col.lost { background: #2a1416; }
+:root[data-theme="dark"] .board-col.over { background: #1a2b4a; }
+:root[data-theme="dark"] .tile { background: #243044; border: 1px solid #3b4a63; border-left-width: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+:root[data-theme="dark"] .tile:hover { background: #2b3952; }
+:root[data-theme="dark"] .tile.prio-urgente { border-left-color: #f87171; }
+:root[data-theme="dark"] .tile.prio-alta { border-left-color: #fbbf24; }
+:root[data-theme="dark"] .tile.prio-baixa { border-left-color: #4ade80; }
+:root[data-theme="dark"] .col-title { color: #f1f5f9; }
+:root[data-theme="dark"] .col-count { background: #2c3a50; color: #e2e8f0; }
+:root[data-theme="dark"] .alert.err { background: #7f1d1d; color: #fee2e2; border-color: #b91c1c; }
+:root[data-theme="dark"] .alert.err b { color: #fff; }
+:root[data-theme="dark"] .badge { color: #f1f5f9; }
+:root[data-theme="dark"] .badge.err { background: #991b1b; color: #fff; }
+:root[data-theme="dark"] .badge.warn { background: #854d0e; color: #fff; }
+:root[data-theme="dark"] .badge.ok { background: #166534; color: #fff; }
+:root[data-theme="dark"] .col-add:hover:not(:disabled) { background: #243044; color: #fff; }

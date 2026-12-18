@@ -2,7 +2,7 @@ import ProductionLine from '../ProductionLine';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { useAuth } from '../auth';
 import { ErrorBox, isAvariaLot, Loading, LotKindBadge, STATUS_LABEL, StatusBadge } from '../ui';
 
@@ -36,11 +36,12 @@ export default function Lots() {
     () => api.get<any[]>(`/lots?tipo=${encodeURIComponent(tipo)}&q=${encodeURIComponent(params.get('q') ?? '')}`),
     [tipo, params.get('q')],
   );
-  const set = (changes: Record<string, string>) => {
+  const set = (changes: Record<string, string>, replace = false) => {
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(changes)) { if (v) p.set(k, v); else p.delete(k); }
-    setParams(p);
+    setParams(p, { replace });
   };
+  useSearchAsYouType(q, (v) => { if (v.trim() !== (params.get('q') ?? '')) set({ q: v.trim() }, true); });
   const phase = PHASES.find((x) => x.key === fase);
   const count = (sts: string[]) => data?.filter((l) => sts.includes(l.status)).length ?? 0;
   const byFilter = data?.filter((l) => (status ? l.status === status : phase ? phase.statuses.includes(l.status) : true));

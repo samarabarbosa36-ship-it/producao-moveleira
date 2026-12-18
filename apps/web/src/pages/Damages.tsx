@@ -2,7 +2,7 @@ import { FormEvent, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 
 /**
@@ -29,8 +29,10 @@ export default function Damages() {
   const [busy, setBusy] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
 
-  const search = async (e: FormEvent) => {
-    e.preventDefault();
+  const lastCode = useRef('');
+  const search = async (e?: FormEvent) => {
+    e?.preventDefault();
+    lastCode.current = code.trim();
     setErr(null);
     setOk(null);
     setPiece(null);
@@ -38,6 +40,8 @@ export default function Damages() {
     setFound(list);
     if (list.length === 1) setPiece(list[0]);
   };
+  // Procura sozinho quando a pessoa para de digitar (3 caracteres ou mais); o leitor de código continua com o Enter.
+  useSearchAsYouType(code, (v) => { if (v.trim().length >= 3 && v.trim() !== lastCode.current) void search(); }, 600);
   const register = async () => {
     if (!piece) return;
     setErr(null);

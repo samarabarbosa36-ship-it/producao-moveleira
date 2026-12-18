@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 
 export function ProjectForm({ project, onClose, onSaved }: { project?: any; onClose: () => void; onSaved: () => void }) {
@@ -37,6 +37,7 @@ export default function Projects() {
   const { can } = useAuth();
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
+  useSearchAsYouType(q, (v) => setSearch(v.trim()));
   const [creating, setCreating] = useState(false);
   const { data, error, loading, reload } = useLoad(() => api.get<any[]>(`/projects?q=${encodeURIComponent(search)}`), [search]);
   return (

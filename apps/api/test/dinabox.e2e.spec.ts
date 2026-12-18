@@ -192,7 +192,10 @@ describe('Dinabox (banco real)', () => {
     const ap = (await api().post('/api/approvals').set(as('proj')).send({ projectId: proj.id }).expect(201)).body;
     await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(400);
     await api().post(`/api/approvals/${ap.id}/approve`).set(as('adm')).send({}).expect(201);
-    const r = (await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(201)).body;
+    // Tela Criar lote: aprovado sem lote aparece em "aguardando produção", com peças e módulos.
+    const waiting = (await api().get('/api/dinabox/aguardando').set(as('proj')).expect(200)).body;
+    expect(waiting.find((p: any) => p.id === proj.id)).toMatchObject({ code: '0717815036', pieces: 74 });
+    const r = (await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900', name: 'Cozinha teste', dueDate: '2027-01-16', notes: 'urgente' }).expect(201)).body;
     expect(r).toMatchObject({ projectId: proj.id, pieces: 74 });
     const prev = (await api().get(`/api/imports/${r.importId}`).set(as('proj')).expect(200)).body;
     expect(prev.summary).toMatchObject({ lotCodes: ['900'], activeRows: 74 });
@@ -202,6 +205,10 @@ describe('Dinabox (banco real)', () => {
       await prisma.material.create({ data: { code, name: code, thicknessMm: t } });
     }
     const done = (await api().post(`/api/imports/${r.importId}/confirm`).set(as('proj')).send({ projectId: proj.id }).expect(201)).body;
+    const lot = await prisma.lot.findUniqueOrThrow({ where: { id: done.lotId } });
+    expect(lot).toMatchObject({ name: 'Cozinha teste', notes: 'urgente' });
+    expect(lot.dueDate!.toISOString().slice(0, 10)).toBe('2027-01-16');
+    expect((await api().get('/api/dinabox/aguardando').set(as('proj')).expect(200)).body.find((p: any) => p.id === proj.id)).toBeUndefined();
     const pieces = await prisma.piece.findMany({ where: { lotId: done.lotId }, orderBy: { externalId: 'asc' } });
     expect(pieces).toHaveLength(74);
     expect(pieces[0].externalId).toBe('500001');
@@ -218,6 +225,28 @@ describe('Dinabox (banco real)', () => {
     const after = await prisma.piece.findUniqueOrThrow({ where: { id: div.id } });
     expect((after.machining as any).A).toEqual([{ t: 'F1', x: 25.7, y: 50, z: 1.2, d: 0.5, r1: '', r2: '' }]);
     expect(await prisma.auditLog.count({ where: { action: 'alterar_usinagens', entityId: div.id } })).toBe(1);
+    // Retalhos escolhidos para o lote: o plano usa eles primeiro, mesmo sem "usar retalhos do estoque".
+    const mat = await prisma.material.findFirstOrThrow({ where: { code: 'Branco TX 15mm' } });
+    await prisma.sheetFormat.create({ data: { materialId: mat.id, lengthMm: 2750, widthMm: 1840 } });
+    const mk = async (code: string, l: number, w: number) => prisma.offcut.create({ data: { code, materialId: mat.id, lengthMm: l, widthMm: w, createdById: (await prisma.user.findFirstOrThrow()).id } });
+    const o1 = await mk('R-900001', 2000, 1200);
+    const o2 = await mk('R-900002', 1500, 700);
+    const other = await prisma.lot.create({ data: { code: 'X1', projectId: proj.id, importId: (await prisma.import.create({ data: { fileId: (await prisma.importFile.findFirstOrThrow()).id, delimiter: ';', encoding: 'utf-8', headers: [], mapping: {}, createdById: (await prisma.user.findFirstOrThrow()).id } })).id } });
+    await prisma.offcut.update({ where: { id: o2.id }, data: { reservedLotId: other.id } });
+    const put = `/api/lots/${done.lotId}/retalhos`;
+    expect((await api().put(put).set(as('proj')).send({ offcutIds: [o1.id, o2.id] }).expect(400)).body.message).toContain('X1');
+    await api().put(put).set(as('proj')).send({ offcutIds: [o1.id] }).expect(200);
+    const lotGet = (await api().get(`/api/lots/${done.lotId}`).set(as('proj')).expect(200)).body;
+    expect(lotGet.reservedOffcuts.map((o: any) => o.code)).toEqual(['R-900001']);
+    await api().patch(`/api/lots/${done.lotId}/dados`).set(as('proj')).send({ name: 'Cozinha 2', dueDate: null }).expect(200);
+    expect(await prisma.lot.findUniqueOrThrow({ where: { id: done.lotId } })).toMatchObject({ name: 'Cozinha 2', dueDate: null });
+    const g = (await api().post(`/api/lots/${done.lotId}/cut-plans`).set(as('proj')).send({ useOffcuts: false }).expect(201)).body;
+    const sheets = await prisma.cutPlanSheet.findMany({ where: { planId: g.id }, include: { offcut: true } });
+    expect(sheets.filter((s) => s.offcut).map((s) => s.offcut!.code)).toEqual(['R-900001']);
+    // O retalho reservado para outro lote não entra nem com "usar retalhos do estoque".
+    const g2 = (await api().post(`/api/lots/${done.lotId}/cut-plans`).set(as('proj')).send({ useOffcuts: true }).expect(201)).body;
+    const sheets2 = await prisma.cutPlanSheet.findMany({ where: { planId: g2.id }, include: { offcut: true } });
+    expect(sheets2.some((s) => s.offcut?.code === 'R-900002')).toBe(false);
     // Mesmo número de lote não pode repetir; próximo número sugerido.
     await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(400);
     expect((await api().get('/api/dinabox/next-lot-code').set(as('proj')).expect(200)).body.code).toBe('901');

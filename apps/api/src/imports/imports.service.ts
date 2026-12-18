@@ -22,7 +22,7 @@ export class ImportsService {
   /** Lê o arquivo, guarda o original e cria a importação em modo de prévia. */
   async createPreview(
     file: { originalname: string; buffer: Buffer },
-    opts: { templateId?: string | null; delimiter?: string | null; encoding?: string | null; origin?: 'DINABOX' | 'MANUAL' | null },
+    opts: { templateId?: string | null; delimiter?: string | null; encoding?: string | null; origin?: 'DINABOX' | 'MANUAL' | null; lotMeta?: Record<string, unknown> | null },
     userId: string,
   ) {
     if (!file?.buffer?.length) throw new BadRequestException('Envie um arquivo CSV.');
@@ -71,6 +71,7 @@ export class ImportsService {
             mapping: mapping as Prisma.InputJsonValue,
             createdById: userId,
             origin: opts.origin ?? null,
+            ...(opts.lotMeta ? { lotMeta: opts.lotMeta as Prisma.InputJsonValue } : {}),
           },
         });
         await tx.importRow.createMany({
@@ -281,6 +282,7 @@ export class ImportsService {
           ids.push(none.id);
         }
         const projectId = ids[0];
+        const meta = ((await tx.import.findUnique({ where: { id: importId }, select: { lotMeta: true } }))?.lotMeta ?? {}) as { name?: string | null; dueDate?: string | null; notes?: string | null; offcutIds?: string[] };
 
         const lot = await tx.lot.create({
           data: {
@@ -290,9 +292,16 @@ export class ImportsService {
             importId,
             status: 'IMPORTADO',
             origin: imp.origin,
+            name: meta.name || null,
+            dueDate: meta.dueDate ? new Date(`${meta.dueDate}T12:00:00`) : null,
+            notes: meta.notes || null,
             projects: { create: ids.map((id) => ({ projectId: id })) },
           },
         });
+        // Retalhos escolhidos na tela Criar lote: ficam reservados para este lote (só os que ainda estão livres).
+        if (meta.offcutIds?.length) {
+          await tx.offcut.updateMany({ where: { id: { in: meta.offcutIds }, status: 'DISPONIVEL', reservedLotId: null }, data: { reservedLotId: lot.id } });
+        }
 
         const pieces: Prisma.PieceCreateManyInput[] = [];
         validated.forEach((v, i) => {

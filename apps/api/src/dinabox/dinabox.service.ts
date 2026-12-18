@@ -1,3 +1,4 @@
+import type { LotMeta } from './dinabox.controller';
 import { MaterialInfoService } from '../materials/material-info.service';
 import { BoardEventsService } from '../board/board-events.service';
 import { BadGatewayException, BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
@@ -168,7 +169,7 @@ export class DinaboxService {
    * Cria o lote a partir de um ou mais projetos do Dinabox: gera o mesmo CSV de corte que o Speedy exportaria
    * e abre a conferência da importação (a mesma tela do CSV). Nada é gravado como lote até confirmar.
    */
-  async createLot(projectIds: string[], lotCode: string, userId: string) {
+  async createLot(projectIds: string[], lotCode: string, userId: string, meta?: LotMeta) {
     if (!projectIds.length) throw new BadRequestException('Escolha pelo menos um projeto.');
     if (!/^[\w-]{1,30}$/.test(lotCode)) throw new BadRequestException('Número do lote inválido.');
     if (await this.prisma.lot.findFirst({ where: { code: lotCode, status: { not: 'CANCELADO' } } })) {
@@ -218,11 +219,53 @@ export class DinaboxService {
       routeNotes: (pid, partId) => routeNotes.get(`${pid}|${partId}`) ?? [],
     });
     const name = `Lote ${lotCode} - Dinabox ${imps.map((x) => x.project.code).join(' ')}.csv`;
-    const r = await this.imports.createPreview({ originalname: name, buffer: toCsv(rows) }, { origin: 'DINABOX' }, userId);
+    const r = await this.imports.createPreview({ originalname: name, buffer: toCsv(rows) }, { origin: 'DINABOX', lotMeta: meta }, userId);
     const actor = await this.board.actor(userId);
     for (const imp of imps) await this.board.projectEvent(imp.project.id, `Lote ${lotCode} criado (${rows.length} peças): vai para a conferência e o plano de corte.`, actor, 'LOTE');
     await this.audit.log({ userId, action: 'criar-lote-dinabox', entity: 'import', entityId: r.id, details: { lote: lotCode, projetos: imps.map((x) => x.project.code), pecas: rows.length } });
     return { importId: r.id, projectId: imps[0].project.id, projectIds: imps.map((x) => x.project.id), pieces: rows.length };
+  }
+
+  /**
+   * Projetos aprovados pelos chefes que ainda não estão em nenhum lote (cancelados não contam), com cliente,
+   * peças, módulos, área (m²) e fita (m) da última busca do Dinabox. Para a tela Criar lote.
+   */
+  async waitingProjects() {
+    const rows = await this.prisma.project.findMany({
+      where: { cancelledAt: null, dinaboxImports: { some: {} }, lotLinks: { none: { lot: { status: { not: 'CANCELADO' } } } } },
+      select: {
+        id: true, code: true, name: true, client: true, updatedAt: true,
+        approvals: { orderBy: { requestedAt: 'desc' }, take: 1, select: { status: true, decidedAt: true } },
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const ok = rows.filter((p) => p.approvals[0]?.status === 'APROVADO');
+    const out = [];
+    for (const p of ok) {
+      const imp = await this.prisma.dinaboxImport.findFirst({ where: { projectId: p.id }, orderBy: { createdAt: 'desc' }, select: { raw: true, createdAt: true } });
+      let pieces = 0, modules = 0, area = 0, edge = 0;
+      const mats = new Set<string>();
+      for (const m of ((imp?.raw as any)?.woodwork ?? []) as any[]) {
+        const mq = Number(m.qt) || 1;
+        modules += mq;
+        for (const part of (m.parts ?? []) as any[]) {
+          const n = mq * (Number(part.count) || 1);
+          const w = Number(part.width) || 0;
+          const h = Number(part.height) || 0;
+          pieces += n;
+          area += (n * w * h) / 1e6;
+          if (part.material_name) mats.add(String(part.material_name));
+          // Fita: lados com fita (nome preenchido) somam o comprimento do lado.
+          const e = (k: string) => (String(part[k] ?? '').trim() ? 1 : 0);
+          edge += (n * ((e('edge_left') + e('edge_right')) * h + (e('edge_top') + e('edge_bottom')) * w)) / 1000;
+        }
+      }
+      out.push({
+        id: p.id, code: p.code, name: p.name, client: p.client, approvedAt: p.approvals[0]?.decidedAt ?? null,
+        pieces, modules, areaM2: Math.round(area * 100) / 100, edgeM: Math.round(edge * 100) / 100, materials: [...mats].slice(0, 12),
+      });
+    }
+    return out;
   }
 
   /** Projetos que já vieram do Dinabox, com a última busca. */

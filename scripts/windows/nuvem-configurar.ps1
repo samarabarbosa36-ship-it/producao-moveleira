@@ -41,6 +41,9 @@ $ContaId = $ContaId.Trim().Trim("'").Trim('"')
 if ($ContaId -match '([0-9a-fA-F]{32})') { $ContaId = $Matches[1].ToLower() } else { throw 'O ID da conta tem 32 letras e números (aparece na página do R2, em "Account Details").' }
 $ChaveId = $ChaveId.Trim().Trim("'").Trim('"')
 $ChaveSecreta = $ChaveSecreta.Trim().Trim("'").Trim('"')
+if ($ChaveId.ToLower() -eq $ContaId) {
+  throw 'O ID da conta e o Access Key ID estão iguais. O -ContaId é o "Account ID" que aparece em R2 > Account Details (não é o Access Key ID da chave).'
+}
 $Bucket = $Bucket.Trim().ToLower()
 if ($Bucket -notmatch '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$') { throw "Nome do bucket inválido: '$Bucket' (só letras minúsculas, números e hífen)." }
 
@@ -92,12 +95,14 @@ $N = Ler-Nuvem $Pasta
 $teste = Join-Path $env:TEMP 'pm-teste-nuvem.txt'
 "Teste da Produção Moveleira em $(Get-Date -Format 'dd/MM/yyyy HH:mm')" | Set-Content $teste
 try {
-  Rclone $N @('copyto', $teste, "nuvem:$Bucket/teste/conexao.txt") -Silencioso
-  $lista = Rclone $N @('lsf', "nuvem:$Bucket/teste")
+  Rclone $N @('copyto', $teste, "nuvem:$Bucket/teste/conexao.txt") -Silencioso -Rapido
+  $lista = Rclone $N @('lsf', "nuvem:$Bucket/teste") -Rapido
   if ($lista -notmatch 'conexao.txt') { throw 'O arquivo de teste não apareceu na nuvem.' }
-  Rclone $N @('deletefile', "nuvem:$Bucket/teste/conexao.txt") -Silencioso
+  Rclone $N @('deletefile', "nuvem:$Bucket/teste/conexao.txt") -Silencioso -Rapido
 } catch {
   Write-Host "`nA nuvem recusou. Confira:" -ForegroundColor Red
+  Write-Host "  - o ID da conta ($ContaId) é o Account ID de R2 > Account Details (começa igual ao endereço do S3 API);"
+  Write-Host '    se o erro fala em "tls" ou "handshake", quase sempre é o ID da conta trocado;'
   Write-Host "  - o bucket '$Bucket' existe (R2 > Buckets) e o nome está igual;"
   Write-Host '  - a chave tem permissão "Object Read & Write" para esse bucket;'
   Write-Host '  - o ID da conta, o Access Key ID e o Secret Access Key foram copiados inteiros.'

@@ -23,8 +23,11 @@ function Ler-Nuvem([string]$PastaNuvem) {
 }
 
 # Roda o rclone com a configuração da nuvem. Devolve a saída (texto). Lança erro se o rclone falhar.
-function Rclone([hashtable]$N, [string[]]$Argumentos, [switch]$Silencioso) {
-  $base = @('--config', $N.Conf, '--log-file', $N.Log, '--log-level', 'NOTICE', '--retries', '5', '--low-level-retries', '20')
+# -Rapido: desiste logo (usado no teste de conexão, para mostrar o erro na hora em vez de tentar por minutos).
+function Rclone([hashtable]$N, [string[]]$Argumentos, [switch]$Silencioso, [switch]$Rapido) {
+  $base = @('--config', $N.Conf, '--log-file', $N.Log, '--log-level', 'NOTICE')
+  if ($Rapido) { $base += @('--retries', '1', '--low-level-retries', '1', '--contimeout', '20s', '--timeout', '60s') }
+  else { $base += @('--retries', '5', '--low-level-retries', '20') }
   if ($N.Limite) { $base += @('--bwlimit', $N.Limite) }
   # O rclone escreve os avisos no rclone.log; aqui só lemos a saída normal.
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'

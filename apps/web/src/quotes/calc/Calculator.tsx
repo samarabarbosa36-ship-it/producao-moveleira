@@ -5,8 +5,10 @@ import { ErrorBox, Loading, Modal } from '../../ui';
 import { ImagesTab, QImg } from './Images';
 import { Room3D } from './Room3D';
 import { PuxSel } from './PuxSel';
+import { FerrSel, FundoSel } from './ModOpts';
+import { useAuth } from '../../auth';
 import {
-  tampBaixoOk, FERR_KEYS,
+  tampBaixoOk, FERR_KEYS, opcoesFerr, ferrDe,
   CAIXA, CalcAmb, CalcCfg, calcular, FAIXAS_MDF, FITAS, Tabela, TAB0, MatPrice, Mod, ModTipo, nMod, PortaTipo, Precos, PRECO_KEYS, PRECO_LABEL, PrecoKey, precoDe, ProdPrice, R, r2, resumo, TIPOS, uid,
   fitaPara, type FitaEsp,
 } from './calcModel';
@@ -23,6 +25,7 @@ export type CalcApply = { calc: CalcAmb; venda: number; custo: number; resumo: s
 export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose, onApply, readOnly }: {
   quoteId: string; amb: string; start?: CalcAmb; startImgs?: QImg[]; cfg: CalcCfg; onCfg: (c: CalcCfg) => void; onClose: () => void; onApply: (r: CalcApply & { amb: string }) => void; readOnly?: boolean;
 }) {
+  const { can } = useAuth();
   const [imgs, setImgs] = useState<QImg[]>(startImgs ?? []);
   const pr = useLoad<Precos>(() => api.get('/orcamentos/precos'), []);
   const [nome, setNome] = useState(amb);
@@ -76,11 +79,11 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
             <button className={tab === 'precos' ? 'on' : ''} onClick={() => setTab('precos')}>Preços e fator</button>
           </div>
 
-          {tab === '3d' && <Room3D a={a} setA={setA} mats={mats} res={res} />}
+          {tab === '3d' && <Room3D a={a} setA={setA} mats={mats} res={res} cfg={cfg} prods={pr.data.products} />}
           <div className="calc-body" hidden={tab === '3d'}>
             <div className="calc-left">
               {tab === 'mods' && <>
-                {a.mods.map((m) => <ModRow key={m.id} m={m} set={(p) => setMod(m.id, p)}
+                {a.mods.map((m) => <ModRow key={m.id} m={m} a={a} cfg={cfg} prods={pr.data?.products ?? []} set={(p) => setMod(m.id, p)}
                   dup={() => { const i = a.mods.findIndex((x) => x.id === m.id); const L = [...a.mods]; L.splice(i + 1, 0, { ...m, id: uid() }); setA({ ...a, mods: L }); }}
                   del={() => setA({ ...a, mods: a.mods.filter((x) => x.id !== m.id) })} />)}
                 {!a.mods.length && <p className="muted">Clique nos módulos abaixo para montar o ambiente. Medidas em milímetros (largura × altura × profundidade).</p>}
@@ -88,7 +91,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
                   <b className="mdq-lb">Adicionar módulo</b>
                   {(Object.keys(TIPOS) as ModTipo[]).map((t) => <button key={t} onClick={() => setA({ ...a, mods: [...a.mods, nMod(t)] })}>+ {TIPOS[t].nome}</button>)}
                 </div>
-                <FerrBox a={a} setA={setA} cfg={cfg} prods={pr.data.products} />
+                <AcessBox a={a} setA={setA} prods={pr.data.products} />
                 <div className="calc-extras">
                   <b className="mdq-lb">Outros custos deste ambiente (vidro, LED, serralheria, frete…)</b>
                   {a.extras.map((x, i) => (
@@ -105,7 +108,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
               {tab === 'pecas' && <PecasTab a={a} res={res} />}
               {tab === 'img' && <ImagesTab quoteId={quoteId} a={a} mats={mats} imgs={imgs} setImgs={setImgs} readOnly={readOnly}
                 matNames={[matName(a.matInt) && `caixa ${matName(a.matInt)}`, matName(a.matExt) && matName(a.matExt) !== matName(a.matInt) && `frentes ${matName(a.matExt)}`].filter(Boolean).join(', ')} />}
-              {tab === 'precos' && <PrecosTab cfg={cfg} set={onCfg} prods={pr.data.products} mats={mats} dinabox={pr.data.dinabox} />}
+              {tab === 'precos' && <PrecosTab cfg={cfg} set={onCfg} prods={pr.data.products} mats={mats} can={can('board.setup')} />}
             </div>
 
             <div className="calc-right">
@@ -123,10 +126,10 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
               </table>
               <div className="calc-sum">
                 <div><span>Custo</span><b>{R(res.custo)}</b></div>
-                {cfg.tabela?.on && <small className="muted">Chapas × {String(r2(res.mults.mdf)).replace('.', ',')} (margem MDF) · fita × {String(r2(res.mults.fita)).replace('.', ',')} (margem fita) · resto × fator</small>}
+                <small className="muted">Cada item vende com a margem dele (× na linha); sem margem, com o fator.</small>
                 <div>
                   <span>Fator de venda</span>
-                  <input className="calc-num" inputMode="decimal" value={a.fator ? String(a.fator).replace('.', ',') : ''} placeholder={String(cfg.fator).replace('.', ',')}
+                  <input className="calc-num" inputMode="decimal" disabled={!can('board.setup')} value={a.fator ? String(a.fator).replace('.', ',') : ''} placeholder={String(cfg.fator).replace('.', ',')}
                     onChange={(e) => setA({ ...a, fator: n0(e.target.value) || undefined })} title="Deixe vazio para usar o fator padrão" />
                 </div>
                 <div className="big"><span>Preço de venda</span><b>{R(res.venda)}</b></div>
@@ -163,7 +166,7 @@ function Num({ label, v, set, w }: { label: string; v: number; set: (n: number) 
   );
 }
 
-function ModRow({ m, set, dup, del }: { m: Mod; set: (p: Partial<Mod>) => void; dup: () => void; del: () => void }) {
+function ModRow({ m, set, dup, del, a, cfg, prods }: { m: Mod; set: (p: Partial<Mod>) => void; dup: () => void; del: () => void; a: CalcAmb; cfg: CalcCfg; prods: ProdPrice[] }) {
   const caixa = CAIXA.includes(m.tipo);
   const fina = m.tipo === 'prateleira' || m.tipo === 'tampo';
   return (
@@ -190,7 +193,8 @@ function ModRow({ m, set, dup, del }: { m: Mod; set: (p: Partial<Mod>) => void; 
           <Num label="Gavetas" v={m.gavetas} set={(gavetas) => set({ gavetas })} w={70} />
           <Num label="Prateleiras" v={m.prateleiras} set={(prateleiras) => set({ prateleiras })} w={80} />
           <Num label="Divisões" v={m.divisoes} set={(divisoes) => set({ divisoes })} w={70} />
-          <label className="calc-f calc-ck"><input type="checkbox" checked={m.fundo} onChange={(e) => set({ fundo: e.target.checked })} />Fundo</label>
+          <FundoSel m={m} set={set} />
+          <FerrSel m={m} set={set} a={a} cfg={cfg} prods={prods} />
           {(m.portas > 0 && m.porta !== 'nenhuma' || m.gavetas > 0) && <PuxSel m={m} set={set} />}
           <span className="calc-f calc-tamp">Tamponamento
             <span>
@@ -214,136 +218,65 @@ function PecasTab({ a, res }: { a: CalcAmb; res: ReturnType<typeof calcular> }) 
       <table className="calc-t calc-pecas">
         <thead><tr><th>Módulo</th><th>Peça</th><th>Material</th><th>Medida (mm)</th><th>Qtd</th><th>Fita (m)</th></tr></thead>
         <tbody>
-          {res.pecas.map((p, i) => <tr key={i}><td>{byMod(p.mod)}</td><td>{p.nome}</td><td>{p.mat === 'int' ? 'Caixa' : 'Frente'}</td><td>{p.c} × {p.l}</td><td>{p.q}</td><td>{r2(p.fita * p.q).toLocaleString('pt-BR')}</td></tr>)}
+          {res.pecas.map((p, i) => <tr key={i}><td>{byMod(p.mod)}</td><td>{p.nome}</td><td>{p.mat === 'int' ? 'Caixa' : p.mat === 'fundo' ? `Fundo ${p.esp ?? 6} mm` : 'Frente'}</td><td>{p.c} × {p.l}</td><td>{p.q}</td><td>{r2(p.fita * p.q).toLocaleString('pt-BR')}</td></tr>)}
         </tbody>
       </table>
     </>
   );
 }
 
-function PrecosTab({ cfg, set, prods, mats, dinabox }: { cfg: CalcCfg; set: (c: CalcCfg) => void; prods: ProdPrice[]; mats: MatPrice[]; dinabox: Precos['dinabox'] }) {
-  const setP = (k: PrecoKey, p: { v?: number; prod?: string }) => set({ ...cfg, precos: { ...cfg.precos, [k]: { ...cfg.precos[k], ...p } } });
+function PrecosTab({ cfg, set, prods, mats, can }: { cfg: CalcCfg; set: (c: CalcCfg) => void; prods: ProdPrice[]; mats: MatPrice[]; can: boolean }) {
+  const setPad = (k: PrecoKey, id: string) => { const p = { ...(cfg.padrao ?? {}) }; if (id) p[k] = id; else delete p[k]; set({ ...cfg, padrao: p }); };
+  const fundos = mats.filter((m) => m.thicknessMm <= 9);
   return (
-    <>
-      <p className="muted small">Valem para todos os orçamentos desta empresa. O custo da chapa vem de Materiais ou do Dinabox. Cada item pode usar um valor digitado, o custo de um produto do Estoque (atualiza quando entra compra nova) ou o preço de fábrica de uma ferragem/fita do Dinabox (atualiza quando um projeto novo é buscado).</p>
-      {dinabox ? <p className="muted small">Preços do Dinabox: {dinabox.projects} projeto{dinabox.projects === 1 ? '' : 's'} buscado{dinabox.projects === 1 ? '' : 's'}, o mais novo é o {dinabox.lastCode} ({new Date(dinabox.lastAt).toLocaleDateString('pt-BR')}). Para atualizar, busque um projeto em Projetos Dinabox.</p>
-        : <p className="muted small">Nenhum projeto do Dinabox buscado ainda: busque um em Projetos Dinabox para os preços de lá aparecerem aqui.</p>}
+    <fieldset disabled={!can} className="calc-cfg-fs">
+      <p className="muted small">Valem para todos os orçamentos desta empresa{can ? '' : ' (só o administrador muda)'}. O preço de cada chapa e fita vem de Estoque › Materiais, e o de cada ferragem e acessório vem de Estoque › Preços para orçamento. No orçamento ninguém digita valor.</p>
       <div className="calc-cfg">
         <label className="calc-f">Fator de venda (custo ×)<input inputMode="decimal" value={String(cfg.fator).replace('.', ',')} onChange={(e) => set({ ...cfg, fator: n0(e.target.value) })} /></label>
         <label className="calc-f">Perda das chapas (%)<input inputMode="decimal" value={String(cfg.perda).replace('.', ',')} onChange={(e) => set({ ...cfg, perda: n0(e.target.value) })} /></label>
         <label className="calc-f">Sobra da fita (%)<input inputMode="decimal" value={String(cfg.perdaFita).replace('.', ',')} onChange={(e) => set({ ...cfg, perdaFita: n0(e.target.value) })} /></label>
         <label className="calc-f">Arredondar venda para (R$)<input inputMode="decimal" value={String(cfg.arred).replace('.', ',')} onChange={(e) => set({ ...cfg, arred: n0(e.target.value) })} /></label>
       </div>
+      <p className="muted small">O fator vale para o que não tem margem própria. Material, fita, ferragem ou acessório com margem cadastrada vende com a margem dele. A perda do material (em Materiais) vale antes da perda daqui.</p>
       <div className="calc-cfg">
         <MatSel label="Material da caixa que já vem escolhido" mats={mats} value={cfg.matInt ?? ''} onChange={(v) => set({ ...cfg, matInt: v || undefined })} />
         <MatSel label="Material das frentes que já vem escolhido" mats={mats} value={cfg.matExt ?? ''} onChange={(v) => set({ ...cfg, matExt: v || undefined })} empty="Igual à caixa" />
+        <MatSel label="Material do fundo (chapa fina)" mats={fundos} value={cfg.matFundo ?? ''} onChange={(v) => set({ ...cfg, matFundo: v || undefined })} empty="Automático (primeiro de 6 mm)" />
       </div>
-      <TabelaBox cfg={cfg} set={set} />
-      <h3 className="mdq-h">Ferragens, fundo e mão de obra{cfg.tabela?.on ? '' : ' (e fita, se a tabela estiver desligada)'}</h3>
+      <h3 className="mdq-h">Ferragem padrão de cada tipo</h3>
+      <p className="muted small">O sistema já sabe o que cada módulo leva (porta de giro = dobradiça, gaveta = corrediça, basculante = pistão). Aqui fica o modelo que vem escolhido; no módulo dá para trocar. A lista vem do Estoque.</p>
       <table className="calc-t calc-precos">
-        <thead><tr><th>Item</th><th>Valor (R$)</th><th>ou custo do Estoque / Dinabox</th></tr></thead>
         <tbody>
-          {PRECO_KEYS.map((k) => {
-            const x = cfg.precos[k];
-            const cur = x.prod ? prods.find((p) => p.id === x.prod) : undefined;
-            const val = precoDe(k, cfg, prods);
+          {FERR_KEYS.map((k) => {
+            const ops = opcoesFerr(k, prods);
+            const cur = ferrDe(k, null, { mods: [], matInt: '', matExt: '', extras: [] }, cfg, prods);
             return (
-              <tr key={k} className={val ? '' : 'falta'}>
-                <td>{PRECO_LABEL[k][0]}<small>{PRECO_LABEL[k][1]}</small></td>
-                <td><input className="calc-num" inputMode="decimal" disabled={!!cur} value={cur ? String(cur.cost).replace('.', ',') : x.v ? String(x.v).replace('.', ',') : ''} onChange={(e) => setP(k, { v: n0(e.target.value) })} /></td>
-                <td><ProdPick prods={prods} cur={cur} onPick={(id) => setP(k, { prod: id })} /></td>
+              <tr key={k} className={cur ? '' : 'falta'}>
+                <td>{PRECO_LABEL[k][0]}<small>{cur ? `${R(cur.cost)}/${cur.unit}${cur.margem != null ? ` · margem ${String(cur.margem).replace('.', ',')}%` : ' · pelo fator'}` : 'nenhum produto desse tipo no Estoque'}</small></td>
+                <td>
+                  <select value={cfg.padrao?.[k] ?? ''} onChange={(e) => setPad(k, e.target.value)}>
+                    <option value="">{cur ? `Automático (${cur.name})` : 'Cadastre no Estoque'}</option>
+                    {ops.map((p) => <option key={p.id} value={p.id}>{p.name} · {R(p.cost)}/{p.unit}</option>)}
+                  </select>
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-    </>
+    </fieldset>
   );
 }
 
-const fmt = (v: number | undefined) => (v ? String(v).replace('.', ',') : '');
-
-/** Tabela de preços por espessura do MDF e largura da fita, com margens (mesma ideia da precificação do Dinabox). */
-function TabelaBox({ cfg, set }: { cfg: CalcCfg; set: (c: CalcCfg) => void }) {
-  const t: Tabela = { ...TAB0, ...(cfg.tabela ?? {}) };
-  const st = (p: Partial<Tabela>) => set({ ...cfg, tabela: { ...t, ...p } });
-  return (
-    <section className={`calc-tab${t.on ? ' on' : ''}`}>
-      <label className="calc-ck" style={{ fontSize: 'inherit' }}>
-        <input type="checkbox" checked={t.on} onChange={(e) => st({ on: e.target.checked })} />
-        <b>Usar tabela de preços por espessura (MDF e fita), como no Dinabox</b>
-      </label>
-      {t.on && <>
-        <p className="muted small">Faixa vazia usa o custo do material escolhido. Com a tabela ligada, a chapa e a fita vendem com a margem de lucro delas, e o resto (ferragens, fundo, mão de obra, outros) com o fator de venda.</p>
-        <div className="calc-tab-g">
-          <div>
-            <div className="calc-tab-r"><span>Política de precificação</span>
-              <select value={t.modo} onChange={(e) => st({ modo: e.target.value as Tabela['modo'] })}><option value="m2">Por metro quadrado</option><option value="chapa">Por chapa</option></select>
-            </div>
-            {FAIXAS_MDF.map((f) => (
-              <div className="calc-tab-r" key={f.k}><span>{f.nome}</span>
-                <input inputMode="decimal" value={fmt(t.mdf[f.k])} placeholder={t.modo === 'm2' ? 'R$/m²' : 'R$/chapa'} onChange={(e) => st({ mdf: { ...t.mdf, [f.k]: n0(e.target.value) } })} />
-              </div>
-            ))}
-            <div className="calc-tab-r"><span>Margem de lucro para MDF (%)</span><input inputMode="decimal" value={fmt(t.mMdf)} onChange={(e) => st({ mMdf: n0(e.target.value) })} /></div>
-            <div className="calc-tab-r"><span>Margem de desperdício (%)</span><input inputMode="decimal" value={fmt(cfg.perda)} onChange={(e) => set({ ...cfg, perda: n0(e.target.value), tabela: t })} /></div>
-          </div>
-          <div>
-            <div className="calc-tab-r"><span>Valor da fita</span>
-              <span className="calc-tab-u">
-                <select value={t.fitaUn} onChange={(e) => st({ fitaUn: e.target.value as Tabela['fitaUn'] })}><option value="m">por metro</option><option value="rolo">por rolo de</option></select>
-                {t.fitaUn === 'rolo' && <><input inputMode="numeric" value={fmt(t.rolo)} onChange={(e) => st({ rolo: n0(e.target.value) })} style={{ width: 60 }} /> m</>}
-              </span>
-            </div>
-            {FITAS.map((w) => (
-              <div className="calc-tab-r" key={w}><span>Fita de borda {w} mm</span>
-                <input inputMode="decimal" value={fmt(t.fita[String(w)])} placeholder={t.fitaUn === 'm' ? 'R$/m' : 'R$/rolo'} onChange={(e) => st({ fita: { ...t.fita, [String(w)]: n0(e.target.value) } })} />
-              </div>
-            ))}
-            <div className="calc-tab-r"><span>Margem de lucro para fita (%)</span><input inputMode="decimal" value={fmt(t.mFita)} onChange={(e) => st({ mFita: n0(e.target.value) })} /></div>
-            <div className="calc-tab-r"><span>Acréscimo para espessura 0,45 mm (%)</span><input inputMode="decimal" value={fmt(t.acr045)} onChange={(e) => st({ acr045: n0(e.target.value) })} /></div>
-            <div className="calc-tab-r"><span>Acréscimo para espessura 1,0 mm (%)</span><input inputMode="decimal" value={fmt(t.acr10)} onChange={(e) => st({ acr10: n0(e.target.value) })} /></div>
-            <div className="calc-tab-r"><span>Espessura da fita usada</span>
-              <select value={t.espFita} onChange={(e) => st({ espFita: e.target.value as Tabela['espFita'] })}><option value="">sem acréscimo</option><option value="0.45">0,45 mm</option><option value="1.0">1,0 mm</option></select>
-            </div>
-          </div>
-        </div>
-        <p className="muted small">A largura da fita sai da espessura da chapa: 15 mm usa a de 19 mm, 18 mm usa a de 22 mm, 25 mm usa a de 29 mm, e assim por diante.</p>
-      </>}
-    </section>
-  );
-}
-
-/** Ferragens que este ambiente usa (troca a padrão de "Preços e fator") e acessórios do estoque com quantidade. */
-function FerrBox({ a, setA, cfg, prods }: { a: CalcAmb; setA: (a: CalcAmb) => void; cfg: CalcCfg; prods: ProdPrice[] }) {
+/** Acessórios do estoque (lixeira, cesto, LED...) com quantidade; o preço e a margem vêm do cadastro. */
+function AcessBox({ a, setA, prods }: { a: CalcAmb; setA: (a: CalcAmb) => void; prods: ProdPrice[] }) {
   const estoque = prods.filter((p) => !p.id.startsWith('dbx'));
-  const setF = (k: PrecoKey, id: string | undefined) => {
-    const f = { ...(a.ferr ?? {}) };
-    if (id) f[k] = id; else delete f[k];
-    setA({ ...a, ferr: Object.keys(f).length ? f : undefined });
-  };
   const acess = a.acess ?? [];
   const setAc = (L: { prod: string; q: number }[]) => setA({ ...a, acess: L.length ? L : undefined });
   const venda = (p?: ProdPrice) => (p?.margem != null ? ` · margem ${String(p.margem).replace('.', ',')}%` : '');
   return (
     <div className="calc-extras calc-ferr">
-      <b className="mdq-lb">Ferragens deste ambiente</b>
-      <p className="muted small">Escolha a marca/modelo de cada ferragem. Sem escolher, vale a padrão de “Preços e fator”. Preço e margem de cada produto ficam em Estoque › Preços para orçamento.</p>
-      <table className="calc-t calc-ferr-t">
-        <tbody>
-          {FERR_KEYS.map((k) => {
-            const cur = a.ferr?.[k] ? prods.find((p) => p.id === a.ferr![k]) : undefined;
-            const pad = cfg.precos[k]?.prod ? prods.find((p) => p.id === cfg.precos[k].prod) : undefined;
-            return (
-              <tr key={k}>
-                <td>{PRECO_LABEL[k][0]}<small>{cur ? `${R(cur.cost)}/${cur.unit}${venda(cur)}` : pad ? `padrão: ${pad.name}` : `padrão: ${R(cfg.precos[k]?.v ?? 0)} ${PRECO_LABEL[k][1]}`}</small></td>
-                <td><ProdPick prods={estoque.length ? estoque : prods} cur={cur} onPick={(id) => setF(k, id)} label="Escolher" /></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <b className="mdq-lb" style={{ marginTop: 10 }}>Acessórios (lixeira, cesto, LED, cabideiro…)</b>
+      <b className="mdq-lb">Acessórios (lixeira, cesto, LED, cabideiro…)</b>
       {acess.map((x, i) => {
         const p = prods.find((y) => y.id === x.prod);
         return (

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CAIXA, CalcAmb, MatPrice, Mod, ModTipo, nMod, originOf, paraSala, PortaTipo, Pos, R, rect, SALA0, snap, lugarLivre, foot, uid, calcular, Tamp, TAMP_ESP, tampBaixoOk } from './calcModel';
+import { CAIXA, CalcAmb, MatPrice, Mod, ModTipo, nMod, originOf, paraSala, PortaTipo, Pos, R, rect, SALA0, snap, lugarLivre, foot, uid, calcular, Tamp, TAMP_ESP, tampBaixoOk, CalcCfg, ProdPrice } from './calcModel';
 import { PuxSel } from './PuxSel';
+import { FerrSel, FundoSel } from './ModOpts';
 import { buildModule, buildRoom, disposeGroup, loadMats, Mats, photo, place } from './build3d';
 
 /**
@@ -71,7 +72,7 @@ function Swatch({ m, on, onClick }: { m: MatPrice; on: boolean; onClick: () => v
   );
 }
 
-export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) => void; mats: MatPrice[]; res: ReturnType<typeof calcular> }) {
+export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (a: CalcAmb) => void; mats: MatPrice[]; res: ReturnType<typeof calcular>; cfg: CalcCfg; prods: ProdPrice[] }) {
   const host = useRef<HTMLDivElement>(null);
   const st = useRef<Stage | null>(null);
   const [sel, setSel] = useState<string | null>(null);
@@ -392,6 +393,9 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
               <div className="r3-dims"><PuxSel m={cur} set={setCur} cls="" /></div>
             )}
             {CAIXA.includes(cur.tipo) && (
+              <div className="r3-dims r3-ferr"><FundoSel m={cur} set={setCur} cls="" /><FerrSel m={cur} set={setCur} a={a} cfg={cfg} prods={prods} cls="" /></div>
+            )}
+            {CAIXA.includes(cur.tipo) && (
               <div className="r3-tamp">
                 <span>Tamponamento</span>
                 {([['e', 'Esquerda'], ['d', 'Direita'], ['c', 'Em cima'], ['b', 'Embaixo']] as [keyof Tamp, string][]).map(([k, n]) => (k !== 'b' || tampBaixoOk(cur)) && (
@@ -432,7 +436,7 @@ type Stage = {
   mt: Mats | null; mtKey: string; esp: number; sel: THREE.BoxHelper | null; dirty: boolean;
 };
 /** O que muda o desenho do módulo (lugar e nome não: só move). */
-const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.tamp ?? null, m.pux ?? null]);
+const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.fundoEsp ?? 6, m.tamp ?? null, m.pux ?? null]);
 
 /** Câmera de frente, à direita e de cima, mostrando a sala inteira. */
 function vistaSala(cam: THREE.PerspectiveCamera, ctl: OrbitControls, S: { l: number; p: number; a: number }) {

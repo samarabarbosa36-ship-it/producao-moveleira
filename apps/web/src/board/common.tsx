@@ -11,6 +11,7 @@ export type CardSummary = {
   sourceCardId: string | null; queueDoneAt: string | null; cancelledAt?: string | null; financeMissing?: string[] | null;
   seller: { id: string; name: string } | null; designer: { id: string; name: string } | null;
   checkDone: number; checkTotal: number; _count: { comments: number; attachments: number };
+  timeline?: import('./Timeline').Timeline | null;
 };
 export type Priority = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
 export type BoardData = {

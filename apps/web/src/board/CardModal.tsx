@@ -6,6 +6,7 @@ import { useLoad } from '../hooks';
 import { ProjectSteps } from '../projects/Progress';
 import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
+import { Timeline, TimelineBar, TimelineDetails } from './Timeline';
 import { ServiceBox } from '../service/CardService';
 import { DinaboxPreview } from './DinaboxPreview';
 import { CANCEL_PENDING, FinanceBox, FinanceData, FinanceMissing } from './Finance';
@@ -67,6 +68,7 @@ type Full = {
   comments: { id: string; type: string; text: string; createdAt: string; authorName: string | null; user: { id: string; name: string } | null }[];
   attachments: { id: string; fileName: string; mimeType: string | null; sizeBytes: number | null; url: string | null; createdAt: string; createdBy: { name: string } | null }[];
   production: any;
+  timeline: Timeline | null; modules: number | null; quote: { id: string; number: number; status: string } | null;
 };
 
 const FORM_KEYS = ['title', 'clientName', 'phone', 'city', 'sellerId', 'designerId', 'materials', 'handles', 'hardware', 'description', 'dinaboxCode', 'paymentTerms', 'priority'] as const;
@@ -222,6 +224,12 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                 <button onClick={close} aria-label="Fechar">✕</button>
               </div>
             </div>
+            {c.timeline && !c.cancelledAt && (
+              <div className="cm-timeline">
+                <TimelineBar tl={c.timeline} />
+                <TimelineDetails c={c} canValues={board.canValues} onChanged={() => { reload(); onChanged(); }} />
+              </div>
+            )}
             <ErrorBox error={err} />
             {wa && <div style={{ padding: '10px 20px 0' }}><WhatsAppNotify people={wa.people} text={wa.text} cardId={id} onClose={() => setWa(null)} /></div>}
             <nav className="cm-tabs" aria-label="Partes do cartão">

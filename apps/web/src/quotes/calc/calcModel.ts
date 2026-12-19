@@ -48,7 +48,16 @@ export type Mod = {
   portas: number; porta: PortaTipo; gavetas: number; prateleiras: number; divisoes: number; fundo: boolean;
   /** Lugar na sala (Montar em 3D), em mm: canto de trás à esquerda do módulo e para onde a frente olha (0 = parede do fundo). */
   pos?: Pos;
+  /** Tamponamento (chapa do acabamento por fora): esquerda, direita, em cima, embaixo; esp = espessura (mm). */
+  tamp?: Tamp;
 };
+export type Tamp = { e?: boolean; d?: boolean; c?: boolean; b?: boolean; esp?: number };
+export const TAMP_ESP = [15, 18, 25];
+/** Espessura do tamponamento e quanto ele soma na largura (laterais). */
+export const tampEsp = (m: Mod) => m.tamp?.esp || 18;
+export const tampW = (m: Mod) => (CAIXA.includes(m.tipo) && m.tamp ? ((m.tamp.e ? 1 : 0) + (m.tamp.d ? 1 : 0)) * tampEsp(m) : 0);
+/** Tamponamento por baixo não vale para módulo de chão (tem pé/rodapé). */
+export const tampBaixoOk = (m: Mod) => !COM_PE.includes(m.tipo);
 export type Pos = { x: number; z: number; rot: 0 | 90 | 180 | 270 };
 
 /** Preço de um item de ferragem ou serviço: valor digitado ou ligado a um produto do estoque (usa o custo dele). */
@@ -182,6 +191,16 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   add('Divisão', 'int', A - 2 * T, P - 20, m.divisoes, [A - 2 * T]);
   if (COM_PE.includes(m.tipo)) fer('pe', L > 1000 ? 6 : 4);
   if (m.tipo === 'roupeiro') f.push({ k: 'cabideiro', q: vao / 1000 });
+
+  // Tamponamento: chapa do acabamento por fora, cobrindo também a frente (fundo + 18 mm)
+  const tp = m.tamp;
+  if (tp) {
+    const pf = P + 18, tw = L + tampW(m);
+    const nl = (tp.e ? 1 : 0) + (tp.d ? 1 : 0);
+    add('Tamponamento lateral', 'ext', A, pf, nl, [A, A, pf, pf]);
+    add('Tamponamento superior', 'ext', tw, pf, tp.c ? 1 : 0, [tw, tw, pf, pf]);
+    add('Tamponamento inferior', 'ext', tw, pf, tp.b && tampBaixoOk(m) ? 1 : 0, [tw, tw, pf, pf]);
+  }
 
   // Gavetas: sozinhas ocupam a altura toda; com portas, ficam embaixo com 180 mm cada.
   const g = Math.max(0, m.gavetas);
@@ -388,8 +407,8 @@ export type Rect = { x0: number; x1: number; z0: number; z1: number };
 const fundoDe = (m: Mod) => (m.tipo === 'painel' ? 18 : m.tipo === 'tampo' ? m.p + 28 : m.p);
 /** Tamanho no chão (largura no eixo x, fundo no eixo z) conforme o giro. */
 export function foot(m: Mod, rot = m.pos?.rot ?? 0) {
-  const d = fundoDe(m);
-  return rot === 90 || rot === 270 ? { wx: d, wz: m.l } : { wx: m.l, wz: d };
+  const d = fundoDe(m), w = m.l + tampW(m);
+  return rot === 90 || rot === 270 ? { wx: d, wz: w } : { wx: w, wz: d };
 }
 export function rect(m: Mod): Rect {
   const p = m.pos ?? { x: 0, z: 0, rot: 0 };

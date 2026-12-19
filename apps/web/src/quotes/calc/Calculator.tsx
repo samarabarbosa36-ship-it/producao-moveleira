@@ -5,6 +5,7 @@ import { ErrorBox, Loading, Modal } from '../../ui';
 import { ImagesTab, QImg } from './Images';
 import { Room3D } from './Room3D';
 import {
+  tampBaixoOk,
   CAIXA, CalcAmb, CalcCfg, calcular, FAIXAS_MDF, FITAS, Tabela, TAB0, MatPrice, Mod, ModTipo, nMod, PortaTipo, Precos, PRECO_KEYS, PRECO_LABEL, PrecoKey, precoDe, ProdPrice, R, r2, resumo, TIPOS, uid,
   fitaPara, type FitaEsp,
 } from './calcModel';
@@ -188,6 +189,13 @@ function ModRow({ m, set, dup, del }: { m: Mod; set: (p: Partial<Mod>) => void; 
           <Num label="Prateleiras" v={m.prateleiras} set={(prateleiras) => set({ prateleiras })} w={80} />
           <Num label="Divisões" v={m.divisoes} set={(divisoes) => set({ divisoes })} w={70} />
           <label className="calc-f calc-ck"><input type="checkbox" checked={m.fundo} onChange={(e) => set({ fundo: e.target.checked })} />Fundo</label>
+          <span className="calc-f calc-tamp">Tamponamento
+            <span>
+              {([['e', 'Esq.'], ['d', 'Dir.'], ['c', 'Cima'], ['b', 'Baixo']] as const).map(([k, n]) => (k !== 'b' || tampBaixoOk(m)) && (
+                <label key={k} className="calc-ck"><input type="checkbox" checked={!!m.tamp?.[k]} onChange={(e) => { const t = { ...(m.tamp ?? {}), [k]: e.target.checked }; set({ tamp: t.e || t.d || t.c || t.b ? t : undefined }); }} />{n}</label>
+              ))}
+            </span>
+          </span>
         </>}
       </div>
     </div>

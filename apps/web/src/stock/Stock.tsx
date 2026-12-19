@@ -3,11 +3,13 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
+import { NewProduct, StockPrices } from './StockPrices';
 
 export interface StockItem {
   id: string; code: string; name: string; kind: 'FABRICADO' | 'COMPRADO'; unit: string; location: string | null;
   category: string; categorySuggested: boolean; stock: number; reserved: number; available: number;
   reorderPoint: number | null; cost: number | null; value: number; status: 'NEGATIVO' | 'REPOR' | 'ZERADO' | 'OK'; lastMove: string | null;
+  pricing?: { valor?: number | null; margem?: number | null } | null;
 }
 interface Movement {
   id: string; type: string; quantity: number; reservedDelta: number; stockAfter: number; reservedAfter: number; unitCost: number | null;
@@ -144,6 +146,7 @@ function ProductCard({ id, categories, onClose, onChanged }: { id: string; categ
             <div><span>Local</span><b>{d.location ?? '—'}</b></div>
             <div><span>Custo</span><b>{d.cost !== null ? money(d.cost) : '—'}</b></div>
           </div>
+          {d.kind === 'COMPRADO' && <p className="small muted">Orçamento: {d.pricing?.valor != null ? `custo ${money(d.pricing.valor)}` : 'custo do estoque'} · {d.pricing?.margem != null ? `margem ${String(d.pricing.margem).replace('.', ',')}% (venda ${money((d.pricing.valor ?? d.cost ?? 0) * (1 + d.pricing.margem / 100))})` : 'pelo fator de venda'}. Altere em Estoque › Preços para orçamento.</p>}
 
           {can('stock.manage') && (edit ? (
             <div className="row" style={{ margin: '12px 0' }}>
@@ -338,7 +341,8 @@ function ImportSpeedyStock({ onDone }: { onDone: () => void }) {
 export default function Stock() {
   const { can } = useAuth();
   const data = useLoad(() => api.get<{ items: StockItem[]; totals: { items: number; negative: number; reorder: number; zero: number; value: number; noLocation: number } }>('/stock'), []);
-  const [view, setView] = useState<'lista' | 'locais' | 'historico'>('lista');
+  const [view, setView] = useState<'lista' | 'locais' | 'historico' | 'precos'>('lista');
+  const [novo, setNovo] = useState(false);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const [status, setStatus] = useState('');
@@ -380,6 +384,7 @@ export default function Stock() {
           {can('stock.move') && <button className="primary" onClick={() => setModal('entrada')}>+ Entrada de nota</button>}
           {can('stock.move') && <button onClick={() => setModal('contagem')}>Contagem</button>}
           <button onClick={() => api.download('/stock/export.csv', 'Estoque.csv')}>Exportar planilha</button>
+          {can('stock.manage') && <button onClick={() => setNovo(true)}>+ Novo produto</button>}
           {can('stock.manage') && <ImportSpeedyStock onDone={reload} />}
         </div>
       </div>
@@ -405,6 +410,7 @@ export default function Stock() {
               <button type="button" className={view === 'lista' ? 'on' : ''} onClick={() => setView('lista')}>Lista <span className="cm-tab-n">{filtered.length}</span></button>
               <button type="button" className={view === 'locais' ? 'on' : ''} onClick={() => setView('locais')}>Por prateleira</button>
               <button type="button" className={view === 'historico' ? 'on' : ''} onClick={() => setView('historico')}>Movimentações</button>
+              {can('stock.manage') && <button type="button" className={view === 'precos' ? 'on' : ''} onClick={() => setView('precos')}>Preços para orçamento</button>}
             </nav>
             <div className="row" style={{ marginBottom: 12 }}>
               <input placeholder="Buscar referência, nome ou local (ex.: G3)" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 300 }} />
@@ -453,10 +459,12 @@ export default function Stock() {
                 {byLocation.length === 0 && <p className="muted">Nenhum item com saldo ou local nesse filtro.</p>}
               </div>
             )}
+            {view === 'precos' && <StockPrices items={filtered} onSaved={reload} />}
             {view === 'historico' && (<><ErrorBox error={hist.error} /><Loading show={hist.loading} />{hist.data && <History rows={hist.data} showProduct />}</>)}
           </div>
         </div>
       )}
+      {novo && <NewProduct categories={cats.map(([c]) => c)} onClose={() => setNovo(false)} onDone={(id) => { setNovo(false); reload(); setOpen(id); }} />}
       {open && <ProductCard id={open} categories={cats.map(([c]) => c)} onClose={() => setOpen(null)} onChanged={reload} />}
       {modal === 'entrada' && <EntryNote items={items} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />}
       {modal === 'contagem' && <Count items={items} onClose={() => setModal(null)} onDone={() => { setModal(null); reload(); }} />}

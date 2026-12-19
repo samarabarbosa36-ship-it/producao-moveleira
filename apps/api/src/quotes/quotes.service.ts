@@ -86,8 +86,8 @@ export class QuotesService {
         orderBy: [{ name: 'asc' }, { thicknessMm: 'asc' }],
       }),
       this.prisma.product.findMany({
-        where: { active: true, kind: 'COMPRADO', cost: { gt: 0 } },
-        select: { id: true, code: true, name: true, unit: true, category: true, cost: true },
+        where: { active: true, kind: 'COMPRADO', OR: [{ cost: { gt: 0 } }, { pricing: { not: Prisma.DbNull } }] },
+        select: { id: true, code: true, name: true, unit: true, category: true, cost: true, pricing: true },
         orderBy: { name: 'asc' },
         take: 5000,
       }),
@@ -104,7 +104,11 @@ export class QuotesService {
           sheetLengthMm: f ? Number(f.lengthMm) : 2750, sheetWidthMm: f ? Number(f.widthMm) : 1840,
         };
       }), ...dbx.materials],
-      products: [...prods.map((p) => ({ id: p.id, code: p.code, name: p.name, unit: p.unit, category: p.category, cost: Number(p.cost) })), ...dbx.products],
+      products: [...prods.map((p) => {
+        // Preço para orçamento do produto (Estoque › Preços para orçamento) vale antes do custo da última entrada.
+        const pr = (p.pricing ?? null) as { valor?: number | null; margem?: number | null } | null;
+        return { id: p.id, code: p.code, name: p.name, unit: p.unit, category: p.category, cost: pr?.valor ?? Number(p.cost ?? 0), margem: pr?.margem ?? null };
+      }).filter((p) => p.cost > 0), ...dbx.products],
     };
   }
 

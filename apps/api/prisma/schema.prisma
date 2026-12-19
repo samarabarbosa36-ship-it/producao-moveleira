@@ -787,6 +787,8 @@ model Product {
   reorderPoint  Decimal?        @db.Decimal(14, 4) // estoque mínimo: abaixo disso aparece em "Repor"
   category      String? // grupo no estoque (Chapas, Fitas de borda, Corrediças...). Vazio = sugerido pela referência
   cost          Decimal?        @db.Decimal(14, 4) // custo unitário da última entrada
+  // Preço para orçamento (calculadora): { valor: custo usado no orçamento (vazio = custo do estoque), margem: % de lucro }
+  pricing       Json?
   movements     StockMovement[]
   active        Boolean         @default(true)
   speedyCod     Int?            @unique // código do produto no Speedy (para reimportar sem duplicar)

@@ -5,9 +5,11 @@ import { useLoad } from '../../hooks';
 import { ErrorBox } from '../../ui';
 import { CalcAmb, MatPrice } from './calcModel';
 import { View3D, View3DHandle } from './View3D';
+import { renderBonito } from './render';
 
 export type QImg = { id: string; kind: '3d' | 'ia' };
-export type AiInfo = { configured: boolean; model: string; keyEnd: string | null };
+export type AiInfo = { configured: boolean; model: string; keyEnd: string | null; limite?: number; usados?: number };
+const PAREDES: [string, string][] = [['#f1eee9', 'Off-white'], ['#e4e1dc', 'Cinza claro'], ['#cfcac2', 'Fendi'], ['#9aa1a6', 'Cinza'], ['#e9ddd0', 'Areia'], ['#c9d4c5', 'Verde sálvia']];
 
 const urlCache = new Map<string, Promise<string | null>>();
 /** Imagem guardada no orçamento como endereço local (a rota pede login, então não dá para usar o endereço direto). */
@@ -88,6 +90,18 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
   const [copied, setCopied] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const urls = useImgUrls(imgs.map((x) => x.id));
+  const [rend, setRend] = useState<string | null>(null);
+  const [parede, setParede] = useState(PAREDES[0][0]);
+  async function render() {
+    const v = v3.current?.view();
+    if (!v) return;
+    setBusy('render');
+    setErr(null);
+    try {
+      await new Promise((ok) => setTimeout(ok, 30)); // deixa a tela mostrar "Gerando…"
+      setRend(await renderBonito(a, mats, v.cam, v.target, { parede }));
+    } catch (x) { setErr('Não consegui gerar o render neste computador: ' + (x as Error).message); } finally { setBusy(''); }
+  }
 
   async function keep(data: string, kind: '3d' | 'ia') {
     setBusy(kind === 'ia' ? 'keep-ia' : 'keep-3d');
@@ -99,7 +113,8 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
     } catch (x) { setErr((x as Error).message); } finally { setBusy(''); }
   }
   async function gerar() {
-    const base = v3.current?.snapshot();
+    // Com o render bonito pronto, a IA parte dele (fica mais parecido com foto); senão, da vista 3D.
+    const base = rend ?? v3.current?.snapshot();
     if (!base) return;
     setBusy('ia');
     setErr(null);
@@ -107,10 +122,11 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
     try {
       const r = await api.post<{ data: string }>('/orcamentos/ia/imagem', { base, foto, pedido, materiais: matNames });
       setRes(r.data);
+      ai.reload();
     } catch (x) {
       const m = (x as Error).message;
       setErr(/quota|free.?tier|billing/i.test(m)
-        ? 'O Google não liberou: a conta da chave está no plano grátis, que não gera imagem pela API. Ligue o faturamento no Google AI Studio (centavos por imagem) ou use o caminho “Grátis” ao lado.'
+        ? 'O Google não liberou: a conta da chave está no plano grátis, que não gera imagem pela API. Ligue o faturamento (passo a passo em Orçamentos › Configurações › IA de imagem) ou use o caminho “Grátis” ao lado.'
         : m);
     } finally { setBusy(''); }
   }
@@ -124,8 +140,30 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
 
       {!readOnly && (
         <section className="calc-ai">
+          <h3>Render bonito (grátis, no próprio sistema)</h3>
+          <p className="muted small">Usa o ângulo da vista 3D acima, com luz de ambiente, sombras macias, piso de porcelanato e a cor de parede escolhida. Leva alguns segundos.</p>
+          <div className="mdq-bt calc-rend-bar">
+            <span className="small">Parede</span>
+            {PAREDES.map(([c, n]) => <button key={c} type="button" className={`calc-wall${parede === c ? ' on' : ''}`} title={n} style={{ background: c }} onClick={() => setParede(c)} />)}
+            <button className="primary" disabled={!a.mods.length || !!busy} onClick={render}>{busy === 'render' ? 'Gerando render…' : rend ? 'Gerar de novo' : 'Gerar render bonito'}</button>
+          </div>
+          {rend && (
+            <div className="calc-ai-res">
+              <img src={rend} alt="Render do ambiente" />
+              <div className="mdq-bt">
+                <button className="primary" disabled={!!busy} onClick={() => keep(rend, '3d')}>{busy === 'keep-3d' ? 'Guardando…' : 'Guardar no orçamento'}</button>
+                <button onClick={() => download(rend, 'render-ambiente.jpg')}>Baixar</button>
+                <button onClick={() => setRend(null)}>Descartar</button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {!readOnly && (
+        <section className="calc-ai">
           <h3>Foto realista por IA</h3>
-          <p className="muted small">A IA usa a vista 3D acima (gire até o ângulo que quiser antes) e mantém os módulos e as medidas. Se tiver uma foto do ambiente do cliente, ela coloca os móveis nessa foto.</p>
+          <p className="muted small">A IA usa {'o render bonito (se gerou) ou a vista 3D acima'} (gire até o ângulo que quiser antes) e mantém os módulos e as medidas. Se tiver uma foto do ambiente do cliente, ela coloca os móveis nessa foto.</p>
           <div className="calc-ai-row">
             <div>
               <b className="mdq-lb">Foto do ambiente (opcional)</b>
@@ -139,7 +177,7 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
           <div className="calc-ai-ways">
             <div className="calc-ai-way">
               <b>Automática (dentro do sistema)</b>
-              <span className="muted small">Usa a IA do Google com a chave da empresa. Cobrada pelo Google, centavos por imagem.</span>
+              <span className="muted small">Usa a IA do Google com a chave da empresa. Cobrada pelo Google, cerca de R$ 0,40 por foto.{ai.data?.limite != null ? ` Usadas este mês: ${ai.data.usados ?? 0} de ${ai.data.limite}.` : ''}</span>
               {ai.data && !ai.data.configured
                 ? <span className="calc-warn">Ainda não ligada. {can('board.setup') ? 'Cole a chave do Google em Configurações do orçamento › IA de imagem.' : 'Peça a um administrador para cadastrar a chave do Google.'}</span>
                 : <button className="primary" disabled={!a.mods.length || !!busy} onClick={gerar}>{busy === 'ia' ? 'Gerando… (pode levar até 1 minuto)' : 'Gerar foto realista'}</button>}
@@ -149,7 +187,7 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
               <span className="muted small">1) Clique em “Usar IA grátis”: baixa a vista 3D{foto ? ' e a foto do ambiente' : ''}, copia o pedido e abre o Gemini. 2) Lá, anexe {foto ? 'as imagens baixadas' : 'a imagem baixada'}, cole o pedido (Ctrl+V) e envie. 3) Baixe a foto que sair e clique em “Enviar foto pronta”.</span>
               <div className="mdq-bt">
                 <button disabled={!a.mods.length} onClick={async () => {
-                  const base = v3.current?.snapshot();
+                  const base = rend ?? v3.current?.snapshot();
                   if (!base) return;
                   download(base, 'vista-3d.jpg');
                   if (foto) download(foto, 'foto-do-ambiente.jpg');
@@ -196,6 +234,7 @@ export function AiSettings() {
   const ai = useLoad<AiInfo>(() => api.get('/orcamentos/ia/config'), []);
   const [key, setKey] = useState('');
   const [model, setModel] = useState<string | null>(null);
+  const [lim, setLim] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   async function save(b: Record<string, unknown>) {
@@ -205,6 +244,25 @@ export function AiSettings() {
   if (!ai.data) return <ErrorBox error={ai.error} />;
   return (
     <div>
+      <details className="calc-steps" open={!ai.data.configured}>
+        <summary>Passo a passo para ligar o faturamento do Google (cerca de R$ 0,40 por foto)</summary>
+        <ol>
+          <li>Entre em <b>aistudio.google.com</b> com a conta Google da empresa.</li>
+          <li>Abra <b>Get API key</b> (Chaves de API). No projeto da chave, clique em <b>Set up billing</b> (Configurar faturamento).</li>
+          <li>Crie a conta de faturamento do Google Cloud com o cartão da empresa e confirme.</li>
+          <li>Volte em <b>Get API key</b>, clique em <b>Create API key</b> nesse mesmo projeto e copie a chave inteira.</li>
+          <li>Cole a chave abaixo e clique em <b>Salvar chave</b>. Teste no orçamento em “Gerar foto realista”.</li>
+          <li>Para receber aviso de gasto: <b>console.cloud.google.com/billing</b> › Orçamentos e alertas › Criar orçamento (ex.: R$ 50 por mês, aviso por e-mail).</li>
+        </ol>
+        <p className="muted small">O alerta do Google só avisa. A trava de verdade é o limite por mês abaixo: passou dele, o sistema não pede mais fotos até o mês seguinte.</p>
+      </details>
+      <label className="mdq-l">Limite de fotos por IA por mês (usadas este mês: {ai.data.usados ?? 0})
+        <div className="mdq-nw">
+          <input inputMode="numeric" value={lim ?? String(ai.data.limite ?? 100)} onChange={(e) => setLim(e.target.value)} style={{ maxWidth: 120 }} />
+          <button disabled={lim === null || lim === String(ai.data.limite)} onClick={() => { save({ limite: Number(lim) }); setLim(null); }}>Salvar limite</button>
+          <span className="muted small">≈ R$ {((Number(lim ?? ai.data.limite ?? 100) || 0) * 0.4).toLocaleString('pt-BR', { maximumFractionDigits: 0 })} por mês no máximo</span>
+        </div>
+      </label>
       <p className="mdq-calc">
         Para a “Foto realista por IA” da calculadora. Crie a chave em aistudio.google.com (menu “Get API key”), com o faturamento ligado na conta do Google,
         e cole aqui. A chave fica guardada no servidor e não aparece mais na tela. {ai.data.configured ? <b>Chave cadastrada (termina em {ai.data.keyEnd}).</b> : <b>Nenhuma chave cadastrada.</b>}

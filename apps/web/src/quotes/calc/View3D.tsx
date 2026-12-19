@@ -9,7 +9,7 @@ import { autoLayout, disposeGroup, loadMats, placedAll, roomLayout } from './bui
  * Se o ambiente foi montado no "Montar em 3D", cada módulo fica no seu lugar da sala; senão os de chão ficam lado a lado
  * e os aéreos/nichos numa fileira em cima, na ordem da lista.
  */
-export type View3DHandle = { snapshot: () => string | null };
+export type View3DHandle = { snapshot: () => string | null; view: () => { cam: THREE.PerspectiveCamera; target: THREE.Vector3 } | null };
 
 export const View3D = forwardRef<View3DHandle, { a: CalcAmb; mats: MatPrice[]; height?: number }>(function View3D({ a, mats, height = 460 }, ref) {
   const host = useRef<HTMLDivElement>(null);
@@ -22,6 +22,10 @@ export const View3D = forwardRef<View3DHandle, { a: CalcAmb; mats: MatPrice[]; h
       if (!s) return null;
       s.r.render(s.scene, s.cam);
       return s.r.domElement.toDataURL('image/jpeg', 0.9);
+    },
+    view() {
+      const s = st.current;
+      return s ? { cam: s.cam, target: s.ctl.target.clone() } : null;
     },
   }), []);
 

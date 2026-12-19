@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CAIXA, CalcAmb, MatPrice, Mod, ModTipo, nMod, originOf, paraSala, PortaTipo, Pos, R, rect, SALA0, snap, lugarLivre, foot, uid, calcular, Tamp, TAMP_ESP, tampBaixoOk } from './calcModel';
+import { PuxSel } from './PuxSel';
 import { buildModule, buildRoom, disposeGroup, loadMats, Mats, photo, place } from './build3d';
 
 /**
@@ -387,6 +388,9 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
                 <label>Prat.<input inputMode="numeric" value={cur.prateleiras} onChange={(e) => setCur({ prateleiras: Math.min(10, num(e.target.value)) })} /></label>
               </div>
             )}
+            {CAIXA.includes(cur.tipo) && (cur.portas > 0 && cur.porta !== 'nenhuma' || cur.gavetas > 0) && (
+              <div className="r3-dims"><PuxSel m={cur} set={setCur} cls="" /></div>
+            )}
             {CAIXA.includes(cur.tipo) && (
               <div className="r3-tamp">
                 <span>Tamponamento</span>
@@ -428,7 +432,7 @@ type Stage = {
   mt: Mats | null; mtKey: string; esp: number; sel: THREE.BoxHelper | null; dirty: boolean;
 };
 /** O que muda o desenho do módulo (lugar e nome não: só move). */
-const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.tamp ?? null]);
+const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.tamp ?? null, m.pux ?? null]);
 
 /** Câmera de frente, à direita e de cima, mostrando a sala inteira. */
 function vistaSala(cam: THREE.PerspectiveCamera, ctl: OrbitControls, S: { l: number; p: number; a: number }) {

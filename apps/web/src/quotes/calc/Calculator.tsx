@@ -4,8 +4,9 @@ import { useLoad } from '../../hooks';
 import { ErrorBox, Loading, Modal } from '../../ui';
 import { ImagesTab, QImg } from './Images';
 import { Room3D } from './Room3D';
+import { PuxSel } from './PuxSel';
 import {
-  tampBaixoOk,
+  tampBaixoOk, FERR_KEYS,
   CAIXA, CalcAmb, CalcCfg, calcular, FAIXAS_MDF, FITAS, Tabela, TAB0, MatPrice, Mod, ModTipo, nMod, PortaTipo, Precos, PRECO_KEYS, PRECO_LABEL, PrecoKey, precoDe, ProdPrice, R, r2, resumo, TIPOS, uid,
   fitaPara, type FitaEsp,
 } from './calcModel';
@@ -87,6 +88,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
                   <b className="mdq-lb">Adicionar módulo</b>
                   {(Object.keys(TIPOS) as ModTipo[]).map((t) => <button key={t} onClick={() => setA({ ...a, mods: [...a.mods, nMod(t)] })}>+ {TIPOS[t].nome}</button>)}
                 </div>
+                <FerrBox a={a} setA={setA} cfg={cfg} prods={pr.data.products} />
                 <div className="calc-extras">
                   <b className="mdq-lb">Outros custos deste ambiente (vidro, LED, serralheria, frete…)</b>
                   {a.extras.map((x, i) => (
@@ -189,6 +191,7 @@ function ModRow({ m, set, dup, del }: { m: Mod; set: (p: Partial<Mod>) => void; 
           <Num label="Prateleiras" v={m.prateleiras} set={(prateleiras) => set({ prateleiras })} w={80} />
           <Num label="Divisões" v={m.divisoes} set={(divisoes) => set({ divisoes })} w={70} />
           <label className="calc-f calc-ck"><input type="checkbox" checked={m.fundo} onChange={(e) => set({ fundo: e.target.checked })} />Fundo</label>
+          {(m.portas > 0 && m.porta !== 'nenhuma' || m.gavetas > 0) && <PuxSel m={m} set={set} />}
           <span className="calc-f calc-tamp">Tamponamento
             <span>
               {([['e', 'Esq.'], ['d', 'Dir.'], ['c', 'Cima'], ['b', 'Baixo']] as const).map(([k, n]) => (k !== 'b' || tampBaixoOk(m)) && (
@@ -311,14 +314,59 @@ function TabelaBox({ cfg, set }: { cfg: CalcCfg; set: (c: CalcCfg) => void }) {
   );
 }
 
-function ProdPick({ prods, cur, onPick }: { prods: ProdPrice[]; cur?: ProdPrice; onPick: (id: string | undefined) => void }) {
+/** Ferragens que este ambiente usa (troca a padrão de "Preços e fator") e acessórios do estoque com quantidade. */
+function FerrBox({ a, setA, cfg, prods }: { a: CalcAmb; setA: (a: CalcAmb) => void; cfg: CalcCfg; prods: ProdPrice[] }) {
+  const estoque = prods.filter((p) => !p.id.startsWith('dbx'));
+  const setF = (k: PrecoKey, id: string | undefined) => {
+    const f = { ...(a.ferr ?? {}) };
+    if (id) f[k] = id; else delete f[k];
+    setA({ ...a, ferr: Object.keys(f).length ? f : undefined });
+  };
+  const acess = a.acess ?? [];
+  const setAc = (L: { prod: string; q: number }[]) => setA({ ...a, acess: L.length ? L : undefined });
+  const venda = (p?: ProdPrice) => (p?.margem != null ? ` · margem ${String(p.margem).replace('.', ',')}%` : '');
+  return (
+    <div className="calc-extras calc-ferr">
+      <b className="mdq-lb">Ferragens deste ambiente</b>
+      <p className="muted small">Escolha a marca/modelo de cada ferragem. Sem escolher, vale a padrão de “Preços e fator”. Preço e margem de cada produto ficam em Estoque › Preços para orçamento.</p>
+      <table className="calc-t calc-ferr-t">
+        <tbody>
+          {FERR_KEYS.map((k) => {
+            const cur = a.ferr?.[k] ? prods.find((p) => p.id === a.ferr![k]) : undefined;
+            const pad = cfg.precos[k]?.prod ? prods.find((p) => p.id === cfg.precos[k].prod) : undefined;
+            return (
+              <tr key={k}>
+                <td>{PRECO_LABEL[k][0]}<small>{cur ? `${R(cur.cost)}/${cur.unit}${venda(cur)}` : pad ? `padrão: ${pad.name}` : `padrão: ${R(cfg.precos[k]?.v ?? 0)} ${PRECO_LABEL[k][1]}`}</small></td>
+                <td><ProdPick prods={estoque.length ? estoque : prods} cur={cur} onPick={(id) => setF(k, id)} label="Escolher" /></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <b className="mdq-lb" style={{ marginTop: 10 }}>Acessórios (lixeira, cesto, LED, cabideiro…)</b>
+      {acess.map((x, i) => {
+        const p = prods.find((y) => y.id === x.prod);
+        return (
+          <div className="mdq-nw" key={i}>
+            <span className="calc-prod" style={{ flex: 1 }}>{p ? `${p.name} · ${R(p.cost)}/${p.unit}${venda(p)}` : 'Produto não encontrado'}</span>
+            <input className="calc-num" inputMode="decimal" value={x.q ? String(x.q).replace('.', ',') : ''} placeholder="Qtd." onChange={(e) => setAc(acess.map((y, k) => (k === i ? { ...y, q: n0(e.target.value) } : y)))} />
+            <button aria-label="Remover" onClick={() => setAc(acess.filter((_, k) => k !== i))}>×</button>
+          </div>
+        );
+      })}
+      <ProdPick prods={estoque.length ? estoque : prods} onPick={(id) => id && setAc([...acess, { prod: id, q: 1 }])} label="+ Acessório do estoque" />
+    </div>
+  );
+}
+
+function ProdPick({ prods, cur, onPick, label }: { prods: ProdPrice[]; cur?: ProdPrice; onPick: (id: string | undefined) => void; label?: string }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const words = norm(q.trim()).split(/\s+/).filter(Boolean);
   const hits = q.trim().length < 2 ? [] : prods.filter((p) => { const t = norm(`${p.code} ${p.name} ${p.category ?? ''}`); return words.every((w) => t.includes(w)); }).slice(0, 10);
   if (cur) return <span className="calc-prod">{cur.id.startsWith('dbx') ? 'Dinabox · ' : ''}{cur.code} · {cur.name} <small>({R(cur.cost)}/{cur.unit})</small> <button className="mini" onClick={() => onPick(undefined)}>trocar</button></span>;
-  if (!open) return <button className="mini" onClick={() => setOpen(true)} disabled={!prods.length} title={prods.length ? '' : 'Nenhum produto com custo no Estoque nem no Dinabox'}>Ligar a um produto</button>;
+  if (!open) return <button className="mini" onClick={() => setOpen(true)} disabled={!prods.length} title={prods.length ? '' : 'Nenhum produto com custo no Estoque nem no Dinabox'}>{label ?? 'Ligar a um produto'}</button>;
   return (
     <div className="calc-pp">
       <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar no Estoque ou Dinabox (código ou nome)" />

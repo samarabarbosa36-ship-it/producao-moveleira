@@ -14,10 +14,22 @@ async function bootstrap() {
   // Em produção, a API também serve a interface web já compilada (apps/web/dist).
   const web = process.env.WEB_DIST ?? join(__dirname, '../../web/dist');
   if (existsSync(web)) {
-    app.useStaticAssets(web);
+    // Arquivos de /assets têm o código no nome (mudou = nome novo): o navegador guarda por 1 ano e não pergunta de novo.
+    // O index.html sempre é conferido, para pegar a versão nova logo depois de atualizar.
+    app.useStaticAssets(web, {
+      setHeaders: (res: any, path: string) => {
+        if (/[\\/]assets[\\/]/.test(path)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        else if (path.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+      },
+    });
     const index = join(web, 'index.html');
     app.use((req: any, res: any, next: any) => {
-      if (req.method === 'GET' && !req.path.startsWith('/api')) return res.sendFile(index);
+      if (req.method === 'GET' && !req.path.startsWith('/api')) {
+        // Arquivo de tela que não existe mais (aba aberta antes da atualização): 404, para a tela recarregar sozinha.
+        if (req.path.startsWith('/assets/')) return res.status(404).end();
+        res.setHeader('Cache-Control', 'no-cache');
+        return res.sendFile(index);
+      }
       next();
     });
   }

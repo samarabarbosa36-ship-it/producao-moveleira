@@ -46,6 +46,7 @@ export class StockService {
       stock, reserved, available: stock - reserved, reorderPoint, cost,
       value: cost !== null && stock > 0 ? stock * cost : 0,
       status: stockStatus(stock, reserved, reorderPoint), active: p.active,
+      pricing: (p.pricing ?? null) as { valor?: number | null; margem?: number | null } | null,
       lastMove: p.movements?.[0]?.createdAt ?? null,
     };
   }
@@ -174,12 +175,13 @@ export class StockService {
     return { counted: b.items.length, changed };
   }
 
-  async updateProduct(id: string, d: { location?: string | null; reorderPoint?: number | null; category?: string | null; cost?: number | null }, userId: string) {
+  async updateProduct(id: string, d: { location?: string | null; reorderPoint?: number | null; category?: string | null; cost?: number | null; pricing?: Prisma.InputJsonObject | null }, userId: string) {
     const data: Prisma.ProductUpdateInput = {};
     if (d.location !== undefined) data.location = d.location ? d.location.toUpperCase() : null;
     if (d.reorderPoint !== undefined) data.reorderPoint = d.reorderPoint === null ? null : D(d.reorderPoint);
     if (d.category !== undefined) data.category = d.category;
     if (d.cost !== undefined) data.cost = d.cost === null ? null : D(d.cost);
+    if (d.pricing !== undefined) data.pricing = d.pricing ?? Prisma.JsonNull;
     try {
       await this.prisma.product.update({ where: { id }, data });
     } catch {
@@ -187,6 +189,23 @@ export class StockService {
     }
     await this.audit.log({ userId, action: 'estoque-alterar-produto', entity: 'product', entityId: id, details: d });
     return this.product(id);
+  }
+
+  /** Preço para orçamento de vários produtos de uma vez (tela Estoque › Preços para orçamento). */
+  async setPricing(items: { id: string; pricing: Prisma.InputJsonObject | null }[], userId: string) {
+    await this.prisma.$transaction(items.map((x) => this.prisma.product.update({ where: { id: x.id }, data: { pricing: x.pricing ?? Prisma.JsonNull } })));
+    await this.audit.log({ userId, action: 'estoque-precos-orcamento', entity: 'product', details: { n: items.length } });
+    return { ok: true, n: items.length };
+  }
+
+  /** Produto novo cadastrado à mão (acessório ou ferragem que ainda não veio do Speedy). */
+  async create(d: { code: string; name: string; category: string | null; unit: string; cost: number | null; pricing: Prisma.InputJsonObject | null }, userId: string) {
+    if (await this.prisma.product.findFirst({ where: { code: d.code, active: true }, select: { id: true } })) throw new BadRequestException(`Já existe um produto com a referência ${d.code}.`);
+    const p = await this.prisma.product.create({
+      data: { code: d.code, name: d.name, kind: 'COMPRADO', category: d.category, unit: d.unit, cost: d.cost == null ? null : D(d.cost), pricing: d.pricing ?? undefined },
+    });
+    await this.audit.log({ userId, action: 'estoque-novo-produto', entity: 'product', entityId: p.id, details: { code: d.code, name: d.name } });
+    return this.product(p.id);
   }
 
   async categories() {

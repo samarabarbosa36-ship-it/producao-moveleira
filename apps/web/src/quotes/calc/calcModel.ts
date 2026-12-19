@@ -36,7 +36,8 @@ export const fitaPorPreco = (m: MatPrice | undefined, larg: number, esp: FitaEsp
 };
 export type FitaEsp = '' | '0.45' | '1.0';
 const pct = (v: number | null | undefined) => (v == null ? null : 1 + Math.max(0, v) / 100);
-export type ProdPrice = { id: string; code: string; name: string; unit: string; category: string | null; cost: number };
+/** margem = % de lucro do produto (Estoque › Preços para orçamento); vazio = fator de venda. */
+export type ProdPrice = { id: string; code: string; name: string; unit: string; category: string | null; cost: number; margem?: number | null };
 export type Precos = { materials: MatPrice[]; products: ProdPrice[]; dinabox: { projects: number; lastCode: string; lastAt: string } | null };
 
 export type ModTipo = 'balcao' | 'aereo' | 'torre' | 'roupeiro' | 'gaveteiro' | 'nicho' | 'painel' | 'prateleira' | 'tampo';
@@ -50,7 +51,13 @@ export type Mod = {
   pos?: Pos;
   /** Tamponamento (chapa do acabamento por fora): esquerda, direita, em cima, embaixo; esp = espessura (mm). */
   tamp?: Tamp;
+  /** Puxador: tipo (normal, cava usinada ou sem puxador/toque), posição na porta e se fica em pé ou deitado. */
+  pux?: Pux;
 };
+export type Pux = { tipo?: 'normal' | 'cava' | 'sem'; pos?: 'auto' | 'cima' | 'meio' | 'baixo'; ori?: 'auto' | 'v' | 'h' };
+export const PUX_TIPO: [NonNullable<Pux['tipo']>, string][] = [['normal', 'Puxador'], ['cava', 'Cava (usinada)'], ['sem', 'Sem puxador (toque)']];
+export const PUX_POS: [NonNullable<Pux['pos']>, string][] = [['auto', 'Automático'], ['cima', 'Em cima'], ['meio', 'No meio'], ['baixo', 'Embaixo']];
+export const PUX_ORI: [NonNullable<Pux['ori']>, string][] = [['auto', 'Automático'], ['v', 'Em pé'], ['h', 'Deitado']];
 export type Tamp = { e?: boolean; d?: boolean; c?: boolean; b?: boolean; esp?: number };
 export const TAMP_ESP = [15, 18, 25];
 /** Espessura do tamponamento e quanto ele soma na largura (laterais). */
@@ -131,7 +138,13 @@ export type CalcAmb = {
   fitaLarg?: number; fitaEsp?: FitaEsp;
   /** Medidas da sala no "Montar em 3D" (mm): largura (parede do fundo), profundidade e pé-direito. */
   sala?: { l: number; p: number; a: number };
+  /** Ferragem escolhida neste ambiente (produto do estoque); vazio = a padrão de "Preços e fator". */
+  ferr?: Partial<Record<PrecoKey, string>>;
+  /** Acessórios do estoque (lixeira, cesto, LED...) com quantidade; vendem com a margem do produto ou o fator. */
+  acess?: { prod: string; q: number }[];
 };
+/** Ferragens que o ambiente pode trocar (as outras chaves de preço são serviço/fundo/fita). */
+export const FERR_KEYS: PrecoKey[] = ['dobradica', 'corredica', 'puxador', 'pistao', 'kitCorrer', 'suporte', 'pe', 'cabideiro'];
 
 export const TIPOS: Record<ModTipo, { nome: string; l: number; a: number; p: number; portas: number; porta: PortaTipo; gavetas: number; prateleiras: number; fundo: boolean }> = {
   balcao: { nome: 'Balcão', l: 800, a: 720, p: 550, portas: 2, porta: 'giro', gavetas: 0, prateleiras: 1, fundo: true },
@@ -173,7 +186,8 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
     if (q <= 0 || c <= 0 || l <= 0) return;
     p.push({ mod: m.id, nome, mat, c: Math.round(c), l: Math.round(l), q, fita: fitaLados.reduce((s, x) => s + x, 0) / 1000 });
   };
-  const fer = (k: PrecoKey, q: number) => { if (q > 0) f.push({ k, q }); };
+  const semPux = (m.pux?.tipo ?? 'normal') !== 'normal';
+  const fer = (k: PrecoKey, q: number) => { if (q > 0 && !(k === 'puxador' && semPux)) f.push({ k, q }); };
 
   if (m.tipo === 'painel') { add('Painel', 'ext', A, L, 1, [L, L, A, A]); return { p, f, fundoM2 }; }
   if (m.tipo === 'prateleira') { add('Prateleira', 'ext', L, P, 1, [L]); fer('suporte', 4); return { p, f, fundoM2 }; }
@@ -316,8 +330,12 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   const P = (k: PrecoKey) => precoDe(k, cfg, precos.products);
   const add = (grupo: string, k: PrecoKey, q: number) => {
     if (q <= 0) return;
-    const unit = P(k);
-    linhas.push({ grupo, nome: PRECO_LABEL[k][0], q: r2(q), un: PRECO_LABEL[k][1].replace('por ', ''), unit, total: r2(q * unit), falta: !unit });
+    // Produto escolhido neste ambiente vale antes do padrão; produto com margem vende com a margem dele.
+    const pid = a.ferr?.[k] || cfg.precos[k]?.prod;
+    const pr = pid ? precos.products.find((x) => x.id === pid) : undefined;
+    const unit = pr ? pr.cost : P(k);
+    const nome = pr && a.ferr?.[k] ? `${PRECO_LABEL[k][0]}: ${pr.name}` : PRECO_LABEL[k][0];
+    linhas.push({ grupo, nome, q: r2(q), un: PRECO_LABEL[k][1].replace('por ', ''), unit, total: r2(q * unit), falta: !unit, mx: pct(pr?.margem) ?? undefined });
   };
   const sobraFita = 1 + Math.max(0, cfg.perdaFita) / 100;
   // Fita com preço no próprio material (tela Materiais) sai em linha própria; o resto segue a tabela ou o preço geral.
@@ -361,6 +379,11 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   }
   add('Fita e fundo', 'fundo', fundo);
   (['dobradica', 'corredica', 'puxador', 'pistao', 'kitCorrer', 'suporte', 'pe', 'cabideiro'] as PrecoKey[]).forEach((k) => add('Ferragens', k, ferr.get(k) ?? 0));
+  (a.acess ?? []).filter((x) => x.q > 0).forEach((x) => {
+    const pr = precos.products.find((p) => p.id === x.prod);
+    const unit = pr?.cost ?? 0;
+    linhas.push({ grupo: 'Acessórios', nome: pr ? pr.name : 'Acessório (produto não encontrado)', q: r2(x.q), un: pr?.unit ?? 'un', unit, total: r2(x.q * unit), falta: !unit, mx: pct(pr?.margem) ?? undefined });
+  });
   a.extras.filter((x) => x.n.trim() && x.v).forEach((x) => linhas.push({ grupo: 'Outros', nome: x.n, q: 1, un: 'un', unit: x.v, total: r2(x.v) }));
   add('Mão de obra', 'maoObra', chapas.int + chapas.ext);
 

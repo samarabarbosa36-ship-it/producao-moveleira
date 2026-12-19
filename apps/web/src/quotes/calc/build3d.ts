@@ -123,10 +123,30 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
     for (let i = 1; i <= np; i++) int(vao, T, D - 0.02, x + T, yb + g0 * hf + (ha / (np + 1)) * i, 0);
     // Frentes (folga de 3 mm)
     const f = 0.003, zf = D, ft = FRONT / 1000;
+    const pt = m.pux?.tipo ?? 'normal', ppos = m.pux?.pos ?? 'auto', pori = m.pux?.ori ?? 'auto';
+    const alto = m.tipo === 'aereo' || !FLOOR.includes(m.tipo);
+    const cavaM = new THREE.MeshStandardMaterial({ color: '#1f1c19', roughness: 0.8 });
+    /** Puxador de uma frente (x0,y0 = canto de baixo à esquerda; lado = de onde abre). */
+    const puxador = (x0: number, y0: number, w: number, h: number, z: number, lado: 'dir' | 'esq' | 'meio', vDefault: boolean, posDefault: 'cima' | 'meio' | 'baixo') => {
+      if (pt === 'sem') return;
+      const pos = ppos === 'auto' ? posDefault : ppos;
+      if (pt === 'cava') {
+        // cava: rasgo escuro na borda da frente (em cima ou embaixo)
+        const cy = pos === 'baixo' ? y0 + 0.004 : y0 + h - 0.026;
+        box(w - 0.01, 0.022, 0.004, x0 + 0.005, cy, z + ft - 0.001, cavaM);
+        return;
+      }
+      const vert = pori === 'auto' ? vDefault : pori === 'v';
+      const L = Math.min(0.16, (vert ? h : w) * 0.4);
+      const pw = vert ? 0.012 : L, ph = vert ? L : 0.012;
+      const px = lado === 'meio' ? x0 + w / 2 - pw / 2 : lado === 'dir' ? x0 + w - 0.028 - pw : x0 + 0.028;
+      const py = pos === 'cima' ? y0 + h - ph - 0.04 : pos === 'baixo' ? y0 + 0.04 : y0 + h / 2 - ph / 2;
+      box(pw, ph, 0.02, px, py, z + ft, dark);
+    };
     for (let i = 0; i < g0; i++) {
       const fy = yb + i * hf;
       ext(W - f, hf - f, ft, x + f / 2, fy + f / 2, zf);
-      box(Math.min(0.16, W * 0.4), 0.012, 0.02, x + W / 2 - Math.min(0.16, W * 0.4) / 2, fy + hf - 0.04, zf + ft, dark);
+      puxador(x + f / 2, fy + f / 2, W - f, hf - f, zf, 'meio', false, 'cima');
     }
     if (temPorta) {
       const n = Math.max(1, m.portas);
@@ -136,19 +156,17 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
         for (let i = 0; i < n; i++) {
           const px = Math.min(W - pw, i * (W / n) - (i ? 0.015 : 0));
           ext(pw, ha - 0.01, ft, x + Math.max(0, px), py + 0.005, zf + (i % 2) * (ft + 0.004));
-          box(0.015, Math.min(0.3, ha * 0.5), 0.02, x + Math.max(0, px) + (i % 2 ? 0.03 : pw - 0.045), py + ha / 2 - 0.15, zf + (i % 2) * (ft + 0.004) + ft, dark);
+          puxador(x + Math.max(0, px), py + 0.005, pw, ha - 0.01, zf + (i % 2) * (ft + 0.004), i % 2 ? 'esq' : 'dir', true, 'meio');
         }
       } else {
         const pw = W / n;
         for (let i = 0; i < n; i++) {
           ext(pw - f, ha - f, ft, x + i * pw + f / 2, py + f / 2, zf);
-          if (m.porta === 'basculante') box(Math.min(0.16, pw * 0.4), 0.012, 0.02, x + i * pw + pw / 2 - Math.min(0.16, pw * 0.4) / 2, py + 0.03, zf + ft, dark);
+          if (m.porta === 'basculante') puxador(x + i * pw + f / 2, py + f / 2, pw - f, ha - f, zf, 'meio', false, 'baixo');
           else {
             // Puxador do lado de abrir: portas em par abrem do meio
             const right = n === 1 ? true : i % 2 === 0;
-            const ph = Math.min(0.16, ha * 0.4);
-            const py2 = m.tipo === 'aereo' || !FLOOR.includes(m.tipo) ? py + 0.04 : py + ha - ph - 0.06;
-            box(0.012, ph, 0.02, x + i * pw + (right ? pw - 0.04 : 0.028), py2, zf + ft, dark);
+            puxador(x + i * pw + f / 2, py + f / 2, pw - f, ha - f, zf, right ? 'dir' : 'esq', true, alto ? 'baixo' : 'cima');
           }
         }
       }

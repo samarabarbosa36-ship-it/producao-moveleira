@@ -1,10 +1,23 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { StockMoveType } from '@prisma/client';
+import { Prisma, StockMoveType } from '@prisma/client';
 import type { Response } from 'express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { num, str } from '../common/http';
 import { StockService } from './stock.service';
+
+/** { valor, margem } do preço para orçamento; tudo vazio = sem preço próprio (usa o custo do estoque e o fator). */
+export function prodPricing(v: any): Prisma.InputJsonObject | null {
+  if (!v || typeof v !== 'object') return null;
+  const n = (x: any, max: number) => {
+    if (x === null || x === undefined || x === '') return null;
+    const k = Number(x);
+    if (!Number.isFinite(k) || k < 0 || k > max) throw new BadRequestException('Preço ou margem inválidos.');
+    return Math.round(k * 10000) / 10000;
+  };
+  const valor = n(v.valor, 1e7), margem = n(v.margem, 10000);
+  return valor == null && margem == null ? null : { valor, margem };
+}
 
 @Controller('stock')
 export class StockController {
@@ -38,6 +51,25 @@ export class StockController {
     res.send(csv);
   }
 
+  /** Preço para orçamento de vários produtos (custo usado no orçamento e margem de lucro). */
+  @Patch('pricing')
+  @RequirePermissions('stock.manage')
+  pricing(@Body() body: any, @CurrentUser() me: AuthUser) {
+    const items = Array.isArray(body?.items) ? body.items.slice(0, 3000) : [];
+    if (!items.length) throw new BadRequestException('Nada para salvar.');
+    return this.svc.setPricing(items.map((it: any) => ({ id: str(it, 'id', { required: true })!, pricing: prodPricing(it?.pricing) })), me.id);
+  }
+
+  @Post('products')
+  @RequirePermissions('stock.manage')
+  create(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.create({
+      code: str(body, 'code', { required: true, max: 40 })!, name: str(body, 'name', { required: true, max: 160 })!,
+      category: str(body, 'category', { max: 60 }), unit: str(body, 'unit', { max: 10 }) ?? 'un',
+      cost: num(body, 'cost', { min: 0 }), pricing: prodPricing(body?.pricing),
+    }, me.id);
+  }
+
   @Get(':id')
   @RequirePermissions('stock.view')
   product(@Param('id') id: string) {
@@ -52,6 +84,7 @@ export class StockController {
     if ('category' in (body ?? {})) d.category = str(body, 'category', { max: 60 });
     if ('reorderPoint' in (body ?? {})) d.reorderPoint = num(body, 'reorderPoint', { min: 0 });
     if ('cost' in (body ?? {})) d.cost = num(body, 'cost', { min: 0 });
+    if ('pricing' in (body ?? {})) d.pricing = prodPricing(body.pricing);
     return this.svc.updateProduct(id, d, me.id);
   }
 

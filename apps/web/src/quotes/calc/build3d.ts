@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getToken } from '../../api';
-import { baseY, CalcAmb, MatPrice, Mod, ModTipo, SALA0 } from './calcModel';
+import { baseY, CalcAmb, MatPrice, Mod, ModTipo, SALA0, tampBaixoOk, tampEsp } from './calcModel';
 
 /** Peças do 3D (usado na vista da proposta e no "Montar em 3D"). Tudo em metros; módulo com origem no canto de trás à esquerda. */
 export const FLOOR: ModTipo[] = ['balcao', 'gaveteiro', 'torre', 'roupeiro', 'painel'];
@@ -20,7 +20,7 @@ const texCache = new Map<string, THREE.Texture>();
 function tex(url: string | null) {
   if (!url) return null;
   if (!texCache.has(url)) {
-    const t = new THREE.TextureLoader().load(url);
+    const t = new THREE.TextureLoader().load(url, () => window.dispatchEvent(new Event('pm3d-tex')));
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     texCache.set(url, t);
@@ -89,7 +89,16 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
   if (m.tipo === 'tampo') ext(W, Math.max(0.012, (m.a || 18) / 1000), D + (FRONT + 10) / 1000, 0, 0, 0);
   else if (m.tipo === 'painel') ext(W, H, FRONT / 1000, 0, 0, 0);
   else if (m.tipo === 'prateleira') ext(W, FRONT / 1000, D, 0, 0, 0);
-  else caixa(m, 0, 0, W, H, D);
+  else {
+    // Tamponamento por fora: laterais, em cima e embaixo, cobrindo até a frente das portas
+    const tp = m.tamp, te = tampEsp(m) / 1000, dd = D + FRONT / 1000;
+    const xl = tp?.e ? te : 0, wt = W + xl + (tp?.d ? te : 0);
+    caixa(m, xl, 0, W, H, D);
+    if (tp?.e) ext(te, H, dd, 0, 0, 0);
+    if (tp?.d) ext(te, H, dd, xl + W, 0, 0);
+    if (tp?.c) ext(wt, te, dd, 0, H, 0);
+    if (tp?.b && tampBaixoOk(m)) ext(wt, te, dd, 0, -te, 0);
+  }
   return g;
 
   function caixa(m: Mod, x: number, y: number, W: number, H: number, D: number) {

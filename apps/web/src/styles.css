@@ -2368,3 +2368,12 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .page-loading { display: flex; align-items: center; gap: 10px; padding: 40px; color: var(--muted); font-size: calc(15px * var(--fs)); }
 .page-loading .spinner { width: 18px; height: 18px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: pm-spin .8s linear infinite; }
 @keyframes pm-spin { to { transform: rotate(360deg); } }
+/* Tamponamento (calculadora e Montar em 3D) */
+.calc-tamp > span { display: flex; gap: 8px; align-items: center; min-height: calc(32px * var(--fs)); }
+.calc-tamp .calc-ck { display: inline-flex; gap: 3px; align-items: center; font-weight: 400; }
+.r3-tamp { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; font-size: calc(12px * var(--fs)); }
+.r3-tamp > span { font-weight: 600; width: 100%; }
+.r3-tamp label { display: inline-flex; gap: 3px; align-items: center; padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; background: var(--panel); }
+.r3-tamp label.on { border-color: #2563eb; background: var(--dk-tamp-on, #eff6ff); color: var(--dk-tamp-txt, #1d4ed8); }
+.r3-tamp input { margin: 0; }
+.r3-tamp select { padding: 2px 4px; font-size: inherit; }

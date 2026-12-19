@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CAIXA, CalcAmb, MatPrice, Mod, ModTipo, nMod, originOf, paraSala, PortaTipo, Pos, R, rect, SALA0, snap, lugarLivre, foot, uid, calcular } from './calcModel';
-import { buildModule, buildRoom, disposeGroup, loadMats, photo, place } from './build3d';
+import { CAIXA, CalcAmb, MatPrice, Mod, ModTipo, nMod, originOf, paraSala, PortaTipo, Pos, R, rect, SALA0, snap, lugarLivre, foot, uid, calcular, Tamp, TAMP_ESP, tampBaixoOk } from './calcModel';
+import { buildModule, buildRoom, disposeGroup, loadMats, Mats, photo, place } from './build3d';
 
 /**
  * "Montar em 3D": a sala em 3D com a biblioteca de módulos ao lado. Arrasta o módulo para a sala, arrasta para mudar
@@ -72,8 +72,10 @@ function Swatch({ m, on, onClick }: { m: MatPrice; on: boolean; onClick: () => v
 
 export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) => void; mats: MatPrice[]; res: ReturnType<typeof calcular> }) {
   const host = useRef<HTMLDivElement>(null);
-  const st = useRef<{ r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; ctl: OrbitControls; group: THREE.Group | null; subs: Map<string, THREE.Group>; sel: THREE.BoxHelper | null } | null>(null);
+  const st = useRef<Stage | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  const selRef = useRef<string | null>(null);
+  selRef.current = sel;
   const [grupo, setGrupo] = useState<Preset['grupo']>('Cozinha');
   const [hint, setHint] = useState('Arraste um módulo da biblioteca para a sala (ou clique nele).');
   const aRef = useRef(a);
@@ -88,10 +90,11 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
   // Cena (uma vez)
   useEffect(() => {
     const el = host.current!;
-    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // Leve para computador sem placa de vídeo: sombra simples e só desenha quando algo muda.
+    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.type = THREE.PCFShadowMap;
     r.outputColorSpace = THREE.SRGBColorSpace;
     el.appendChild(r.domElement);
     const scene = new THREE.Scene();
@@ -100,18 +103,25 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
     const sun = new THREE.DirectionalLight('#ffffff', 1.7);
     sun.position.set(3, 6, 6);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8 });
     scene.add(sun);
     const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
     const ctl = new OrbitControls(cam, r.domElement);
     ctl.enableDamping = true;
     ctl.maxPolarAngle = Math.PI / 2 - 0.05;
-    const s = { r, scene, cam, ctl, group: null as THREE.Group | null, subs: new Map<string, THREE.Group>(), sel: null as THREE.BoxHelper | null };
+    const s: Stage = { r, scene, cam, ctl, room: null, roomKey: '', subs: new Map(), keys: new Map(), mt: null, mtKey: '', esp: 15, sel: null, dirty: true };
     st.current = s;
     vistaSala(cam, ctl, aRef.current.sala ?? SALA0);
+    const mark = () => { s.dirty = true; };
+    ctl.addEventListener('change', mark);
+    window.addEventListener('pm3d-tex', mark);
     let raf = 0;
-    const loop = () => { ctl.update(); s.sel?.update(); r.render(scene, cam); raf = requestAnimationFrame(loop); };
+    const loop = () => {
+      ctl.update();
+      if (s.dirty) { s.dirty = false; s.sel?.update(); r.render(scene, cam); }
+      raf = requestAnimationFrame(loop);
+    };
     const size = () => {
       const w = el.clientWidth || 800, h = el.clientHeight || 560;
       r.setSize(w, h, false);
@@ -119,36 +129,62 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
       r.domElement.style.height = '100%';
       cam.aspect = w / h;
       cam.updateProjectionMatrix();
+      s.dirty = true;
     };
     size();
     const ro = new ResizeObserver(size);
     ro.observe(el);
     loop();
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); ctl.dispose(); r.dispose(); el.innerHTML = ''; st.current = null; };
+    return () => {
+      cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('pm3d-tex', mark); ctl.dispose();
+      s.subs.forEach((g) => disposeGroup(g));
+      if (s.room) disposeGroup(s.room);
+      r.dispose(); el.innerHTML = ''; st.current = null;
+    };
   }, []);
 
-  // Sala e módulos (refaz quando muda alguma coisa)
+  // Sala e módulos: só refaz o que mudou (módulo com outra medida, outra cor, sala de outro tamanho)
   useEffect(() => {
     let alive = true;
     (async () => {
-      const { m, esp } = await loadMats(a, mats);
+      const s0 = st.current;
+      if (!s0) return;
+      const mtKey = `${a.matInt}|${a.matExt}|${mats.length}`;
+      if (mtKey !== s0.mtKey || !s0.mt) {
+        const { m, esp } = await loadMats(a, mats);
+        if (!alive || !st.current) return;
+        const s1 = st.current;
+        s1.subs.forEach((g) => { s1.scene.remove(g); disposeGroup(g); });
+        s1.subs.clear(); s1.keys.clear();
+        s1.mt = m; s1.esp = esp; s1.mtKey = mtKey;
+      }
       const s = st.current;
-      if (!alive || !s) return;
-      const g = new THREE.Group();
-      g.add(buildRoom(sala));
-      s.subs = new Map();
+      if (!alive || !s || !s.mt) return;
+      const rk = `${sala.l}x${sala.p}x${sala.a}`;
+      if (rk !== s.roomKey) {
+        if (s.room) { s.scene.remove(s.room); disposeGroup(s.room); }
+        s.room = buildRoom(sala);
+        s.scene.add(s.room);
+        s.roomKey = rk;
+      }
+      const ids = new Set<string>();
       for (const mod of a.mods) {
         if (!mod.pos) continue;
-        const sub = buildModule(mod, esp, m);
-        sub.userData.modId = mod.id;
+        ids.add(mod.id);
+        const key = modKey(mod);
+        let sub = s.subs.get(mod.id);
+        if (!sub || s.keys.get(mod.id) !== key) {
+          if (sub) { s.scene.remove(sub); disposeGroup(sub); }
+          sub = buildModule(mod, s.esp, s.mt);
+          sub.userData.modId = mod.id;
+          s.scene.add(sub);
+          s.subs.set(mod.id, sub);
+          s.keys.set(mod.id, key);
+        }
         place(sub, mod, a.mods);
-        g.add(sub);
-        s.subs.set(mod.id, sub);
       }
-      if (s.group) { s.scene.remove(s.group); disposeGroup(s.group); }
-      s.group = g;
-      s.scene.add(g);
-      showSel(sel);
+      for (const [id, g] of [...s.subs]) if (!ids.has(id)) { s.scene.remove(g); disposeGroup(g); s.subs.delete(id); s.keys.delete(id); }
+      showSel(selRef.current);
     })();
     return () => { alive = false; };
   }, [a, mats]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -159,6 +195,7 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
     if (s.sel) { s.scene.remove(s.sel); s.sel.geometry.dispose(); s.sel = null; }
     const sub = id ? s.subs.get(id) : null;
     if (sub) { s.sel = new THREE.BoxHelper(sub, 0x2563eb); s.scene.add(s.sel); }
+    s.dirty = true;
   };
   useEffect(() => { showSel(sel); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -176,7 +213,8 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
     const rc = s.r.domElement.getBoundingClientRect();
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2(((clientX - rc.left) / rc.width) * 2 - 1, -((clientY - rc.top) / rc.height) * 2 + 1), s.cam);
-    const hit = ray.intersectObjects([...s.subs.values()], true)[0];
+    // Só as peças (as linhas de contorno pegavam o clique do módulo vizinho)
+    const hit = ray.intersectObjects([...s.subs.values()], true).find((h) => (h.object as THREE.Mesh).isMesh);
     let o: THREE.Object3D | null = hit?.object ?? null;
     while (o && !o.userData.modId) o = o.parent;
     return (o?.userData.modId as string) ?? null;
@@ -199,7 +237,7 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d?.id) return;
-    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
     d.moved = true;
     const f = floorAt(e.clientX, e.clientY);
     if (!f) return;
@@ -208,7 +246,7 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
     const pos = snap(m, f.x + d.dx, f.z + d.dz, A.mods, A.sala ?? SALA0);
     d.pos = pos;
     const sub = st.current?.subs.get(d.id);
-    if (sub) place(sub, { ...m, pos }, A.mods);
+    if (sub) { place(sub, { ...m, pos }, A.mods); st.current!.dirty = true; }
   };
   const onUp = () => {
     const d = drag.current;
@@ -240,6 +278,21 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
 
   const cur = a.mods.find((m) => m.id === sel) ?? null;
   const setCur = (p: Partial<Mod>) => cur && setA({ ...a, mods: a.mods.map((m) => (m.id === cur.id ? { ...m, ...p } : m)) });
+  /** Liga/desliga um lado do tamponamento; se a largura aumenta, o módulo continua encostado onde estava. */
+  const setTamp = (p: Partial<Tamp>) => {
+    if (!cur) return;
+    const t = { ...(cur.tamp ?? {}), ...p };
+    const tamp = t.e || t.d || t.c || t.b ? t : undefined;
+    const nm = { ...cur, tamp };
+    let pos = cur.pos;
+    if (pos) {
+      const r = rect(cur);
+      const { wx, wz } = foot(nm, pos.rot);
+      const x0 = Math.max(0, Math.min(sala.l - wx, r.x0)), z0 = Math.max(0, Math.min(sala.p - wz, r.z0));
+      pos = originOf({ x0, z0 }, nm, pos.rot);
+    }
+    setCur({ tamp, pos });
+  };
   const girar = () => {
     if (!cur?.pos) return;
     const r = rect(cur);
@@ -334,6 +387,19 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
                 <label>Prat.<input inputMode="numeric" value={cur.prateleiras} onChange={(e) => setCur({ prateleiras: Math.min(10, num(e.target.value)) })} /></label>
               </div>
             )}
+            {CAIXA.includes(cur.tipo) && (
+              <div className="r3-tamp">
+                <span>Tamponamento</span>
+                {([['e', 'Esquerda'], ['d', 'Direita'], ['c', 'Em cima'], ['b', 'Embaixo']] as [keyof Tamp, string][]).map(([k, n]) => (k !== 'b' || tampBaixoOk(cur)) && (
+                  <label key={k} className={cur.tamp?.[k] ? 'on' : ''}>
+                    <input type="checkbox" checked={!!cur.tamp?.[k]} onChange={(e) => setTamp({ [k]: e.target.checked })} />{n}
+                  </label>
+                ))}
+                <select value={cur.tamp?.esp || 18} onChange={(e) => setTamp({ esp: Number(e.target.value) })} title="Espessura do tamponamento">
+                  {TAMP_ESP.map((v) => <option key={v} value={v}>{v} mm</option>)}
+                </select>
+              </div>
+            )}
             <div className="r3-acts">
               <button className="mini" onClick={girar} title="Tecla R">↻ Girar</button>
               <button className="mini" onClick={duplicar}>⧉ Duplicar</button>
@@ -355,6 +421,14 @@ export function Room3D({ a, setA, mats, res }: { a: CalcAmb; setA: (a: CalcAmb) 
     </div>
   );
 }
+
+type Stage = {
+  r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; ctl: OrbitControls;
+  room: THREE.Group | null; roomKey: string; subs: Map<string, THREE.Group>; keys: Map<string, string>;
+  mt: Mats | null; mtKey: string; esp: number; sel: THREE.BoxHelper | null; dirty: boolean;
+};
+/** O que muda o desenho do módulo (lugar e nome não: só move). */
+const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.tamp ?? null]);
 
 /** Câmera de frente, à direita e de cima, mostrando a sala inteira. */
 function vistaSala(cam: THREE.PerspectiveCamera, ctl: OrbitControls, S: { l: number; p: number; a: number }) {

@@ -9,7 +9,11 @@ const TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 /** Modelo de imagem do Google (Nano Banana 2). Pode trocar em Configurações sem mexer no código. */
 export const DEFAULT_MODEL = 'gemini-3.1-flash-image';
 
-type AiCfg = { key?: string; model?: string };
+type AiCfg = { key?: string; model?: string; limite?: number };
+const USO_KEY = 'quote.ai.uso';
+/** Limite de fotos por mês que o próprio sistema respeita (trava de gasto, além do alerta do Google). */
+const LIMITE0 = 100;
+const mesAtual = () => new Date().toISOString().slice(0, 7);
 
 /** "data:image/png;base64,..." -> { mime, buf } */
 export function fromDataUrl(v: unknown, what = 'Imagem') {
@@ -93,12 +97,18 @@ export class QuoteImagesService {
     return (row?.value as AiCfg | null) ?? {};
   }
 
-  async aiInfo() {
-    const c = await this.aiCfg();
-    return { configured: !!c.key, model: c.model || DEFAULT_MODEL, keyEnd: c.key ? c.key.slice(-4) : null };
+  private async uso() {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: USO_KEY } });
+    const v = (row?.value as { mes?: string; n?: number } | null) ?? {};
+    return v.mes === mesAtual() ? v.n ?? 0 : 0;
   }
 
-  async saveAi(b: { key?: unknown; model?: unknown; removeKey?: unknown }, userId: string) {
+  async aiInfo() {
+    const c = await this.aiCfg();
+    return { configured: !!c.key, model: c.model || DEFAULT_MODEL, keyEnd: c.key ? c.key.slice(-4) : null, limite: c.limite ?? LIMITE0, usados: await this.uso() };
+  }
+
+  async saveAi(b: { key?: unknown; model?: unknown; removeKey?: unknown; limite?: unknown }, userId: string) {
     const cur = await this.aiCfg();
     const next: AiCfg = { ...cur };
     if (b.removeKey === true) delete next.key;
@@ -112,6 +122,11 @@ export class QuoteImagesService {
       if (model && !/^[a-z0-9.\-]{3,80}$/.test(model)) throw new BadRequestException('Nome do modelo inválido.');
       next.model = model || undefined;
     }
+    if (b.limite !== undefined) {
+      const n = Math.round(Number(b.limite));
+      if (!Number.isFinite(n) || n < 0 || n > 100000) throw new BadRequestException('Limite por mês inválido.');
+      next.limite = n;
+    }
     await this.prisma.appSetting.upsert({ where: { key: AI_KEY }, create: { key: AI_KEY, value: next as Prisma.InputJsonValue }, update: { value: next as Prisma.InputJsonValue } });
     await this.audit.log({ userId, action: 'orcamento-ia-config', entity: 'setting', details: { key: key ? 'trocada' : b.removeKey ? 'removida' : 'mantida', model: next.model ?? DEFAULT_MODEL } });
     return this.aiInfo();
@@ -124,6 +139,8 @@ export class QuoteImagesService {
   async realistic(b: { base?: unknown; foto?: unknown; pedido?: unknown; materiais?: unknown }, userId: string) {
     const c = await this.aiCfg();
     if (!c.key) throw new BadRequestException('A IA de imagem ainda não foi configurada. Um administrador precisa colar a chave do Google em Orçamentos › Configurações › IA de imagem.');
+    const limite = c.limite ?? LIMITE0, usados = await this.uso();
+    if (usados >= limite) throw new BadRequestException(`Limite de ${limite} fotos por IA neste mês atingido. Um administrador pode aumentar em Orçamentos › Configurações › IA de imagem.`);
     const base = fromDataUrl(b.base, 'Vista 3D');
     const foto = b.foto ? fromDataUrl(b.foto, 'Foto do ambiente') : null;
     const pedido = String(b.pedido ?? '').trim().slice(0, 1500);
@@ -153,6 +170,8 @@ export class QuoteImagesService {
     const out = (j?.candidates?.[0]?.content?.parts ?? []).find((p: any) => p?.inlineData?.data || p?.inline_data?.data);
     const d = out?.inlineData ?? out?.inline_data;
     if (!d?.data) throw new BadRequestException('A IA não devolveu imagem. Tente de novo ou mude o pedido.');
+    const uso = { mes: mesAtual(), n: (await this.uso()) + 1 };
+    await this.prisma.appSetting.upsert({ where: { key: USO_KEY }, create: { key: USO_KEY, value: uso }, update: { value: uso } });
     await this.audit.log({ userId, action: 'orcamento-ia-imagem', entity: 'quote', details: { model, foto: !!foto } });
     return { data: `data:${d.mimeType ?? d.mime_type ?? 'image/png'};base64,${d.data}` };
   }

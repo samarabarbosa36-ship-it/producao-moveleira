@@ -6,6 +6,7 @@ import { useAuth } from '../auth';
 import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
+import { QuickCard, TimelineDots } from './Timeline';
 import HScroll from './HScroll';
 import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, WhatsAppNotify } from './common';
 
@@ -18,6 +19,7 @@ export default function Board() {
   const { data, setData, error, loading, reload } = useLoad<BoardData>(() => api.get('/board'), []);
   const [params, setParams] = useSearchParams();
   const open = params.get('cartao');
+  const [quick, setQuick] = useState<string | null>(null);
   const setOpen = (id: string | null) => {
     const p = new URLSearchParams(params);
     if (id) p.set('cartao', id);
@@ -159,7 +161,7 @@ export default function Board() {
             <span className="muted small">{cards.length} projetos · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
               onReady={ready} onShowDone={setShowDone} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
@@ -173,13 +175,14 @@ export default function Board() {
         </div>
       )}
       {showDone && data && <QueueDone column={showDone} data={data} onOpen={setOpen} onClose={() => setShowDone(null)} reloadKey={doneKey} />}
+      {quick && data && !open && <QuickCard id={quick} canValues={data.canValues} onClose={() => setQuick(null)} onOpenFull={() => { setOpen(quick); setQuick(null); }} onChanged={reload} />}
       {open && data && <CardModal id={open} board={data} onClose={() => setOpen(null)} onChanged={() => { reload(); setDoneKey((k) => k + 1); }} onOpen={setOpen} />}
     </div>
   );
 }
 
-function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
-  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
+function Columns({ data, cards, manage, onOpen, onQuick, onMove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
+  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onAdd: (c: Column) => void;
   onReady: (c: CardSummary) => void; onShowDone: (c: Column) => void;
 }) {
@@ -246,7 +249,7 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
                   {over?.col === col.id && over.before === c.id && drag?.id !== c.id && <div className="drop-mark" />}
                   <CardTile
                     c={c} done={col.done} maxDays={col.maxDays} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined}
-                    onClick={() => onOpen(c.id)}
+                    onClick={() => onOpen(c.id)} onQuick={() => onQuick(c.id)}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null); }}
                     onReady={manage && col.queue && c.sourceCardId ? () => onReady(c) : undefined}
                   />
@@ -266,9 +269,9 @@ function Columns({ data, cards, manage, onOpen, onMove, onAdd, hideEmpty, jumpTo
   );
 }
 
-export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady }: {
+export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady, onQuick }: {
   c: CardSummary; done: boolean; maxDays?: number | null; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
-  onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod; onReady?: () => void;
+  onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod; onReady?: () => void; onQuick?: () => void;
 }) {
   const stuck = !done && maxDays != null && c.enteredAt ? daysIn(c.enteredAt) : null;
   const isStuck = stuck != null && maxDays != null && stuck > maxDays;
@@ -307,6 +310,7 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
           <span className="small">{prod.overall}%</span>
         </div>
       )}
+      {c.timeline && !c.cancelledAt && <TimelineDots tl={c.timeline} onClick={onQuick ?? onClick} />}
       <div className="tile-foot">
         <DueBadge due={c.dueDate} done={done} />
         {isStuck && <span className="badge err" title={`Limite desta etapa: ${maxDays} dias`}>⏱ parado há {stuck} dias</span>}

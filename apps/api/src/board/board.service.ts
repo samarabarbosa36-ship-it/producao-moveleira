@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma.service';
 import { keepUpload, removeStored } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
 import { BoardFinanceService } from './finance.service';
+import { BoardTimelineService } from './timeline.service';
 import { ProgressService } from '../projects/progress.service';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { AUTO_STAGES, BoardEventsService } from './board-events.service';
@@ -93,7 +94,7 @@ const cardSummary = {
   id: true, number: true, columnId: true, position: true, title: true, clientName: true, city: true, environments: true,
   sellerId: true, designerId: true, memberIds: true, materials: true, handles: true, dinaboxCode: true, saleValue: true,
   dueDate: true, priority: true, labels: true, completedAt: true, enteredAt: true, cancelledAt: true, archived: true, updatedAt: true,
-  sourceCardId: true, queueDoneAt: true,
+  sourceCardId: true, queueDoneAt: true, soldAt: true,
   seller: person, designer: person,
   checklists: { select: { items: { select: { done: true } } } },
   _count: { select: { comments: true, attachments: true } },
@@ -103,8 +104,8 @@ type Summary = Prisma.BoardCardGetPayload<{ select: typeof cardSummary }>;
 
 function shapeSummary(c: Summary, values: boolean) {
   const items = c.checklists.flatMap((l) => l.items);
-  const { checklists, saleValue, ...rest } = c;
-  return { ...rest, saleValue: values && saleValue != null ? Number(saleValue) : null, checkDone: items.filter((i) => i.done).length, checkTotal: items.length };
+  const { checklists, saleValue, soldAt, ...rest } = c;
+  return { ...rest, sold: !!soldAt || saleValue != null, saleValue: values && saleValue != null ? Number(saleValue) : null, checkDone: items.filter((i) => i.done).length, checkTotal: items.length };
 }
 
 /** Quantos dias o cartão concluído continua aparecendo na coluna de concluídos do quadro. */
@@ -140,6 +141,7 @@ export class BoardService {
     private readonly events: BoardEventsService,
     private readonly approvals: ApprovalsService,
     private readonly finance: BoardFinanceService,
+    private readonly timeline: BoardTimelineService,
   ) {}
 
   private actor(userId: string) {
@@ -184,8 +186,17 @@ export class BoardService {
     const production = await this.productionByCode(cards.filter((c) => !doneCols.has(c.columnId)).map((c) => c.dinaboxCode ?? ''));
     const me = opts.userId ? team.find((t) => t.userId === opts.userId) : null;
     const fin = await this.finance.missingMap(cards);
+    // Linha do tempo de cada cartão (bolinhas no quadro e janela rápida).
+    const own = cards.filter((c) => !c.sourceCardId);
+    const measured = new Set((await this.prisma.boardCard.findMany({
+      where: { id: { in: own.map((c) => c.id) }, description: { contains: 'Medição feita por ' } }, select: { id: true },
+    })).map((c) => c.id));
+    const tl = await this.timeline.build(
+      own.map((c) => ({ ...c, description: measured.has(c.id) ? 'Medição feita por ' : null, column: { done: doneCols.has(c.columnId) } })),
+      (c) => { const code = cards.find((x) => x.id === c.id)?.dinaboxCode; return code ? production[code] : null; },
+    );
     return {
-      columns, cards: cards.map((c) => ({ ...shapeSummary(c, values), financeMissing: fin.get(c.id)?.why ?? null })), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
+      columns, cards: cards.map((c) => ({ ...shapeSummary(c, values), financeMissing: fin.get(c.id)?.why ?? null, timeline: tl.get(c.id) ?? null })), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
       production, meMemberId: me?.id ?? null, autoStages: AUTO_STAGES, requiredFields: REQUIRED_FIELDS, queueDone,
     };
   }
@@ -223,8 +234,13 @@ export class BoardService {
       }
     }
     const fin = await this.finance.missingMap([c]);
+    const tl = c.sourceCardId ? null : (await this.timeline.build([c], () => production as any)).get(c.id) ?? null;
     return {
       ...c,
+      timeline: tl,
+      quote: await this.prisma.quote.findMany({ where: { cardId: c.id }, orderBy: { updatedAt: 'desc' }, select: { id: true, number: true, status: true }, take: 20 })
+        .then((qs) => ['APROVADO', 'ENVIADO', 'RASCUNHO', 'RECUSADO'].map((st) => qs.find((q) => q.status === st)).find(Boolean) ?? null),
+      modules: projectId ? await this.timeline.modules(projectId).catch(() => null) : null,
       projectId,
       approval,
       financeMissing: fin.get(c.id)?.why ?? null,

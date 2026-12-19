@@ -2391,3 +2391,9 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .calc-f.calc-pux { width: auto; min-width: calc(130px * var(--fs)); }
 .calc-f.calc-pux select { width: 100%; }
 .calc-tamp { width: auto !important; }
+.calc-cfg-fs { border: 0; padding: 0; margin: 0; min-width: 0; }
+.calc-f.calc-ferr-f { width: auto; min-width: calc(180px * var(--fs)); max-width: calc(300px * var(--fs)); }
+.calc-f.calc-ferr-f select { width: 100%; }
+.calc-precos select { max-width: 100%; }
+.r3-ferr { grid-template-columns: 1fr !important; }
+.r3-ferr label select { width: 100%; }

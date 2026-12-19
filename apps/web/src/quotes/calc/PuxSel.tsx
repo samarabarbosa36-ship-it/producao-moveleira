@@ -11,7 +11,7 @@ export function PuxSel({ m, set, cls = 'calc-f calc-pux' }: { m: Mod; set: (p: P
   const tipo = p.tipo ?? 'normal';
   return (
     <>
-      <label className={cls}>Puxador
+      <label className={cls}>Tipo de puxador
         <select value={tipo} onChange={(e) => up({ tipo: e.target.value as Pux['tipo'] })}>
           {PUX_TIPO.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
         </select>

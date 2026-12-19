@@ -115,7 +115,7 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
       int(vao, T, tv, x + T, yb + Hb - T, D - tv, true);
       int(vao, T, tv, x + T, yb + Hb - T, 0, true);
     } else int(vao, T, D, x + T, yb + Hb - T, 0);
-    if (m.fundo) int(W, Hb, 0.006, x, yb, 0);
+    if (m.fundo) int(W, Hb, (m.fundoEsp || 6) / 1000, x, yb, 0);
     if (pe) box(W - 0.02, pe, 0.015, x + 0.01, y, D - 0.06, mt.int, mt.intTex);
     // Divisões e prateleiras
     const nd = Math.max(0, m.divisoes);

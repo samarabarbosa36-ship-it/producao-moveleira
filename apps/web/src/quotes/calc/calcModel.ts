@@ -53,7 +53,13 @@ export type Mod = {
   tamp?: Tamp;
   /** Puxador: tipo (normal, cava usinada ou sem puxador/toque), posição na porta e se fica em pé ou deitado. */
   pux?: Pux;
+  /** Espessura do fundo (mm). Padrão 6 mm, em chapa (o preço sai do material dessa espessura). */
+  fundoEsp?: number;
+  /** Modelo de cada ferragem neste módulo (produto do estoque). Vazio = a padrão. */
+  ferr?: Partial<Record<PrecoKey, string>>;
 };
+export const FUNDO_ESP = [3, 6, 9, 12, 15, 18];
+export const FUNDO0 = 6;
 export type Pux = { tipo?: 'normal' | 'cava' | 'sem'; pos?: 'auto' | 'cima' | 'meio' | 'baixo'; ori?: 'auto' | 'v' | 'h' };
 export const PUX_TIPO: [NonNullable<Pux['tipo']>, string][] = [['normal', 'Puxador'], ['cava', 'Cava (usinada)'], ['sem', 'Sem puxador (toque)']];
 export const PUX_POS: [NonNullable<Pux['pos']>, string][] = [['auto', 'Automático'], ['cima', 'Em cima'], ['meio', 'No meio'], ['baixo', 'Embaixo']];
@@ -120,6 +126,11 @@ export type CalcCfg = {
   perdaFita: number; // % de sobra da fita
   arred: number; // arredondar o preço de venda para múltiplos de (R$)
   matInt?: string; matExt?: string; // materiais que vêm escolhidos
+  /** Material do fundo que já vem escolhido (chapa de 6 mm). */
+  matFundo?: string;
+  /** Ferragem padrão de cada tipo (produto do estoque); o módulo pode trocar. */
+  padrao?: Partial<Record<PrecoKey, string>>;
+  /** Antigo (tabela por espessura): não é mais usado, o preço sai de Materiais. */
   tabela?: Tabela;
 };
 export const CFG0: CalcCfg = {
@@ -136,6 +147,8 @@ export type CalcAmb = {
   mods: Mod[]; matInt: string; matExt: string; fator?: number; extras: { n: string; v: number }[];
   /** Fita escolhida no orçamento: largura (0/vazio = pela espessura da chapa) e espessura da fita (acréscimo). */
   fitaLarg?: number; fitaEsp?: FitaEsp;
+  /** Material do fundo (vazio = o padrão ou o primeiro de 6 mm). */
+  matFundo?: string;
   /** Medidas da sala no "Montar em 3D" (mm): largura (parede do fundo), profundidade e pé-direito. */
   sala?: { l: number; p: number; a: number };
   /** Ferragem escolhida neste ambiente (produto do estoque); vazio = a padrão de "Preços e fator". */
@@ -170,7 +183,7 @@ export function nMod(tipo: ModTipo): Mod {
 // ---------- Peças ----------
 
 /** mat: 'int' = caixa, 'ext' = frentes/acabamento. fita = metros de borda da peça. */
-export type Peca = { mod: string; nome: string; mat: 'int' | 'ext'; c: number; l: number; q: number; fita: number };
+export type Peca = { mod: string; nome: string; mat: 'int' | 'ext' | 'fundo'; c: number; l: number; q: number; fita: number; esp?: number };
 export type Ferr = { k: PrecoKey; q: number };
 
 const GAV_ALT = 180; // altura da frente de gaveta quando o módulo também tem portas
@@ -182,9 +195,9 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   const f: Ferr[] = [];
   let fundoM2 = 0;
   const L = Math.max(0, m.l), A = Math.max(0, m.a), P = Math.max(0, m.p), T = esp;
-  const add = (nome: string, mat: 'int' | 'ext', c: number, l: number, q: number, fitaLados: number[]) => {
+  const add = (nome: string, mat: 'int' | 'ext' | 'fundo', c: number, l: number, q: number, fitaLados: number[]) => {
     if (q <= 0 || c <= 0 || l <= 0) return;
-    p.push({ mod: m.id, nome, mat, c: Math.round(c), l: Math.round(l), q, fita: fitaLados.reduce((s, x) => s + x, 0) / 1000 });
+    p.push({ mod: m.id, nome, mat, c: Math.round(c), l: Math.round(l), q, fita: fitaLados.reduce((s, x) => s + x, 0) / 1000, ...(mat === 'fundo' ? { esp: m.fundoEsp || FUNDO0 } : {}) });
   };
   const semPux = (m.pux?.tipo ?? 'normal') !== 'normal';
   const fer = (k: PrecoKey, q: number) => { if (q > 0 && !(k === 'puxador' && semPux)) f.push({ k, q }); };
@@ -199,7 +212,7 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   add('Base', 'int', vao, P, 1, [vao]);
   if (m.tipo === 'balcao' || m.tipo === 'gaveteiro') add('Travessa', 'int', vao, 100, 2, []);
   else add('Topo', 'int', vao, P, 1, [vao]);
-  if (m.fundo) fundoM2 += (L * A) / 1e6;
+  if (m.fundo) add('Fundo', 'fundo', A, L, 1, []);
   add('Prateleira', 'int', vao, P - 20, m.prateleiras, [vao]);
   fer('suporte', 4 * m.prateleiras);
   add('Divisão', 'int', A - 2 * T, P - 20, m.divisoes, [A - 2 * T]);
@@ -227,7 +240,7 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
     const pc = Math.max(250, P - 50);
     add('Lateral de gaveta', 'int', pc, hc, 2 * g, [pc]);
     add('Frente/traseira de gaveta', 'int', vao - 26 - 2 * T, hc, 2 * g, [vao - 26 - 2 * T]);
-    fundoM2 += (g * (vao - 26) * pc) / 1e6;
+    add('Fundo de gaveta', 'fundo', vao - 26, pc, g, []);
     fer('corredica', g);
     fer('puxador', g);
   }
@@ -275,133 +288,120 @@ export type Resultado = {
   custo: number; venda: number; fator: number; avisos: string[]; mults: { mdf: number; fita: number; geral: number };
 };
 
+/** Como achar no estoque o produto de cada ferragem (pelo grupo e pelo nome). */
+export const FERR_BUSCA: Record<string, RegExp> = {
+  dobradica: /dobradi/i, corredica: /corredi/i, puxador: /puxador/i, pistao: /pist[aã]o|articulador|\bg[aá]s\b/i,
+  kitCorrer: /porta de correr|kit correr|trilho|roldana/i, suporte: /suporte|pino de prat/i, pe: /\bp[eé]s?\b|sapata|regulador/i, cabideiro: /cabide/i,
+};
+/** Produtos do estoque (e do Dinabox) que servem para a ferragem k, estoque primeiro. */
+export function opcoesFerr(k: PrecoKey, prods: ProdPrice[]) {
+  const re = FERR_BUSCA[k];
+  if (!re) return [];
+  return prods.filter((p) => re.test(`${p.category ?? ''} ${p.name}`)).sort((a, b) => Number(a.id.startsWith('dbx')) - Number(b.id.startsWith('dbx')) || a.name.localeCompare(b.name, 'pt-BR'));
+}
+/** Produto que vale para a ferragem k no módulo: o do módulo, o do ambiente (antigo), o padrão ou o primeiro do estoque. */
+export function ferrDe(k: PrecoKey, m: Mod | null, a: CalcAmb, cfg: CalcCfg, prods: ProdPrice[]): ProdPrice | undefined {
+  const ids = [m?.ferr?.[k], a.ferr?.[k], cfg.padrao?.[k], cfg.precos?.[k]?.prod].filter(Boolean) as string[];
+  for (const id of ids) { const p = prods.find((x) => x.id === id); if (p) return p; }
+  return opcoesFerr(k, prods)[0];
+}
+/** Material do fundo para a espessura: o escolhido (se tiver essa espessura), um da mesma linha ou o primeiro com essa espessura. */
+export function matFundoDe(esp: number, a: CalcAmb, cfg: CalcCfg, mats: MatPrice[], caixa?: MatPrice) {
+  const pick = mats.find((m) => m.id === (a.matFundo || cfg.matFundo));
+  if (pick && Math.abs(pick.thicknessMm - esp) < 0.01) return pick;
+  const L = mats.filter((m) => Math.abs(m.thicknessMm - esp) < 0.01).sort((x, y) => Number(!!x.source) - Number(!!y.source));
+  const w = (m?: MatPrice) => (m?.name ?? '').toLowerCase().replace(/[0-9,.]+\s*mm|\d+/g, '').trim().split(/\s+/).slice(0, 2).join(' ');
+  return L.find((m) => pick && w(m) === w(pick)) ?? L.find((m) => caixa && w(m) === w(caixa)) ?? L[0];
+}
+
 export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
-  const mi = precos.materials.find((m) => m.id === (a.matInt || cfg.matInt));
-  const me = precos.materials.find((m) => m.id === (a.matExt || cfg.matExt)) ?? mi;
+  const mats = precos.materials;
+  const mi = mats.find((m) => m.id === (a.matInt || cfg.matInt));
+  const me = mats.find((m) => m.id === (a.matExt || cfg.matExt)) ?? mi;
   const avisos: string[] = [];
   if (!mi) avisos.push('Escolha o material da caixa.');
   const esp = mi?.thicknessMm || 15;
   const allP: Peca[] = [];
-  const ferr = new Map<PrecoKey, number>();
-  let fundo = 0;
+  // ferragens: tipo + produto -> quantidade
+  const ferr = new Map<string, { k: PrecoKey; pr?: ProdPrice; q: number }>();
   for (const m of a.mods) {
     const q = Math.max(0, Math.round(m.qtd));
     if (!q) continue;
     const r = pecas(m, esp);
     r.p.forEach((x) => allP.push({ ...x, q: x.q * q }));
-    r.f.forEach((x) => ferr.set(x.k, (ferr.get(x.k) ?? 0) + x.q * q));
-    fundo += r.fundoM2 * q;
+    r.f.forEach((x) => {
+      const pr = ferrDe(x.k, m, a, cfg, precos.products);
+      const key = `${x.k}|${pr?.id ?? ''}`;
+      const cur = ferr.get(key) ?? { k: x.k, pr, q: 0 };
+      cur.q += x.q * q;
+      ferr.set(key, cur);
+    });
   }
-  const m2 = { int: 0, ext: 0 };
-  const fitaMat = { int: 0, ext: 0 };
-  allP.forEach((x) => { m2[x.mat] += (x.c * x.l * x.q) / 1e6; fitaMat[x.mat] += x.fita * x.q; });
-  const fitaM = fitaMat.int + fitaMat.ext;
-  const tab = cfg.tabela?.on ? cfg.tabela : null;
-  /** Valor da tabela para a espessura (por chapa); null = sem valor na faixa, usa o do material. */
-  const tabChapa = (m: MatPrice) => {
-    if (!tab) return null;
-    const f = FAIXAS_MDF.find((x) => m.thicknessMm >= x.de && m.thicknessMm <= x.ate);
-    const v = f ? tab.mdf[f.k] : 0;
-    if (!v) return null;
-    return tab.modo === 'm2' ? v * (m.sheetLengthMm * m.sheetWidthMm) / 1e6 : v;
-  };
-  // Mesmo material na caixa e nas frentes: soma as áreas numa conta só.
-  const same = !!mi && !!me && mi.id === me.id;
+  // Chapas por material (caixa, frentes e fundo de cada espessura); mesmo material soma numa conta só.
+  const grupos = new Map<string, { m?: MatPrice; area: number; fita: number; quem: Set<string>; esp?: number }>();
+  const porPeca = (x: Peca) => (x.mat === 'int' ? mi : x.mat === 'ext' ? me : matFundoDe(x.esp || FUNDO0, a, cfg, mats, mi));
+  for (const x of allP) {
+    const m = porPeca(x);
+    const key = m?.id ?? `sem-${x.mat}-${x.esp ?? ''}`;
+    const g = grupos.get(key) ?? { m, area: 0, fita: 0, quem: new Set<string>(), esp: x.esp };
+    g.area += (x.c * x.l * x.q) / 1e6;
+    g.fita += x.fita * x.q;
+    g.quem.add(x.mat === 'int' ? 'caixa' : x.mat === 'ext' ? 'frentes' : `fundo ${x.esp ?? FUNDO0} mm`);
+    grupos.set(key, g);
+  }
   const sheetM2 = (m?: MatPrice) => (m ? (m.sheetLengthMm * m.sheetWidthMm) / 1e6 : 2.75 * 1.84);
-  // Desperdício: o do material (se preenchido em Materiais) ou o da calculadora.
-  const perda = (m?: MatPrice) => 1 + Math.max(0, mpOf(m)?.perda ?? cfg.perda) / 100;
-  // Desperdício alto quase sempre é engano (ex.: a margem de 200% digitada no campo do desperdício).
-  for (const m of same ? [mi] : [mi, me]) {
-    const pp = m ? mpOf(m)?.perda ?? cfg.perda : null;
-    if (m && pp != null && pp > 50) avisos.push(`O desperdício de "${m.name}" está em ${String(pp).replace('.', ',')}%: a chapa sai ${String(r2(1 + pp / 100)).replace('.', ',')} vezes a área das peças. O normal é 10 a 20%. Confira em Materiais › Preço para orçamento.`);
-  }
-  const chapas = same
-    ? { int: ((m2.int + m2.ext) * perda(mi)) / sheetM2(mi), ext: 0 }
-    : { int: (m2.int * perda(mi)) / sheetM2(mi), ext: (m2.ext * perda(me)) / sheetM2(me) };
-
+  const perdaPct = (m?: MatPrice) => Math.max(0, mpOf(m)?.perda ?? cfg.perda);
   const linhas: Linha[] = [];
-  const pushChapa = (m: MatPrice | undefined, n: number, area: number, quem: string) => {
-    if (!m || n <= 0) return;
-    const own = chapaPorPreco(m);
-    const t = own == null ? tabChapa(m) : null;
-    const unit = r2(own ?? t ?? m.costPerSheet ?? 0);
-    if (!unit) avisos.push(`O material "${m.name}" está sem preço (preencha em Materiais › Preços, escolha o do Dinabox ou preencha a tabela por espessura).`);
-    const pp = mpOf(m)?.perda ?? cfg.perda;
-    const de = (own != null ? ', preço do material' : t != null ? ', valor da tabela' : '') + `, perda ${String(pp).replace('.', ',')}%`;
-    linhas.push({ grupo: 'Chapas', nome: `${m.name} (${quem}, ${r2(area).toLocaleString('pt-BR')} m² de peças${de})`, q: r2(n), un: 'chapa', unit, total: r2(n * unit), falta: !unit, mult: 'mdf', mx: own != null ? pct(mpOf(m)?.margem) ?? undefined : undefined });
-  };
-  if (same) pushChapa(mi, chapas.int, m2.int + m2.ext, 'caixa e frentes');
-  else { pushChapa(mi, chapas.int, m2.int, 'caixa'); pushChapa(me, chapas.ext, m2.ext, 'frentes'); }
-
-  const P = (k: PrecoKey) => precoDe(k, cfg, precos.products);
-  const add = (grupo: string, k: PrecoKey, q: number) => {
-    if (q <= 0) return;
-    // Produto escolhido neste ambiente vale antes do padrão; produto com margem vende com a margem dele.
-    const pid = a.ferr?.[k] || cfg.precos[k]?.prod;
-    const pr = pid ? precos.products.find((x) => x.id === pid) : undefined;
-    const unit = pr ? pr.cost : P(k);
-    const nome = pr && a.ferr?.[k] ? `${PRECO_LABEL[k][0]}: ${pr.name}` : PRECO_LABEL[k][0];
-    linhas.push({ grupo, nome, q: r2(q), un: PRECO_LABEL[k][1].replace('por ', ''), unit, total: r2(q * unit), falta: !unit, mx: pct(pr?.margem) ?? undefined });
-  };
+  let nChapas = 0, area = 0;
   const sobraFita = 1 + Math.max(0, cfg.perdaFita) / 100;
-  // Fita com preço no próprio material (tela Materiais) sai em linha própria; o resto segue a tabela ou o preço geral.
-  const partesFita: [number, MatPrice | undefined, string][] = same ? [[fitaM, mi, '']] : [[fitaMat.int, mi, 'caixa'], [fitaMat.ext, me, 'frentes']];
-  let fitaResto = 0;
-  const restoPartes: typeof partesFita = [];
-  partesFita.forEach(([mts, mat, quem]) => {
-    if (mts <= 0) return;
-    const w = a.fitaLarg || fitaPara(mat?.thicknessMm || esp);
-    const unit = fitaPorPreco(mat, w, a.fitaEsp ?? '');
-    if (unit == null || !mat) { fitaResto += mts; restoPartes.push([mts, mat, quem]); return; }
-    const q = mts * sobraFita;
-    const u = r2(unit * 10000) / 10000;
-    const espTxt = a.fitaEsp ? ` ${a.fitaEsp.replace('.', ',')} mm` : '';
-    linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${w} mm${espTxt} ${mat.name}${quem ? ` (${quem})` : ''}`, q: r2(q), un: 'metro', unit: u, total: r2(q * u), mult: 'fita', mx: pct(mpOf(mat)?.margemFita) ?? undefined });
-  });
-  if (fitaResto <= 0) { /* toda a fita tem preço no material */ } else if (tab) {
-    // Fita pela tabela: largura conforme a espessura da chapa de cada parte, + acréscimo da espessura da fita.
-    const espF = a.fitaEsp || tab.espFita;
-    const acr = 1 + (espF === '0.45' ? tab.acr045 : espF === '1.0' ? tab.acr10 : 0) / 100;
-    const partes = restoPartes;
-    const porLarg = new Map<number, { m: number; quem: string[] }>();
-    partes.forEach(([mts, mat, quem]) => {
-      if (mts <= 0) return;
-      const w = a.fitaLarg || fitaPara(mat?.thicknessMm || esp);
-      const cur = porLarg.get(w) ?? { m: 0, quem: [] };
-      cur.m += mts;
-      if (quem) cur.quem.push(quem);
-      porLarg.set(w, cur);
-    });
-    porLarg.forEach((x, w) => {
-      const v = tab.fita[String(w)] ?? 0;
-      const unit = r2((tab.fitaUn === 'rolo' ? v / Math.max(1, tab.rolo || 1) : v) * acr * 10000) / 10000;
-      const q = x.m * sobraFita;
-      linhas.push({ grupo: 'Fita e fundo', nome: `Fita de borda ${w} mm${x.quem.length ? ` (${x.quem.join(' e ')})` : ''}${espF ? ` ${espF.replace('.', ',')} mm` : ''}`, q: r2(q), un: 'metro', unit, total: r2(q * unit), falta: !unit, mult: 'fita' });
-    });
-  } else {
-    add('Fita e fundo', 'fita', fitaResto * sobraFita);
-    const lf = linhas[linhas.length - 1];
-    if (lf?.nome === PRECO_LABEL.fita[0]) lf.mult = 'fita';
+  for (const g of grupos.values()) {
+    const m = g.m;
+    area += g.area;
+    if (!m) {
+      avisos.push(`Não há material de ${g.esp ?? FUNDO0} mm cadastrado para o fundo. Cadastre em Estoque › Materiais (com o preço para orçamento) ou escolha o material do fundo.`);
+      linhas.push({ grupo: 'Chapas', nome: `Fundo ${g.esp ?? FUNDO0} mm (sem material cadastrado)`, q: r2(g.area), un: 'm²', unit: 0, total: 0, falta: true });
+      continue;
+    }
+    const pp = perdaPct(m);
+    if (pp > 50) avisos.push(`O desperdício de "${m.name}" está em ${String(pp).replace('.', ',')}%: a chapa sai ${String(r2(1 + pp / 100)).replace('.', ',')} vezes a área das peças. O normal é 10 a 20%. Confira em Materiais › Preço para orçamento.`);
+    const n = (g.area * (1 + pp / 100)) / sheetM2(m);
+    nChapas += n;
+    const own = chapaPorPreco(m);
+    const unit = r2(own ?? m.costPerSheet ?? 0);
+    if (!unit) avisos.push(`O material "${m.name}" está sem preço. Preencha em Estoque › Materiais › Preço para orçamento.`);
+    linhas.push({ grupo: 'Chapas', nome: `${m.name} (${[...g.quem].join(', ')}, ${r2(g.area).toLocaleString('pt-BR')} m² de peças, perda ${String(pp).replace('.', ',')}%)`, q: r2(n), un: 'chapa', unit, total: r2(n * unit), falta: !unit, mx: own != null ? pct(mpOf(m)?.margem) ?? undefined : undefined });
+    if (g.fita > 0) {
+      const w = a.fitaLarg || fitaPara(m.thicknessMm || esp);
+      const fu = fitaPorPreco(m, w, a.fitaEsp ?? '');
+      const q = g.fita * sobraFita;
+      const u = fu == null ? 0 : r2(fu * 10000) / 10000;
+      if (fu == null) avisos.push(`A fita de ${w} mm do material "${m.name}" está sem preço. Preencha em Estoque › Materiais › Preço para orçamento.`);
+      const espTxt = a.fitaEsp ? ` ${a.fitaEsp.replace('.', ',')} mm` : '';
+      linhas.push({ grupo: 'Fita', nome: `Fita de borda ${w} mm${espTxt} ${m.name}`, q: r2(q), un: 'metro', unit: u, total: r2(q * u), falta: !u, mx: pct(mpOf(m)?.margemFita) ?? undefined });
+    }
   }
-  add('Fita e fundo', 'fundo', fundo);
-  (['dobradica', 'corredica', 'puxador', 'pistao', 'kitCorrer', 'suporte', 'pe', 'cabideiro'] as PrecoKey[]).forEach((k) => add('Ferragens', k, ferr.get(k) ?? 0));
+  // Ferragens: o sistema sabe quais o módulo leva; o preço vem do Estoque (custo e margem do produto).
+  for (const k of FERR_KEYS) for (const x of ferr.values()) {
+    if (x.k !== k || x.q <= 0) continue;
+    const pr = x.pr;
+    if (!pr) avisos.push(`Nenhum produto de "${PRECO_LABEL[k][0]}" no Estoque com preço. Cadastre em Estoque › Preços para orçamento.`);
+    linhas.push({ grupo: 'Ferragens', nome: pr ? `${PRECO_LABEL[k][0]}: ${pr.name}` : `${PRECO_LABEL[k][0]} (sem produto no Estoque)`, q: r2(x.q), un: pr?.unit ?? PRECO_LABEL[k][1].replace('por ', ''), unit: pr?.cost ?? 0, total: r2(x.q * (pr?.cost ?? 0)), falta: !pr?.cost, mx: pct(pr?.margem) ?? undefined });
+  }
   (a.acess ?? []).filter((x) => x.q > 0).forEach((x) => {
     const pr = precos.products.find((p) => p.id === x.prod);
     const unit = pr?.cost ?? 0;
     linhas.push({ grupo: 'Acessórios', nome: pr ? pr.name : 'Acessório (produto não encontrado)', q: r2(x.q), un: pr?.unit ?? 'un', unit, total: r2(x.q * unit), falta: !unit, mx: pct(pr?.margem) ?? undefined });
   });
   a.extras.filter((x) => x.n.trim() && x.v).forEach((x) => linhas.push({ grupo: 'Outros', nome: x.n, q: 1, un: 'un', unit: x.v, total: r2(x.v) }));
-  add('Mão de obra', 'maoObra', chapas.int + chapas.ext);
 
   const custo = r2(linhas.reduce((s, x) => s + x.total, 0));
   const fator = a.fator && a.fator > 0 ? a.fator : cfg.fator;
-  // Com a tabela ligada, chapa e fita vendem com a margem delas; o resto com o fator de venda.
-  const mults = { mdf: tab ? 1 + Math.max(0, tab.mMdf) / 100 : fator, fita: tab ? 1 + Math.max(0, tab.mFita) / 100 : fator, geral: fator };
-  const bruto = linhas.reduce((s, x) => s + x.total * (x.mx ?? (x.mult ? mults[x.mult] : fator)), 0);
+  const mults = { mdf: fator, fita: fator, geral: fator };
+  const bruto = linhas.reduce((s, x) => s + x.total * (x.mx ?? fator), 0);
   const arred = cfg.arred > 0 ? cfg.arred : 0.01;
   const venda = r2(Math.ceil(bruto / arred) * arred);
-  if (linhas.some((x) => x.falta)) avisos.push('Há itens com preço zero (em amarelo). Preencha em "Preços e fator".');
-  return { linhas, pecas: allP, chapas: { int: r2(chapas.int), ext: r2(chapas.ext) }, m2: { int: r2(m2.int), ext: r2(m2.ext) }, custo, venda, fator, avisos, mults };
+  if (linhas.some((x) => x.falta)) avisos.push('Há itens sem preço (em amarelo): cadastre o preço em Estoque › Materiais ou Preços para orçamento.');
+  return { linhas, pecas: allP, chapas: { int: r2(nChapas), ext: 0 }, m2: { int: r2(area), ext: 0 }, custo, venda, fator, avisos: [...new Set(avisos)], mults };
 }
 
 const PORTA_TXT: Record<PortaTipo, string> = { nenhuma: '', giro: 'PORTAS DE GIRO', correr: 'PORTAS DE CORRER', basculante: 'PORTAS BASCULANTES' };

@@ -61,7 +61,7 @@ h3 { font-size: calc(14px * var(--fs)); margin: 0 0 8px; }
 .stat .v { font-size: calc(24px * var(--fs)); font-weight: 700; }
 .stat .l { color: var(--muted); font-size: calc(12px * var(--fs)); }
 
-label.f { display: flex; flex-direction: column; gap: 4px; font-size: calc(12px * var(--fs)); color: var(--muted); }
+label.f, div.f { display: flex; flex-direction: column; gap: 4px; font-size: calc(12px * var(--fs)); color: var(--muted); }
 input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--dk-bd-d1d5db, #d1d5db); border-radius: var(--radius); background: var(--dk-bg-fff, #fff); color: var(--text); min-width: 0; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 button { font: inherit; padding: 6px 14px; border-radius: var(--radius); border: 1px solid var(--dk-bd-d1d5db, #d1d5db); background: var(--dk-bg-fff, #fff); cursor: pointer; color: var(--text); }
@@ -2268,3 +2268,7 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .mt-dirty td { background: var(--warn-soft); }
 .mt-fitas-h { margin: 10px 0 2px; font-weight: 600; font-size: calc(13px * var(--fs)); }
 .mt-ptable .mt-pin { width: 64px; }
+.mdq-cbnew { color: var(--accent); font-weight: 600; }
+.mdq-cbclear { color: var(--muted); font-style: italic; }
+.f > .mdq-combo input { width: 100%; box-sizing: border-box; margin-top: 0; color: var(--text); }
+.f > .mdq-combo input { padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23667085' stroke-width='2' fill='none'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; cursor: pointer; }

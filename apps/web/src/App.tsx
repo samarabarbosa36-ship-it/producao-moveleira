@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api } from './api';
 import { useAuth } from './auth';
@@ -7,11 +7,40 @@ import Login from './pages/Login';
  * Cada tela é baixada só quando é aberta (o sistema abre mais rápido). Depois de uma atualização do servidor, uma aba
  * antiga pode pedir um arquivo que não existe mais: aí recarrega a página uma vez.
  */
+const loaders: (() => Promise<unknown>)[] = [];
 function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
-  return lazy(() => load().then((m) => { sessionStorage.removeItem('pm-chunk-reload'); return m; }).catch((e) => {
-    if (!sessionStorage.getItem('pm-chunk-reload')) { sessionStorage.setItem('pm-chunk-reload', '1'); window.location.reload(); }
+  loaders.push(() => load().catch(() => null));
+  return lazy(() => load().catch((e) => {
+    // Recarrega no máximo uma vez a cada 20 s (se o servidor ainda estava reiniciando, tenta de novo depois).
+    const last = Number(sessionStorage.getItem('pm-chunk-reload') || 0);
+    if (Date.now() - last > 20000) { sessionStorage.setItem('pm-chunk-reload', String(Date.now())); window.location.reload(); }
     throw e;
   }));
+}
+/** Depois que o sistema abriu, baixa as outras telas aos poucos, sem atrapalhar: o clique seguinte abre na hora. */
+let prefetched = false;
+function prefetchPages() {
+  if (prefetched) return;
+  prefetched = true;
+  const conn = (navigator as any).connection;
+  if (conn?.saveData) return;
+  setTimeout(async () => { for (const l of loaders) await l(); }, 3000);
+}
+/** Se uma tela não carregar (internet caiu, sistema atualizou), mostra o aviso com botão em vez de travar. */
+class PageBoundary extends Component<{ children: ReactNode; k: string }, { err: boolean }> {
+  state = { err: false };
+  static getDerivedStateFromError() { return { err: true }; }
+  componentDidUpdate(prev: { k: string }) { if (prev.k !== this.props.k && this.state.err) this.setState({ err: false }); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="page-loading" style={{ flexDirection: 'column', gap: 10 }}>
+        <b>Não foi possível abrir esta tela.</b>
+        <span className="muted">O sistema pode ter sido atualizado agora ou a internet caiu.</span>
+        <button className="primary" onClick={() => window.location.reload()}>Recarregar a página</button>
+      </div>
+    );
+  }
 }
 const PageLoading = () => <div className="page-loading"><span className="spinner" /> Carregando…</div>;
 
@@ -145,6 +174,7 @@ export default function App() {
   const [openMod, setOpenMod] = useState<string | null>(null);
   useEffect(() => { setDrawer(false); setOpenMod(null); }, [loc.pathname]);
   useEffect(() => { document.body.classList.toggle('drawer-open', drawer); }, [drawer]);
+  useEffect(() => { if (me && loc.pathname !== '/tv') prefetchPages(); }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
@@ -408,7 +438,7 @@ export default function App() {
         {current && page && (
           <div className="crumbs">{page[1] !== current.label && <><span>{current.label}</span><span aria-hidden="true">›</span></>}{isActive(page[0]) ? <b>{page[1]}</b> : <><Link to={page[0]}>{page[1]}</Link><span aria-hidden="true">›</span><b>Detalhe</b></>}</div>
         )}
-        <Suspense fallback={<PageLoading />}>
+        <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/" element={!can('lots.view') && can('board.view') ? <Navigate to="/gestao" replace /> : <Dashboard />} />
           <Route path="/importar" element={<ImportNew />} />
@@ -481,7 +511,7 @@ export default function App() {
           <Route path="/auditoria" element={<Audit />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
-        </Suspense>
+        </Suspense></PageBoundary>
       </main>
       </div>
     </div>

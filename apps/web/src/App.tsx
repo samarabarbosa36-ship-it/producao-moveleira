@@ -1,79 +1,93 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api } from './api';
 import { useAuth } from './auth';
 import Login from './pages/Login';
-import Dashboard from './pages/Dashboard';
-import ImportNew from './pages/ImportNew';
-import ImportPreview from './pages/ImportPreview';
-import Imports from './pages/Imports';
-import Lots from './pages/Lots';
-import LotDetail from './pages/LotDetail';
-import CutPlan from './pages/CutPlan';
-import Projects from './pages/Projects';
-import ProjectDetail from './pages/ProjectDetail';
-import Materials from './pages/Materials';
-import Users from './pages/Users';
-import Audit from './pages/Audit';
-import Offcuts from './pages/Offcuts';
-import MachineSettings from './pages/MachineSettings';
-import Damages from './pages/Damages';
-import OtherSide from './pages/OtherSide';
+/**
+ * Cada tela é baixada só quando é aberta (o sistema abre mais rápido). Depois de uma atualização do servidor, uma aba
+ * antiga pode pedir um arquivo que não existe mais: aí recarrega a página uma vez.
+ */
+function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return lazy(() => load().then((m) => { sessionStorage.removeItem('pm-chunk-reload'); return m; }).catch((e) => {
+    if (!sessionStorage.getItem('pm-chunk-reload')) { sessionStorage.setItem('pm-chunk-reload', '1'); window.location.reload(); }
+    throw e;
+  }));
+}
+const PageLoading = () => <div className="page-loading"><span className="spinner" /> Carregando…</div>;
+
+const Dashboard = lazyPage(() => import('./pages/Dashboard'));
+const ImportNew = lazyPage(() => import('./pages/ImportNew'));
+const ImportPreview = lazyPage(() => import('./pages/ImportPreview'));
+const Imports = lazyPage(() => import('./pages/Imports'));
+const Lots = lazyPage(() => import('./pages/Lots'));
+const LotDetail = lazyPage(() => import('./pages/LotDetail'));
+const CutPlan = lazyPage(() => import('./pages/CutPlan'));
+const Projects = lazyPage(() => import('./pages/Projects'));
+const ProjectDetail = lazyPage(() => import('./pages/ProjectDetail'));
+const Materials = lazyPage(() => import('./pages/Materials'));
+const Users = lazyPage(() => import('./pages/Users'));
+const Audit = lazyPage(() => import('./pages/Audit'));
+const Offcuts = lazyPage(() => import('./pages/Offcuts'));
+const MachineSettings = lazyPage(() => import('./pages/MachineSettings'));
+const Damages = lazyPage(() => import('./pages/Damages'));
+const OtherSide = lazyPage(() => import('./pages/OtherSide'));
 import { Icon } from './icons';
 import { PushBanner } from './push';
-import LabelTemplates from './labels/LabelTemplates';
-import LabelEditor from './labels/LabelEditor';
-import LabelPrint from './labels/LabelPrint';
-import Tickets from './tickets/Tickets';
-import TicketNew from './tickets/TicketNew';
-import TicketDetail from './tickets/TicketDetail';
-import Documents from './documents/Documents';
-import Measure from './measure/Measure';
-import DinaboxProjects from './dinabox/DinaboxProjects';
-import DinaboxProject from './dinabox/DinaboxProject';
-import DinaboxNeeds from './dinabox/DinaboxNeeds';
-import DinaboxSettings from './dinabox/DinaboxSettings';
-import Catalog from './dinabox/Catalog';
-import Stock from './stock/Stock';
-import Approvals from './approvals/Approvals';
-import Scan from './production/Scan';
-import Packing from './packing/Packing';
-import PackingProject from './packing/PackingProject';
-import Romaneio from './packing/Romaneio';
-import ProgressList from './projects/Progress';
-import ApprovalDetail from './approvals/ApprovalDetail';
-import Board from './board/Board';
-import BoardDone from './board/BoardDone';
-import Archived from './board/Archived';
-import CreateLot from './lots/CreateLot';
+const LabelTemplates = lazyPage(() => import('./labels/LabelTemplates'));
+const LabelEditor = lazyPage(() => import('./labels/LabelEditor'));
+const LabelPrint = lazyPage(() => import('./labels/LabelPrint'));
+const Tickets = lazyPage(() => import('./tickets/Tickets'));
+const TicketNew = lazyPage(() => import('./tickets/TicketNew'));
+const TicketDetail = lazyPage(() => import('./tickets/TicketDetail'));
+const Documents = lazyPage(() => import('./documents/Documents'));
+const Measure = lazyPage(() => import('./measure/Measure'));
+const DinaboxProjects = lazyPage(() => import('./dinabox/DinaboxProjects'));
+const DinaboxProject = lazyPage(() => import('./dinabox/DinaboxProject'));
+const DinaboxNeeds = lazyPage(() => import('./dinabox/DinaboxNeeds'));
+const DinaboxSettings = lazyPage(() => import('./dinabox/DinaboxSettings'));
+const Catalog = lazyPage(() => import('./dinabox/Catalog'));
+const Stock = lazyPage(() => import('./stock/Stock'));
+const Approvals = lazyPage(() => import('./approvals/Approvals'));
+const Scan = lazyPage(() => import('./production/Scan'));
+const Packing = lazyPage(() => import('./packing/Packing'));
+const PackingProject = lazyPage(() => import('./packing/PackingProject'));
+const Romaneio = lazyPage(() => import('./packing/Romaneio'));
+const ProgressList = lazyPage(() => import('./projects/Progress'));
+const ApprovalDetail = lazyPage(() => import('./approvals/ApprovalDetail'));
+const Board = lazyPage(() => import('./board/Board'));
+const BoardDone = lazyPage(() => import('./board/BoardDone'));
+const Archived = lazyPage(() => import('./board/Archived'));
+const CreateLot = lazyPage(() => import('./lots/CreateLot'));
 import { CompaniesAdmin, CompanyGate, CompanyPicker } from './crm/Companies';
-import ManualLot from './lots/ManualLot';
-import Presets from './lots/Presets';
-import CamTemplates from './cam/CamTemplates';
-import CancelRequests from './projects/CancelRequests';
-import SalesPanel from './board/Sales';
-import Profile from './pages/Profile';
-import Funnel from './crm/Funnel';
-import Clients from './crm/Clients';
-import ClientDetail from './crm/ClientDetail';
-import FollowUps from './crm/FollowUps';
-import Agenda, { MyAgenda } from './agenda/Agenda';
-import ServiceList, { PostSale } from './service/ServiceList';
-import ServiceDetail from './service/ServiceDetail';
-import BoardSetup from './board/BoardSetup';
-import BoardNotifications from './board/Notifications';
-import Overview from './gestao/Overview';
-import Reports from './gestao/Reports';
-import Purchases from './purchases/Purchases';
-import PurchaseOrderPage from './purchases/PurchaseOrder';
-import Suppliers from './purchases/Suppliers';
-import Payables from './payables/Payables';
-import Quotes from './quotes/Quotes';
-import QuoteMd from './quotes/md/QuoteMd';
-import TvPanel from './tv/TvPanel';
-import TvSettings from './tv/TvSettings';
-import BackupStatusPage from './backup/BackupStatus';
-import MobileApp from './mobile/MobileApp';
+const ManualLot = lazyPage(() => import('./lots/ManualLot'));
+const Presets = lazyPage(() => import('./lots/Presets'));
+const CamTemplates = lazyPage(() => import('./cam/CamTemplates'));
+const CancelRequests = lazyPage(() => import('./projects/CancelRequests'));
+const SalesPanel = lazyPage(() => import('./board/Sales'));
+const Profile = lazyPage(() => import('./pages/Profile'));
+const Funnel = lazyPage(() => import('./crm/Funnel'));
+const Clients = lazyPage(() => import('./crm/Clients'));
+const ClientDetail = lazyPage(() => import('./crm/ClientDetail'));
+const FollowUps = lazyPage(() => import('./crm/FollowUps'));
+const Agenda = lazyPage(() => import('./agenda/Agenda'));
+const MyAgenda = lazyPage(() => import('./agenda/Agenda').then((x) => ({ default: x.MyAgenda })));
+const ServiceList = lazyPage(() => import('./service/ServiceList'));
+const PostSale = lazyPage(() => import('./service/ServiceList').then((x) => ({ default: x.PostSale })));
+const ServiceDetail = lazyPage(() => import('./service/ServiceDetail'));
+const BoardSetup = lazyPage(() => import('./board/BoardSetup'));
+const BoardNotifications = lazyPage(() => import('./board/Notifications'));
+const Overview = lazyPage(() => import('./gestao/Overview'));
+const Reports = lazyPage(() => import('./gestao/Reports'));
+const Purchases = lazyPage(() => import('./purchases/Purchases'));
+const PurchaseOrderPage = lazyPage(() => import('./purchases/PurchaseOrder'));
+const Suppliers = lazyPage(() => import('./purchases/Suppliers'));
+const Payables = lazyPage(() => import('./payables/Payables'));
+const Quotes = lazyPage(() => import('./quotes/Quotes'));
+const QuoteMd = lazyPage(() => import('./quotes/md/QuoteMd'));
+const TvPanel = lazyPage(() => import('./tv/TvPanel'));
+const TvSettings = lazyPage(() => import('./tv/TvSettings'));
+const BackupStatusPage = lazyPage(() => import('./backup/BackupStatus'));
+const MobileApp = lazyPage(() => import('./mobile/MobileApp'));
 
 const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Administrador', PROJETISTA: 'Projetista', OPERADOR_CNC: 'Operador CNC', ALMOXARIFE: 'Almoxarife', GESTOR: 'Gestor', VENDEDOR: 'Vendedor', MONTADOR: 'Montador',
@@ -215,13 +229,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, loc.pathname]);
   // Painel da TV: tela cheia, sem menu; com ?chave= abre sem login.
-  if (loc.pathname === '/tv') return <TvPanel />;
+  if (loc.pathname === '/tv') return <Suspense fallback={<PageLoading />}><TvPanel /></Suspense>;
   if (loading) return <p className="muted" style={{ padding: 24 }}>Carregando…</p>;
   if (!me) return <Login />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.
-  if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <MobileApp />;
+  if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <Suspense fallback={<PageLoading />}><MobileApp /></Suspense>;
 
   const seeDocs = can('board.view') || seeTickets || can('service.view') || can('agenda.view');
   // Navegação por módulos: abas no topo; o menu do lado mostra só as telas do módulo aberto.
@@ -394,6 +408,7 @@ export default function App() {
         {current && page && (
           <div className="crumbs">{page[1] !== current.label && <><span>{current.label}</span><span aria-hidden="true">›</span></>}{isActive(page[0]) ? <b>{page[1]}</b> : <><Link to={page[0]}>{page[1]}</Link><span aria-hidden="true">›</span><b>Detalhe</b></>}</div>
         )}
+        <Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/" element={!can('lots.view') && can('board.view') ? <Navigate to="/gestao" replace /> : <Dashboard />} />
           <Route path="/importar" element={<ImportNew />} />
@@ -466,6 +481,7 @@ export default function App() {
           <Route path="/auditoria" element={<Audit />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
+        </Suspense>
       </main>
       </div>
     </div>

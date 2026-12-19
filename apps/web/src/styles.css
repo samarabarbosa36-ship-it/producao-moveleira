@@ -2365,3 +2365,6 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .r3-total b { white-space: nowrap; }
 .r3-center { position: absolute; left: 12px; top: 52px; background: rgba(255,255,255,.95); color: #111; }
 .r3-total span { white-space: nowrap; margin-right: 8px; }
+.page-loading { display: flex; align-items: center; gap: 10px; padding: 40px; color: var(--muted); font-size: calc(15px * var(--fs)); }
+.page-loading .spinner { width: 18px; height: 18px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: pm-spin .8s linear infinite; }
+@keyframes pm-spin { to { transform: rotate(360deg); } }

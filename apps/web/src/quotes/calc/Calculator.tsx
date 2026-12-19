@@ -3,6 +3,7 @@ import { api } from '../../api';
 import { useLoad } from '../../hooks';
 import { ErrorBox, Loading, Modal } from '../../ui';
 import { ImagesTab, QImg } from './Images';
+import { Room3D } from './Room3D';
 import {
   CAIXA, CalcAmb, CalcCfg, calcular, FAIXAS_MDF, FITAS, Tabela, TAB0, MatPrice, Mod, ModTipo, nMod, PortaTipo, Precos, PRECO_KEYS, PRECO_LABEL, PrecoKey, precoDe, ProdPrice, R, r2, resumo, TIPOS, uid,
   fitaPara, type FitaEsp,
@@ -26,7 +27,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
   const [a0, setA] = useState<CalcAmb>(() => start ?? { mods: [], matInt: '', matExt: '', extras: [] });
   // Material vazio usa o que está marcado em "Preços e fator" como padrão.
   const a: CalcAmb = { ...a0, matInt: a0.matInt || cfg.matInt || '', matExt: a0.matExt || cfg.matExt || '' };
-  const [tab, setTab] = useState<'mods' | 'precos' | 'pecas' | 'img'>('mods');
+  const [tab, setTab] = useState<'mods' | 'precos' | 'pecas' | 'img' | '3d'>('mods');
   const res = useMemo(() => (pr.data ? calcular(a, cfg, pr.data) : null), [a, cfg, pr.data]);
 
   const setMod = (id: string, p: Partial<Mod>) => setA({ ...a, mods: a.mods.map((m) => (m.id === id ? { ...m, ...p } : m)) });
@@ -67,12 +68,14 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
           </div>
           <div className="seg calc-tabs">
             <button className={tab === 'mods' ? 'on' : ''} onClick={() => setTab('mods')}>Módulos ({a.mods.length})</button>
+            <button className={tab === '3d' ? 'on' : ''} onClick={() => setTab('3d')}>Montar em 3D</button>
             <button className={tab === 'pecas' ? 'on' : ''} onClick={() => setTab('pecas')}>Lista de peças ({res.pecas.reduce((s, x) => s + x.q, 0)})</button>
             <button className={tab === 'img' ? 'on' : ''} onClick={() => setTab('img')}>Imagem 3D e IA{imgs.length ? ` (${imgs.length})` : ''}</button>
             <button className={tab === 'precos' ? 'on' : ''} onClick={() => setTab('precos')}>Preços e fator</button>
           </div>
 
-          <div className="calc-body">
+          {tab === '3d' && <Room3D a={a} setA={setA} mats={mats} res={res} />}
+          <div className="calc-body" hidden={tab === '3d'}>
             <div className="calc-left">
               {tab === 'mods' && <>
                 {a.mods.map((m) => <ModRow key={m.id} m={m} set={(p) => setMod(m.id, p)}

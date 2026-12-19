@@ -46,7 +46,10 @@ export type Mod = {
   id: string; tipo: ModTipo; nome: string; qtd: number;
   l: number; a: number; p: number;
   portas: number; porta: PortaTipo; gavetas: number; prateleiras: number; divisoes: number; fundo: boolean;
+  /** Lugar na sala (Montar em 3D), em mm: canto de trás à esquerda do módulo e para onde a frente olha (0 = parede do fundo). */
+  pos?: Pos;
 };
+export type Pos = { x: number; z: number; rot: 0 | 90 | 180 | 270 };
 
 /** Preço de um item de ferragem ou serviço: valor digitado ou ligado a um produto do estoque (usa o custo dele). */
 export type Preco = { v: number; prod?: string };
@@ -117,6 +120,8 @@ export type CalcAmb = {
   mods: Mod[]; matInt: string; matExt: string; fator?: number; extras: { n: string; v: number }[];
   /** Fita escolhida no orçamento: largura (0/vazio = pela espessura da chapa) e espessura da fita (acréscimo). */
   fitaLarg?: number; fitaEsp?: FitaEsp;
+  /** Medidas da sala no "Montar em 3D" (mm): largura (parede do fundo), profundidade e pé-direito. */
+  sala?: { l: number; p: number; a: number };
 };
 
 export const TIPOS: Record<ModTipo, { nome: string; l: number; a: number; p: number; portas: number; porta: PortaTipo; gavetas: number; prateleiras: number; fundo: boolean }> = {
@@ -360,4 +365,121 @@ export function resumo(a: CalcAmb) {
     if (m.gavetas > 0 && CAIXA.includes(m.tipo)) t.push(`${m.gavetas} GAVETA${m.gavetas > 1 ? 'S' : ''}`);
     return t[0] + (t.length > 1 ? ' COM ' + t.slice(1).join(' E ') : '');
   }).join('; ');
+}
+
+
+// ---------- Sala em 3D (Montar em 3D) ----------
+
+export const SALA0 = { l: 4000, p: 3000, a: 2700 };
+export const ALTO: ModTipo[] = ['aereo', 'nicho'];
+export const TOPO_AEREO = 2200; // altura do topo dos aéreos (mm)
+/** Altura do chão até a base do módulo (aéreos ficam pendurados, tampo em cima dos balcões). */
+export function baseY(m: Mod, mods: Mod[] = []): number {
+  if (ALTO.includes(m.tipo)) return Math.max(1300, TOPO_AEREO - m.a);
+  if (m.tipo === 'prateleira') return 1300;
+  if (m.tipo === 'tampo') {
+    const r = rect(m);
+    const under = mods.filter((o) => o.id !== m.id && (o.tipo === 'balcao' || o.tipo === 'gaveteiro') && o.pos && overlap(rect(o), r));
+    return under.length ? Math.max(...under.map((o) => o.a)) : 720;
+  }
+  return 0;
+}
+export type Rect = { x0: number; x1: number; z0: number; z1: number };
+const fundoDe = (m: Mod) => (m.tipo === 'painel' ? 18 : m.tipo === 'tampo' ? m.p + 28 : m.p);
+/** Tamanho no chão (largura no eixo x, fundo no eixo z) conforme o giro. */
+export function foot(m: Mod, rot = m.pos?.rot ?? 0) {
+  const d = fundoDe(m);
+  return rot === 90 || rot === 270 ? { wx: d, wz: m.l } : { wx: m.l, wz: d };
+}
+export function rect(m: Mod): Rect {
+  const p = m.pos ?? { x: 0, z: 0, rot: 0 };
+  const { wx, wz } = foot(m, p.rot);
+  // origem do módulo (canto de trás à esquerda dele) -> retângulo no chão
+  if (p.rot === 0) return { x0: p.x, x1: p.x + wx, z0: p.z, z1: p.z + wz };
+  if (p.rot === 90) return { x0: p.x, x1: p.x + wx, z0: p.z - wz, z1: p.z };
+  if (p.rot === 180) return { x0: p.x - wx, x1: p.x, z0: p.z - wz, z1: p.z };
+  return { x0: p.x - wx, x1: p.x, z0: p.z, z1: p.z + wz };
+}
+/** Origem do módulo a partir do retângulo no chão e do giro. */
+export function originOf(r: { x0: number; z0: number }, m: Mod, rot: Pos['rot']): Pos {
+  const { wx, wz } = foot(m, rot);
+  if (rot === 0) return { x: r.x0, z: r.z0, rot };
+  if (rot === 90) return { x: r.x0, z: r.z0 + wz, rot };
+  if (rot === 180) return { x: r.x0 + wx, z: r.z0 + wz, rot };
+  return { x: r.x0 + wx, z: r.z0, rot };
+}
+export const overlap = (a: Rect, b: Rect) => a.x0 < b.x1 - 1 && b.x0 < a.x1 - 1 && a.z0 < b.z1 - 1 && b.z0 < a.z1 - 1;
+const nivel = (m: Mod) => (ALTO.includes(m.tipo) || m.tipo === 'prateleira' ? 'alto' : m.tipo === 'tampo' ? 'tampo' : 'chao');
+
+/**
+ * Lugar do módulo quando o centro dele está em (cx, cz): perto de uma parede ele encosta e vira de frente para a sala;
+ * perto de outro módulo do mesmo nível ele cola do lado. Longe de tudo fica solto (ilha), com o giro que tinha.
+ */
+export function snap(m: Mod, cx: number, cz: number, mods: Mod[], sala = SALA0): Pos {
+  const GRUDA = 250, COLA = 80;
+  const rot0 = m.pos?.rot ?? 0;
+  const near = [
+    { rot: 0 as const, d: cz - foot(m, 0).wz / 2 },
+    { rot: 90 as const, d: cx - foot(m, 90).wx / 2 },
+    { rot: 270 as const, d: sala.l - (cx + foot(m, 270).wx / 2) },
+  ].filter((w) => w.d < GRUDA).sort((a, b) => a.d - b.d)[0];
+  const rot = near ? near.rot : rot0;
+  const { wx, wz } = foot(m, rot);
+  let x0 = cx - wx / 2, z0 = cz - wz / 2;
+  if (near?.rot === 0) z0 = 0;
+  if (near?.rot === 90) x0 = 0;
+  if (near?.rot === 270) x0 = sala.l - wx;
+  // Encostar nos cantos e nos vizinhos
+  const others = mods.filter((o) => o.id !== m.id && o.pos && nivel(o) === nivel(m)).map(rect);
+  const alongX = rot === 0 || rot === 180;
+  if (alongX) {
+    if (x0 < GRUDA) x0 = 0;
+    if (sala.l - (x0 + wx) < GRUDA) x0 = sala.l - wx;
+    for (const o of others) {
+      if (Math.abs(o.z0 - z0) > 400 && Math.abs(o.z1 - (z0 + wz)) > 400) continue;
+      if (Math.abs(x0 - o.x1) < COLA * 2) x0 = o.x1;
+      else if (Math.abs(x0 + wx - o.x0) < COLA * 2) x0 = o.x0 - wx;
+    }
+  } else {
+    if (z0 < GRUDA) z0 = 0;
+    for (const o of others) {
+      if (Math.abs(o.x0 - x0) > 400 && Math.abs(o.x1 - (x0 + wx)) > 400) continue;
+      if (Math.abs(z0 - o.z1) < COLA * 2) z0 = o.z1;
+      else if (Math.abs(z0 + wz - o.z0) < COLA * 2) z0 = o.z0 - wz;
+    }
+  }
+  x0 = Math.max(0, Math.min(sala.l - wx, x0));
+  z0 = Math.max(0, Math.min(sala.p - wz, z0));
+  return originOf({ x0: Math.round(x0), z0: Math.round(z0) }, m, rot);
+}
+
+/** Primeiro lugar livre na parede do fundo (da esquerda para a direita); se não couber, na parede da esquerda. */
+export function lugarLivre(m: Mod, mods: Mod[], sala = SALA0): Pos {
+  const others = mods.filter((o) => o.id !== m.id && o.pos && nivel(o) === nivel(m)).map(rect);
+  const { wx, wz } = foot(m, 0);
+  const cands = [0, ...others.map((o) => o.x1)].sort((a, b) => a - b);
+  for (const x0 of cands) {
+    const r = { x0, x1: x0 + wx, z0: 0, z1: wz };
+    if (r.x1 <= sala.l && !others.some((o) => overlap(o, r))) return { x: x0, z: 0, rot: 0 };
+  }
+  const f = foot(m, 90);
+  const zs = [0, ...others.map((o) => o.z1)].sort((a, b) => a - b);
+  for (const z0 of zs) {
+    const r = { x0: 0, x1: f.wx, z0, z1: z0 + f.wz };
+    if (r.z1 <= sala.p && !others.some((o) => overlap(o, r))) return originOf(r, m, 90);
+  }
+  return { x: Math.max(0, sala.l / 2 - wx / 2), z: Math.max(0, sala.p / 2 - wz / 2), rot: 0 };
+}
+
+/** Prepara para o 3D: um módulo por linha (quantidade 2 vira 2 módulos) e todos com lugar na sala. */
+export function paraSala(a: CalcAmb): CalcAmb {
+  const out: Mod[] = [];
+  for (const m of a.mods) {
+    const n = Math.max(0, Math.round(m.qtd));
+    for (let i = 0; i < n; i++) out.push({ ...m, qtd: 1, id: i ? uid() : m.id, pos: i ? undefined : m.pos });
+  }
+  const sala = a.sala ?? SALA0;
+  const placed: Mod[] = out.filter((m) => m.pos);
+  for (const m of out) if (!m.pos) { m.pos = lugarLivre(m, placed, sala); placed.push(m); }
+  return { ...a, mods: out, sala };
 }

@@ -109,7 +109,12 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
     int(T, Hb, D, x, yb, 0, true);
     int(T, Hb, D, x + W - T, yb, 0, true);
     int(vao, T, D, x + T, yb, 0);
-    int(vao, T, D, x + T, yb + Hb - T, 0);
+    // Balcão e gaveteiro de cozinha: duas travessas de 100 mm em cima (frente e fundo), não tampo inteiro
+    if (m.tipo === 'balcao' || m.tipo === 'gaveteiro') {
+      const tv = Math.min(0.1, D / 2);
+      int(vao, T, tv, x + T, yb + Hb - T, D - tv, true);
+      int(vao, T, tv, x + T, yb + Hb - T, 0, true);
+    } else int(vao, T, D, x + T, yb + Hb - T, 0);
     if (m.fundo) int(W, Hb, 0.006, x, yb, 0);
     if (pe) box(W - 0.02, pe, 0.015, x + 0.01, y, D - 0.06, mt.int, mt.intTex);
     // Divisões e prateleiras

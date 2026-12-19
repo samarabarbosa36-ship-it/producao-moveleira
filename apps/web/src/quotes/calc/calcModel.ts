@@ -310,6 +310,11 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   const sheetM2 = (m?: MatPrice) => (m ? (m.sheetLengthMm * m.sheetWidthMm) / 1e6 : 2.75 * 1.84);
   // Desperdício: o do material (se preenchido em Materiais) ou o da calculadora.
   const perda = (m?: MatPrice) => 1 + Math.max(0, mpOf(m)?.perda ?? cfg.perda) / 100;
+  // Desperdício alto quase sempre é engano (ex.: a margem de 200% digitada no campo do desperdício).
+  for (const m of same ? [mi] : [mi, me]) {
+    const pp = m ? mpOf(m)?.perda ?? cfg.perda : null;
+    if (m && pp != null && pp > 50) avisos.push(`O desperdício de "${m.name}" está em ${String(pp).replace('.', ',')}%: a chapa sai ${String(r2(1 + pp / 100)).replace('.', ',')} vezes a área das peças. O normal é 10 a 20%. Confira em Materiais › Preço para orçamento.`);
+  }
   const chapas = same
     ? { int: ((m2.int + m2.ext) * perda(mi)) / sheetM2(mi), ext: 0 }
     : { int: (m2.int * perda(mi)) / sheetM2(mi), ext: (m2.ext * perda(me)) / sheetM2(me) };
@@ -321,7 +326,8 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
     const t = own == null ? tabChapa(m) : null;
     const unit = r2(own ?? t ?? m.costPerSheet ?? 0);
     if (!unit) avisos.push(`O material "${m.name}" está sem preço (preencha em Materiais › Preços, escolha o do Dinabox ou preencha a tabela por espessura).`);
-    const de = own != null ? ', preço do material' : t != null ? ', valor da tabela' : '';
+    const pp = mpOf(m)?.perda ?? cfg.perda;
+    const de = (own != null ? ', preço do material' : t != null ? ', valor da tabela' : '') + `, perda ${String(pp).replace('.', ',')}%`;
     linhas.push({ grupo: 'Chapas', nome: `${m.name} (${quem}, ${r2(area).toLocaleString('pt-BR')} m² de peças${de})`, q: r2(n), un: 'chapa', unit, total: r2(n * unit), falta: !unit, mult: 'mdf', mx: own != null ? pct(mpOf(m)?.margem) ?? undefined : undefined });
   };
   if (same) pushChapa(mi, chapas.int, m2.int + m2.ext, 'caixa e frentes');

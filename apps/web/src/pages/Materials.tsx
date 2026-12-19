@@ -117,7 +117,7 @@ function PriceFields({ p, set, area }: { p: PriceForm; set: (p: PriceForm) => vo
         </label>
         {i('valor', p.modo === 'm2' ? 'Valor do m² (R$)' : 'Valor da chapa (R$)', 'ex.: 300')}
         {i('margem', 'Margem de lucro (%)', 'ex.: 200')}
-        {i('perda', 'Desperdício (%)', 'o da calculadora')}
+        {i('perda', 'Desperdício (%) · normal 10 a 20', 'o da calculadora')}
       </div>
       <div className="mt-fitas-h">Fita de borda deste material: valor {p.fitaUn === 'rolo' ? 'do rolo' : 'do metro'} por largura (R$)</div>
       <div className="row">

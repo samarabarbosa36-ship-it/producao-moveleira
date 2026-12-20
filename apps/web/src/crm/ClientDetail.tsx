@@ -8,6 +8,7 @@ import { ErrorBox, Loading, Modal } from '../ui';
 import { fmtDate, fmtMoney, NotifyTarget, WhatsAppNotify } from '../board/common';
 import { ClientSearch, Deal, fmtPhone, Meta, NextBadge, STAGE_TONE, toLocalInput, useMeta, waUrl } from './common';
 import NewDeal from './NewDeal';
+import { ClientChat } from './Chat';
 import { LostModal } from './Funnel';
 
 type Interaction = { id: string; type: string; text: string; at: string; userId: string | null; user: { name: string } | null; deal: { id: string; number: number; title: string } | null };
@@ -90,6 +91,7 @@ export default function ClientDetail() {
         </dl>
         <nav className="cm-tabs lot-tabs" aria-label="Partes da ficha do cliente">
           {tabBtn('atend', <>Atendimentos <span className="cm-tab-n">{open.length}</span>{lateFollow > 0 && <span className="cm-tab-alert" title="Retorno atrasado">!</span>}</>)}
+          {tabBtn('conversa', <>💬 Conversa</>)}
           {tabBtn('contatos', <>Contatos <span className="cm-tab-n">{c.interactions.length}</span></>)}
           {tabBtn('projetos', <>Projetos{can('service.view') ? ' e assistência' : ''} <span className="cm-tab-n">{c.cards.length}</span></>)}
           {tabBtn('dados', <>Dados do cliente{dirty && <span className="cm-tab-alert" title="Alterações não salvas">!</span>}</>)}
@@ -118,6 +120,13 @@ export default function ClientDetail() {
             <Timeline items={c.interactions.slice(0, 5)} m={m} manage={manage} meId={me?.id} act={act} />
             {c.interactions.length > 5 && <button className="link small" onClick={() => setTab('contatos')}>ver todos os {c.interactions.length} contatos</button>}
           </div>
+        </div>
+      )}
+
+      {tab === 'conversa' && (
+        <div className="panel">
+          <h2 style={{ marginTop: 0 }}>Conversa no WhatsApp</h2>
+          <ClientChat clientId={c.id} />
         </div>
       )}
 

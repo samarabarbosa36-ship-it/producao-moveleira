@@ -2397,3 +2397,13 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .calc-precos select { max-width: 100%; }
 .r3-ferr { grid-template-columns: 1fr !important; }
 .r3-ferr label select { width: 100%; }
+
+/* Conversas com clientes (CRM) */
+.chat-split { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 14px; align-items: start; }
+.chat-list { max-height: 640px; overflow-y: auto; padding: 10px; }
+.chat-list-item { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: transparent; border: none; border-bottom: 1px solid var(--border); border-radius: 0; padding: 9px 8px; color: var(--text); font-size: calc(13.5px * var(--fs)); }
+.chat-list-item:hover { background: var(--dk-bg-f6f7f9, #f6f7f9); }
+.chat-list-item.on { background: var(--dk-bg-eff6ff, #eff6ff); box-shadow: inset 3px 0 0 var(--accent); }
+.chat-list-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.chat-list-prev { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+@media (max-width: 900px) { .chat-split { grid-template-columns: 1fr; } .chat-list { max-height: 260px; } }

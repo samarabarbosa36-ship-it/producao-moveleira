@@ -111,6 +111,8 @@ const Purchases = lazyPage(() => import('./purchases/Purchases'));
 const PurchaseOrderPage = lazyPage(() => import('./purchases/PurchaseOrder'));
 const Suppliers = lazyPage(() => import('./purchases/Suppliers'));
 const Payables = lazyPage(() => import('./payables/Payables'));
+const Productivity = lazyPage(() => import('./production/Productivity'));
+const Maintenance = lazyPage(() => import('./production/Maintenance'));
 const Commissions = lazyPage(() => import('./gestao/Commissions'));
 const CashFlow = lazyPage(() => import('./gestao/CashFlow'));
 const Results = lazyPage(() => import('./gestao/Results'));
@@ -135,7 +137,7 @@ const NAV_ICON: Record<string, string> = {
   '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
   '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
   '/': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
-  '/avarias': '⚠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
+  '/avarias': '⚠️', '/produtividade': '⏱️', '/manutencao': '🛠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
   '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/backup': '💾', '/configuracoes/empresas': '🏢',
   '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂',
 };
@@ -328,6 +330,8 @@ export default function App() {
       ['/embalagem', 'Embalagem e carregamento', can('lots.view')],
       ['/outro-lado', 'Usinar outro lado', can('lots.view')],
       ['/avarias', 'Avarias', can('lots.view')],
+      ['/produtividade', 'Produtividade', can('lots.view')],
+      ['/manutencao', 'Manutenção das máquinas', can('lots.view')],
       ['/usinagens-padrao', 'Usinagens padrão', can('lots.view')],
       ['/modelos-desenho', 'Modelos de desenho', can('lots.view')],
       ['/importar', 'Importar CSV do Speedy', can('imports.manage')],
@@ -492,6 +496,8 @@ export default function App() {
           <Route path="/compras" element={<Purchases />} />
           <Route path="/compras/:id" element={<PurchaseOrderPage />} />
           <Route path="/fornecedores" element={<Suppliers />} />
+          <Route path="/produtividade" element={<Productivity />} />
+          <Route path="/manutencao" element={<Maintenance />} />
           <Route path="/contas-pagar" element={<Payables />} />
           <Route path="/comissoes" element={<Commissions />} />
           <Route path="/fluxo-caixa" element={<CashFlow />} />

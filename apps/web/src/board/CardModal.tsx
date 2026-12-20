@@ -205,6 +205,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                   {c.budgetValue != null && <div><dt>Quer investir</dt><dd>{brl(c.budgetValue)}</dd></div>}
                   {showFin && <div><dt>Contrato</dt><dd>{c.saleValue != null ? brl(c.saleValue) : '—'}</dd></div>}
                   {showFin && <div><dt>Recebido</dt><dd>{c.finance ? brl(c.finance.received) : '—'}</dd></div>}
+                  {can('results.view') && (c.saleValue ?? 0) > 0 && <div><dt>Margem</dt><dd><Link to={`/resultados?cartao=${c.id}`}>ver custo real ›</Link></dd></div>}
                   {c.dinaboxCode && <div><dt>Dinabox</dt><dd>{c.dinaboxCode}</dd></div>}
                 </dl>
               </div>

@@ -100,7 +100,9 @@ export default function EdgeEditor({ lotId, piece, canEdit, onSaved }: { lotId: 
       )}
       <svg viewBox={`${-pad * 1.3} ${-pad * 1.3} ${L + pad * 2.6} ${H + pad * 2.6}`} className="edge-svg" role="img" aria-label="Lados da peça com fita">
         <rect x={0} y={0} width={L} height={H} className="edge-piece" />
-        <g transform={`scale(1 ${ky})`} className="mach">
+        {/* Fitas no sistema da face A. A face B vem do Speedy no sistema dela (comprimento ao contrário): espelha para
+            os furos ficarem na ponta certa em relação às fitas. */}
+        <g transform={up === 'B' ? `matrix(-1 0 0 ${ky} ${L} 0)` : `scale(1 ${ky})`} className="mach">
           <MachiningShapes machining={piece.machining} face={up} L={L} W={W} strokeMm={Math.max(L, W) / 250} minR={Math.max(L, W) / 140} />
         </g>
         <text x={L / 2} y={H / 2} textAnchor="middle" dominantBaseline="middle" fontSize={f * 1.1} className="edge-dim">

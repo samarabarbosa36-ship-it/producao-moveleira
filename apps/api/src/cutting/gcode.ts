@@ -614,8 +614,13 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
     const X0 = pl.yMm;
     const Y0 = pl.xMm;
     const turned = !!pl.turned;
-    const map = (lx: number, ly: number): Pt => {
+    // Peça virada (face B para cima): o Speedy manda a face B no sistema dela mesma (olhando para a face B), e não
+    // "através" da face A. Ao virar pelo comprimento, a usinagem espelha a largura E o comprimento (igual ao Lacut:
+    // lote 76 da Valéria, chapa 0013, laterais 222548 A e 222549 B). Antes só a largura espelhava e a peça saía
+    // com os furos não passantes do lado errado (lateral direita do lote 21/12).
+    const map = (lx: number, ly0: number): Pt => {
       const fx = flipped ? W - lx : lx;
+      const ly = flipped ? L - ly0 : ly0;
       if (pl.rotated) return turned ? [X0 + ly, Y0 + W - fx] : [X0 + L - ly, Y0 + fx];
       return turned ? [X0 + W - fx, Y0 + L - ly] : [X0 + fx, Y0 + ly];
     };

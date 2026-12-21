@@ -244,12 +244,14 @@ export function pieceShape(L: number, W: number, T: number, machining: unknown, 
     const depth = (Number(op.z) || 0) * CM;
     if (depth < T - 0.05) return; // só contorno passante muda o formato
     const steps = Array.isArray(op.steps) ? (op.steps as Record<string, unknown>[]) : [];
-    // Sistema da peça: x = comprimento (y do Speedy), y = largura (x do Speedy, espelhado se a peça é virada).
+    // Sistema da peça: x = comprimento (y do Speedy), y = largura (x do Speedy). Peça virada: a face B vem no
+    // sistema dela mesma, então espelham a largura e o comprimento (igual ao G-code e ao Lacut).
     const path: P[] = steps
       .filter((p) => typeof p.x === 'number' && typeof p.y === 'number')
       .map((p) => {
         const lx = (p.x as number) * CM;
-        return [Math.min(L, Math.max(0, (p.y as number) * CM)), Math.min(W, Math.max(0, flip ? W - lx : lx))] as P;
+        const ly = (p.y as number) * CM;
+        return [Math.min(L, Math.max(0, flip ? L - ly : ly)), Math.min(W, Math.max(0, flip ? W - lx : lx))] as P;
       });
     if (path.length < 2) return;
     const closed = Math.hypot(path[0][0] - path[path.length - 1][0], path[0][1] - path[path.length - 1][1]) < 0.5;

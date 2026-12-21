@@ -123,15 +123,43 @@ describe('G-code no padrão do Lacut', () => {
     expect(r.warnings.join('\n')).toMatch(/nenhuma broca de 8 mm/);
   });
 
-  it('peça virada (usinagem só na face B) espelha a largura; peça girada continua sem espelhar', () => {
+  it('peça virada (usinagem só na face B) espelha a largura e o comprimento; peça girada continua sem espelhar', () => {
     const B = { B: [{ t: 'F2', x: 5, y: 10, z: 0.2, d: 0.3 }] };
     const flip = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10, machining: B })] }, MACHINE);
-    // largura 400: x 50 vira 350 → X = 10 + 350; y 100 → Y = 10 + 100
-    expect(flip.lines).toContain('G0 X360.000 Y110.000 Z50.000');
+    // largura 400: x 50 vira 350 → X = 10 + 350; comprimento 600: y 100 vira 500 → Y = 10 + 500
+    expect(flip.lines).toContain('G0 X360.000 Y510.000 Z50.000');
     const A = { A: [{ t: 'F1', x: 5, y: 10, z: 0.2, d: 0.3 }] };
     const rot = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [piece({ pieceLengthMm: 600, pieceWidthMm: 400, xMm: 10, yMm: 10, rotated: true, machining: A })] }, MACHINE);
     // girada: comprimento em X. X = 10 + 600 − 100 = 510, Y = 10 + 50 = 60 (rotação, não espelho)
     expect(rot.lines).toContain('G0 X510.000 Y60.000 Z50.000');
+  });
+
+  it('laterais esquerda (face A) e direita (só face B) furadas iguais ao Lacut (lote 76 Valéria, chapa 0013)', () => {
+    // Mesmo módulo M71, 755 × 625, deitadas (comprimento em X). A direita tem os mesmos furos que a esquerda,
+    // mas vem na face B, no sistema da própria face B: virada, o Lacut espelha a largura e o comprimento.
+    const holes = (xs: number[][]) => xs.map(([x, y]) => ({ x, y, z: 0.2, d: 0.3 }));
+    const esquerda = { A: holes([[3.7, 2.3], [26.1, 2.3], [3.7, 41.5], [26.1, 41.5], [5.2333333333333325, 58], [27.633333333333333, 58]]).map((h) => ({ t: 'F1', ...h })) };
+    const direita = { B: holes([[3.7, 73.2], [26.1, 73.2], [3.7, 34], [26.1, 34], [5.2333333333333325, 17.5], [27.633333333333333, 17.5]]).map((h) => ({ t: 'F2', ...h })) };
+    const r = generateSheetGcode({
+      marginMm: 10, kerfMm: 6, placements: [
+        piece({ label: '112', pieceLengthMm: 755, pieceWidthMm: 625, xMm: 1903, yMm: 771, rotated: true, machining: esquerda }),
+        piece({ label: '111', pieceLengthMm: 755, pieceWidthMm: 625, xMm: 1272, yMm: 771, rotated: true, machining: direita }),
+      ],
+    }, MACHINE);
+    expect(r.errors).toEqual([]);
+    // Pontos de furação (X/Y modais) do bloco da broca de 3 mm.
+    const pts: string[] = [];
+    let x = 0, y = 0;
+    const start = r.lines.indexOf('(#### Furação B3mm ####)');
+    for (const l of r.lines.slice(start, r.lines.indexOf('(#### Corte ####)'))) {
+      x = Number(/X(-?[\d.]+)/.exec(l)?.[1] ?? x);
+      y = Number(/Y(-?[\d.]+)/.exec(l)?.[1] ?? y);
+      if (/^G1 Z/.test(l)) pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+    }
+    // Furos do arquivo 0013_BRANCO TX 15MM.nc do Lacut (Z13 = 2 mm de fundo).
+    const lacutEsquerda = ['1503.0,1940.0', '1503.0,2164.0', '1111.0,1940.0', '1111.0,2164.0', '946.0,1955.3', '946.0,2179.3'];
+    const lacutDireita = ['1503.0,1860.0', '1503.0,1636.0', '1111.0,1860.0', '1111.0,1636.0', '946.0,1844.7', '946.0,1620.7'];
+    expect([...pts].sort()).toEqual([...lacutEsquerda, ...lacutDireita].sort());
   });
 
   it('peça pequena como no Lacut: largura < 150 mm ou área < 90 mm²×1000', () => {

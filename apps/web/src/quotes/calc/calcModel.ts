@@ -1,7 +1,7 @@
 /**
  * Calculadora de orçamento por módulos (sem projeto no Dinabox).
  * O vendedor monta o ambiente com módulos prontos e medidas; aqui viram peças, chapas, fita e ferragens,
- * e o preço sai dos custos cadastrados (Materiais e Estoque) + mão de obra + fator de venda.
+ * e o preço sai dos cadastros (Materiais e Estoque): cada item vende com a margem dele; sem margem, pelo valor cadastrado.
  * Tudo em milímetros. As regras de construção são simples e ficam todas neste arquivo.
  */
 
@@ -121,7 +121,8 @@ export const TAB0: Tabela = { on: false, modo: 'm2', mdf: {}, fita: {}, fitaUn: 
 /** Configuração guardada em Configurações do orçamento (quoteOptions.calc), uma por empresa. */
 export type CalcCfg = {
   precos: Record<PrecoKey, Preco>;
-  fator: number; // preço de venda = custo × fator
+  /** Antigo: não é mais usado (cada item vende com a margem do cadastro). */
+  fator: number;
   perda: number; // % de perda das chapas
   perdaFita: number; // % de sobra da fita
   arred: number; // arredondar o preço de venda para múltiplos de (R$)
@@ -144,7 +145,7 @@ export function withCfg(c: Partial<CalcCfg> | null | undefined): CalcCfg {
 
 /** O que fica guardado no ambiente do orçamento, para abrir de novo na calculadora. */
 export type CalcAmb = {
-  mods: Mod[]; matInt: string; matExt: string; fator?: number; extras: { n: string; v: number }[];
+  mods: Mod[]; matInt: string; matExt: string; /** Antigo, não usado. */ fator?: number; extras: { n: string; v: number }[];
   /** Fita escolhida no orçamento: largura (0/vazio = pela espessura da chapa) e espessura da fita (acréscimo). */
   fitaLarg?: number; fitaEsp?: FitaEsp;
   /** Material do fundo (vazio = o padrão ou o primeiro de 6 mm). */
@@ -282,7 +283,8 @@ export function precoDe(k: PrecoKey, cfg: CalcCfg, prods: ProdPrice[]) {
 }
 
 /** mult: o que multiplica o custo para virar venda (margem do MDF, da fita ou o fator geral). */
-export type Linha = { grupo: string; nome: string; q: number; un: string; unit: number; total: number; falta?: boolean; mult?: 'mdf' | 'fita'; mx?: number };
+/** total = custo da linha; venda = total × margem do cadastro (sem margem = o próprio custo). */
+export type Linha = { grupo: string; nome: string; q: number; un: string; unit: number; total: number; falta?: boolean; mult?: 'mdf' | 'fita'; mx?: number; venda?: number };
 export type Resultado = {
   linhas: Linha[]; pecas: Peca[]; chapas: { int: number; ext: number }; m2: { int: number; ext: number };
   custo: number; venda: number; fator: number; avisos: string[]; mults: { mdf: number; fita: number; geral: number };
@@ -395,9 +397,12 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   a.extras.filter((x) => x.n.trim() && x.v).forEach((x) => linhas.push({ grupo: 'Outros', nome: x.n, q: 1, un: 'un', unit: x.v, total: r2(x.v) }));
 
   const custo = r2(linhas.reduce((s, x) => s + x.total, 0));
-  const fator = a.fator && a.fator > 0 ? a.fator : cfg.fator;
-  const mults = { mdf: fator, fita: fator, geral: fator };
-  const bruto = linhas.reduce((s, x) => s + x.total * (x.mx ?? fator), 0);
+  // Sem fator geral (decisão do Michael 21/12, igual ao Dinabox): cada item vende com a margem do próprio cadastro;
+  // margem vazia = vende pelo valor cadastrado.
+  const fator = 1;
+  const mults = { mdf: 1, fita: 1, geral: 1 };
+  for (const x of linhas) x.venda = r2(x.total * (x.mx ?? 1));
+  const bruto = linhas.reduce((s, x) => s + (x.venda ?? x.total), 0);
   const arred = cfg.arred > 0 ? cfg.arred : 0.01;
   const venda = r2(Math.ceil(bruto / arred) * arred);
   if (linhas.some((x) => x.falta)) avisos.push('Há itens sem preço (em amarelo): cadastre o preço em Estoque › Materiais ou Preços para orçamento.');

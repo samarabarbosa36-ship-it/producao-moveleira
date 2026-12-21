@@ -41,7 +41,7 @@ export function StockPrices({ items, onSaved }: { items: Row[]; onSaved: () => v
     <div>
       <p className="muted small" style={{ marginTop: 0 }}>
         Preço das ferragens e acessórios no orçamento. <b>Custo no orçamento</b> vazio = usa o custo da última entrada.
-        <b> Margem</b> vazia = usa o fator de venda do orçamento. Mostra só itens comprados da lista filtrada ({rows.length}).
+        <b> Margem</b> vazia = vende pelo custo. Mostra só itens comprados da lista filtrada ({rows.length}).
       </p>
       <div className="row" style={{ marginBottom: 8 }}>
         <label className="f">Margem para todos da lista (%)<input value={all} onChange={(e) => setAll(e.target.value)} inputMode="decimal" style={{ width: 100 }} placeholder="Ex.: 100" /></label>
@@ -65,8 +65,8 @@ export function StockPrices({ items, onSaved }: { items: Row[]; onSaved: () => v
                   <td>{i.name}<div className="small muted">{i.category} · {i.unit}</div></td>
                   <td className="num">{i.cost != null ? money(i.cost) : <span className="muted">—</span>}</td>
                   <td><input value={v.valor} onChange={(e) => set(i, { valor: e.target.value })} inputMode="decimal" placeholder={i.cost != null ? txt(i.cost) : 'R$'} style={{ width: 110 }} /></td>
-                  <td><input value={v.margem} onChange={(e) => set(i, { margem: e.target.value })} inputMode="decimal" placeholder="fator" style={{ width: 80 }} /></td>
-                  <td className="num">{venda != null ? <b>{money(venda)}</b> : <span className="muted small">pelo fator</span>}</td>
+                  <td><input value={v.margem} onChange={(e) => set(i, { margem: e.target.value })} inputMode="decimal" placeholder="0" style={{ width: 80 }} /></td>
+                  <td className="num">{venda != null ? <b>{money(venda)}</b> : <span className="muted small">= custo</span>}</td>
                 </tr>
               );
             })}
@@ -109,7 +109,7 @@ export function NewProduct({ categories, onClose, onDone }: { categories: string
           </select>
         </label>
         <label className="f">Custo (R$)<input value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} inputMode="decimal" style={{ width: 110 }} /></label>
-        <label className="f">Margem %<input value={f.margem} onChange={(e) => setF({ ...f, margem: e.target.value })} inputMode="decimal" style={{ width: 90 }} placeholder="fator" /></label>
+        <label className="f">Margem %<input value={f.margem} onChange={(e) => setF({ ...f, margem: e.target.value })} inputMode="decimal" style={{ width: 90 }} placeholder="0" /></label>
       </div>
       <ErrorBox error={err} />
     </Modal>

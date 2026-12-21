@@ -146,7 +146,7 @@ function ProductCard({ id, categories, onClose, onChanged }: { id: string; categ
             <div><span>Local</span><b>{d.location ?? '—'}</b></div>
             <div><span>Custo</span><b>{d.cost !== null ? money(d.cost) : '—'}</b></div>
           </div>
-          {d.kind === 'COMPRADO' && <p className="small muted">Orçamento: {d.pricing?.valor != null ? `custo ${money(d.pricing.valor)}` : 'custo do estoque'} · {d.pricing?.margem != null ? `margem ${String(d.pricing.margem).replace('.', ',')}% (venda ${money((d.pricing.valor ?? d.cost ?? 0) * (1 + d.pricing.margem / 100))})` : 'pelo fator de venda'}. Altere em Estoque › Preços para orçamento.</p>}
+          {d.kind === 'COMPRADO' && <p className="small muted">Orçamento: {d.pricing?.valor != null ? `custo ${money(d.pricing.valor)}` : 'custo do estoque'} · {d.pricing?.margem != null ? `margem ${String(d.pricing.margem).replace('.', ',')}% (venda ${money((d.pricing.valor ?? d.cost ?? 0) * (1 + d.pricing.margem / 100))})` : 'sem margem (vende pelo custo)'}. Altere em Estoque › Preços para orçamento.</p>}
 
           {can('stock.manage') && (edit ? (
             <div className="row" style={{ margin: '12px 0' }}>

@@ -30,7 +30,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
   const pr = useLoad<Precos>(() => api.get('/orcamentos/precos'), []);
   const [nome, setNome] = useState(amb);
   const [a0, setA] = useState<CalcAmb>(() => start ?? { mods: [], matInt: '', matExt: '', extras: [] });
-  // Material vazio usa o que está marcado em "Preços e fator" como padrão.
+  // Material vazio usa o que está marcado em "Preços e padrões" como padrão.
   const a: CalcAmb = { ...a0, matInt: a0.matInt || cfg.matInt || '', matExt: a0.matExt || cfg.matExt || '' };
   const [tab, setTab] = useState<'mods' | 'precos' | 'pecas' | 'img' | '3d'>('mods');
   const res = useMemo(() => (pr.data ? calcular(a, cfg, pr.data) : null), [a, cfg, pr.data]);
@@ -76,7 +76,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
             <button className={tab === '3d' ? 'on' : ''} onClick={() => setTab('3d')}>Montar em 3D</button>
             <button className={tab === 'pecas' ? 'on' : ''} onClick={() => setTab('pecas')}>Lista de peças ({res.pecas.reduce((s, x) => s + x.q, 0)})</button>
             <button className={tab === 'img' ? 'on' : ''} onClick={() => setTab('img')}>Imagem 3D e IA{imgs.length ? ` (${imgs.length})` : ''}</button>
-            <button className={tab === 'precos' ? 'on' : ''} onClick={() => setTab('precos')}>Preços e fator</button>
+            <button className={tab === 'precos' ? 'on' : ''} onClick={() => setTab('precos')}>Padrões</button>
           </div>
 
           {tab === '3d' && <Room3D a={a} setA={setA} mats={mats} res={res} cfg={cfg} prods={pr.data.products} />}
@@ -114,24 +114,21 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
             <div className="calc-right">
               <h3>Resultado</h3>
               {res.avisos.map((x) => <div key={x} className="calc-warn">{x}</div>)}
-              <table className="calc-t">
+              <table className="calc-t calc-res">
+                <thead><tr><th>Item</th><th>Custo</th><th>Venda</th></tr></thead>
                 <tbody>
                   {res.linhas.map((x, i) => (
                     <tr key={i} className={x.falta ? 'falta' : ''}>
-                      <td>{x.nome}<small>{x.q.toLocaleString('pt-BR')} {x.un} × {R(x.unit)}{x.mx ? ` · venda × ${String(r2(x.mx)).replace('.', ',')}` : ''}</small></td>
+                      <td>{x.nome}<small>{x.q.toLocaleString('pt-BR')} {x.un} × {R(x.unit)} · {x.mx && x.mx !== 1 ? `margem ${String(r2((x.mx - 1) * 100)).replace('.', ',')}%` : 'sem margem (pelo custo)'}</small></td>
                       <td>{R(x.total)}</td>
+                      <td><b>{R(x.venda ?? x.total)}</b></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               <div className="calc-sum">
                 <div><span>Custo</span><b>{R(res.custo)}</b></div>
-                <small className="muted">Cada item vende com a margem dele (× na linha); sem margem, com o fator.</small>
-                <div>
-                  <span>Fator de venda</span>
-                  <input className="calc-num" inputMode="decimal" disabled={!can('board.setup')} value={a.fator ? String(a.fator).replace('.', ',') : ''} placeholder={String(cfg.fator).replace('.', ',')}
-                    onChange={(e) => setA({ ...a, fator: n0(e.target.value) || undefined })} title="Deixe vazio para usar o fator padrão" />
-                </div>
+                <small className="muted">Cada item vende com a margem do próprio cadastro (Estoque › Materiais e Preços para orçamento). Sem margem, sai pelo valor cadastrado.</small>
                 <div className="big"><span>Preço de venda</span><b>{R(res.venda)}</b></div>
                 {res.venda > 0 && <small className="muted">Margem sobre a venda: {Math.round((1 - res.custo / res.venda) * 100)}% · chapas: {r2(res.chapas.int + res.chapas.ext).toLocaleString('pt-BR')}</small>}
               </div>
@@ -232,12 +229,11 @@ function PrecosTab({ cfg, set, prods, mats, can }: { cfg: CalcCfg; set: (c: Calc
     <fieldset disabled={!can} className="calc-cfg-fs">
       <p className="muted small">Valem para todos os orçamentos desta empresa{can ? '' : ' (só o administrador muda)'}. O preço de cada chapa e fita vem de Estoque › Materiais, e o de cada ferragem e acessório vem de Estoque › Preços para orçamento. No orçamento ninguém digita valor.</p>
       <div className="calc-cfg">
-        <label className="calc-f">Fator de venda (custo ×)<input inputMode="decimal" value={String(cfg.fator).replace('.', ',')} onChange={(e) => set({ ...cfg, fator: n0(e.target.value) })} /></label>
         <label className="calc-f">Perda das chapas (%)<input inputMode="decimal" value={String(cfg.perda).replace('.', ',')} onChange={(e) => set({ ...cfg, perda: n0(e.target.value) })} /></label>
         <label className="calc-f">Sobra da fita (%)<input inputMode="decimal" value={String(cfg.perdaFita).replace('.', ',')} onChange={(e) => set({ ...cfg, perdaFita: n0(e.target.value) })} /></label>
         <label className="calc-f">Arredondar venda para (R$)<input inputMode="decimal" value={String(cfg.arred).replace('.', ',')} onChange={(e) => set({ ...cfg, arred: n0(e.target.value) })} /></label>
       </div>
-      <p className="muted small">O fator vale para o que não tem margem própria. Material, fita, ferragem ou acessório com margem cadastrada vende com a margem dele. A perda do material (em Materiais) vale antes da perda daqui.</p>
+      <p className="muted small">Cada material, fita, ferragem e acessório vende com a margem do próprio cadastro; sem margem, sai pelo valor cadastrado. A perda do material (em Materiais) vale antes da perda daqui. Para cobrar só a área das peças, como o Dinabox, deixe a perda em 0.</p>
       <div className="calc-cfg">
         <MatSel label="Material da caixa que já vem escolhido" mats={mats} value={cfg.matInt ?? ''} onChange={(v) => set({ ...cfg, matInt: v || undefined })} />
         <MatSel label="Material das frentes que já vem escolhido" mats={mats} value={cfg.matExt ?? ''} onChange={(v) => set({ ...cfg, matExt: v || undefined })} empty="Igual à caixa" />
@@ -252,7 +248,7 @@ function PrecosTab({ cfg, set, prods, mats, can }: { cfg: CalcCfg; set: (c: Calc
             const cur = ferrDe(k, null, { mods: [], matInt: '', matExt: '', extras: [] }, cfg, prods);
             return (
               <tr key={k} className={cur ? '' : 'falta'}>
-                <td>{PRECO_LABEL[k][0]}<small>{cur ? `${R(cur.cost)}/${cur.unit}${cur.margem != null ? ` · margem ${String(cur.margem).replace('.', ',')}%` : ' · pelo fator'}` : 'nenhum produto desse tipo no Estoque'}</small></td>
+                <td>{PRECO_LABEL[k][0]}<small>{cur ? `${R(cur.cost)}/${cur.unit}${cur.margem != null ? ` · margem ${String(cur.margem).replace('.', ',')}%` : ' · sem margem'}` : 'nenhum produto desse tipo no Estoque'}</small></td>
                 <td>
                   <select value={cfg.padrao?.[k] ?? ''} onChange={(e) => setPad(k, e.target.value)}>
                     <option value="">{cur ? `Automático (${cur.name})` : 'Cadastre no Estoque'}</option>

@@ -27,15 +27,21 @@ export type BoardData = {
 /**
  * Pode mover o cartão para esta coluna? Com a regra de aprovação ligada: para frente só aprovado na etapa atual,
  * para trás ninguém. Mesma conta da API (colunas em ordem, sem filas separadas).
+ * askApproval: arrastar no quadro pode ir para a direita mesmo sem aprovar (a senha é pedida ao soltar).
  */
-export function moveAllowed(board: Pick<BoardData, 'columns' | 'approveRule'>, card: { columnId: string; sourceCardId: string | null; stageApprovedColumnId?: string | null }, toColumnId: string) {
+export function moveAllowed(board: Pick<BoardData, 'columns' | 'approveRule'>, card: { columnId: string; sourceCardId: string | null; stageApprovedColumnId?: string | null }, toColumnId: string, askApproval = false) {
   if (card.columnId === toColumnId || !board.approveRule || card.sourceCardId) return true;
   const order = board.columns.filter((c) => !c.queue).map((c) => c.id);
   const from = order.indexOf(card.columnId);
   const to = order.indexOf(toColumnId);
   if (from < 0 || to < 0) return true;
   if (to < from) return false;
-  return card.stageApprovedColumnId === card.columnId;
+  return askApproval || card.stageApprovedColumnId === card.columnId;
+}
+
+/** Vai para a direita sem estar aprovado: precisa da senha antes de mover. */
+export function needsApproval(board: Pick<BoardData, 'columns' | 'approveRule'>, card: { columnId: string; sourceCardId: string | null; stageApprovedColumnId?: string | null }, toColumnId: string) {
+  return card.columnId !== toColumnId && moveAllowed(board, card, toColumnId, true) && !moveAllowed(board, card, toColumnId);
 }
 
 export type NotifyTarget = { id: string; name: string; phone: string | null; role: string };

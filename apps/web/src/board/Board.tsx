@@ -8,7 +8,7 @@ import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
 import { QuickCard, TimelineDots } from './Timeline';
 import HScroll from './HScroll';
-import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, moveAllowed, WhatsAppNotify } from './common';
+import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, moveAllowed, needsApproval, WhatsAppNotify } from './common';
 
 type Prod = BoardData['production'][string];
 type Toast = { people: NotifyTarget[]; text: string; cardId: string };
@@ -63,8 +63,11 @@ export default function Board() {
   const lateCount = (data?.cards ?? []).filter(isLate).length;
   const noFinanceCount = (data?.cards ?? []).filter((c) => c.financeMissing).length;
 
+  // Arrastou para a direita sem aprovar: pede a senha ali mesmo e, aprovado, move.
+  const [pending, setPending] = useState<{ card: CardSummary; columnId: string; beforeId: string | null } | null>(null);
   async function move(card: CardSummary, columnId: string, beforeId: string | null) {
     if (!data || (card.columnId === columnId && beforeId === card.id)) return;
+    if (needsApproval(data, card, columnId)) return setPending({ card, columnId, beforeId });
     // Mostra já na nova posição; a API confirma em seguida.
     const others = data.cards.filter((c) => c.id !== card.id);
     const idx = beforeId ? others.findIndex((c) => c.id === beforeId) : -1;
@@ -107,7 +110,7 @@ export default function Board() {
       <div className="page-head">
         <div>
           <h1>Quadro de projetos</h1>
-          <p className="muted">{data?.approveRule ? 'Da venda à entrega: abra o cartão, clique em APROVAR (com a senha) e mande para a próxima etapa. O cartão só anda para frente.' : 'Da venda à entrega: arraste o cartão para a próxima etapa. Clique no cartão para ver e editar tudo do projeto.'}</p>
+          <p className="muted">{data?.approveRule ? 'Da venda à entrega: arraste o cartão para a direita (ou abra e clique em APROVAR); a senha de aprovação é pedida. O cartão não volta para a esquerda.' : 'Da venda à entrega: arraste o cartão para a próxima etapa. Clique no cartão para ver e editar tudo do projeto.'}</p>
         </div>
         <div className="row">
           <Link className="btn" to="/quadro/concluidos">Concluídos por mês</Link>
@@ -174,6 +177,10 @@ export default function Board() {
           <WhatsAppNotify people={toast.people} text={toast.text} cardId={toast.cardId} onClose={() => setToast(null)} />
         </div>
       )}
+      {pending && data && (
+        <ApproveToMove card={pending.card} to={data.columns.find((c) => c.id === pending.columnId)?.name ?? ''} onClose={() => setPending(null)}
+          onApproved={() => { const p = pending; setPending(null); move({ ...p.card, stageApprovedColumnId: p.card.columnId }, p.columnId, p.beforeId); }} />
+      )}
       {showDone && data && <QueueDone column={showDone} data={data} onOpen={setOpen} onClose={() => setShowDone(null)} reloadKey={doneKey} />}
       {quick && data && !open && <QuickCard id={quick} canValues={data.canValues} board={data} onClose={() => setQuick(null)} onOpenFull={() => { setOpen(quick); setQuick(null); }} onChanged={reload} />}
       {open && data && <CardModal id={open} board={data} onClose={() => setOpen(null)} onChanged={() => { reload(); setDoneKey((k) => k + 1); }} onOpen={setOpen} />}
@@ -189,7 +196,7 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onAdd, hideEmpt
   // Cópia de fila só muda de lugar dentro da própria fila; nenhum cartão entra numa fila arrastado.
   const cols = new Map(data.columns.map((c) => [c.id, c]));
   const canDrop = (d: CardSummary | null, colId: string) =>
-    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(colId)?.queue && moveAllowed(data, d, colId)));
+    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(colId)?.queue && moveAllowed(data, d, colId, true)));
   // Ref além do estado: o navegador dispara dragover antes de o React redesenhar.
   const dragRef = useRef<CardSummary | null>(null);
   const overRef = useRef<{ col: string; before: string | null } | null>(null);
@@ -467,6 +474,37 @@ function QueueDone({ column, data, onOpen, onClose, reloadKey }: { column: Colum
         ))}
       </div>
       {list.data && list.data.length >= 300 && <p className="muted small">Mostrando os 300 mais recentes. Use a busca para achar os mais antigos.</p>}
+    </Modal>
+  );
+}
+
+/** Senha pedida ao arrastar para a direita um cartão que ainda não foi aprovado. */
+function ApproveToMove({ card, to, onClose, onApproved }: { card: CardSummary; to: string; onClose: () => void; onApproved: () => void }) {
+  const [pwd, setPwd] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function confirm() {
+    if (!pwd || busy) return;
+    setBusy(true);
+    try {
+      await api.post(`/board/cards/${card.id}/aprovar`, { password: pwd });
+      onApproved();
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Aprovar para mover" onClose={onClose} actions={<>
+      <button onClick={onClose}>Cancelar</button>
+      <button className="ok-solid" disabled={!pwd || busy} onClick={confirm}>{busy ? 'Conferindo…' : `✓ Aprovar e mover para ${to}`}</button>
+    </>}>
+      <p>Para mover <strong>{card.title}</strong> para <strong>{to}</strong>, digite a senha de aprovação.</p>
+      <label className="f">Senha de aprovação
+        <input type="password" autoFocus value={pwd} onChange={(e) => setPwd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && confirm()} autoComplete="off" />
+      </label>
+      {err && <div className="alert err" style={{ marginTop: 8 }}>{err}</div>}
+      <p className="muted small">Depois de mover, o cartão não volta para a esquerda.</p>
     </Modal>
   );
 }

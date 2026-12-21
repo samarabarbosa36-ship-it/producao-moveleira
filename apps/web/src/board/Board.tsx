@@ -1,4 +1,4 @@
-import { DragEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import BigAlert from '../BigAlert';
@@ -6,6 +6,7 @@ import { useAuth } from '../auth';
 import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
+import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
 import { QuickCard, TimelineDots } from './Timeline';
 import HScroll from './HScroll';
 import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, moveAllowed, needsApproval, WhatsAppNotify } from './common';
@@ -15,8 +16,9 @@ type Toast = { people: NotifyTarget[]; text: string; cardId: string };
 
 /** Quadro de projetos (comercial e projetistas), em colunas como o Trello, com a cara da Paracatu. */
 export default function Board() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const { data, setData, error, loading, reload } = useLoad<BoardData>(() => api.get('/board'), []);
+  const [concluding, setConcluding] = useState<{ card: CardSummary; column: Column } | null>(null);
   const [params, setParams] = useSearchParams();
   const open = params.get('cartao');
   const [quick, setQuick] = useState<string | null>(null);
@@ -176,7 +178,7 @@ export default function Board() {
             <span className="muted small">{cards.length} projetos · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} onMove={move} onApprove={(c) => setPending({ card: c, columnId: null, beforeId: null })} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} isAdmin={me?.role === 'ADMIN'} onConclude={(c, col) => setConcluding({ card: c, column: col })} onChanged={reload} onMove={move} onApprove={(c) => setPending({ card: c, columnId: null, beforeId: null })} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
               onReady={ready} onShowDone={setShowDone} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
@@ -193,6 +195,7 @@ export default function Board() {
         <ApproveToMove card={pending.card} to={pending.columnId ? data.columns.find((c) => c.id === pending.columnId)?.name ?? '' : null} onClose={() => setPending(null)}
           onApproved={() => { const p = pending; setPending(null); if (p.columnId) move({ ...p.card, stageApprovedColumnId: p.card.columnId }, p.columnId, p.beforeId); else reload(); }} />
       )}
+      {concluding && data && <QueueConcludeModal card={concluding.card} column={concluding.column} team={data.team} onClose={() => setConcluding(null)} onDone={() => { setConcluding(null); reload(); }} />}
       {showDone && data && <QueueDone column={showDone} data={data} onOpen={setOpen} onClose={() => setShowDone(null)} reloadKey={doneKey} />}
       {quick && data && !open && <QuickCard id={quick} canValues={data.canValues} board={data} onClose={() => setQuick(null)} onOpenFull={() => { setOpen(quick); setQuick(null); }} onChanged={reload} />}
       {open && data && <CardModal id={open} board={data} onClose={() => setOpen(null)} onChanged={() => { reload(); setDoneKey((k) => k + 1); }} onOpen={setOpen} />}
@@ -200,8 +203,8 @@ export default function Board() {
   );
 }
 
-function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
-  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
+function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onApprove, onConclude, onChanged, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
+  data: BoardData; cards: CardSummary[]; manage: boolean; isAdmin: boolean; onConclude: (c: CardSummary, col: Column) => void; onChanged: () => void; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onApprove: (c: CardSummary) => void; onAdd: (c: Column) => void;
   onReady: (c: CardSummary) => void; onShowDone: (c: Column) => void;
 }) {
@@ -267,7 +270,7 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAd
               {col.done && <div className="muted small">Concluídos dos últimos {data.doneDays} dias</div>}
               {col.queue && (
                 <div className="muted small" title="Os cartões desta fila são cópias: o cartão do projeto continua andando no quadro.">
-                  Fila separada{col.autoStages.length ? `: entra sozinho quando ${col.autoStages.map((s) => (data.autoStages[s] ?? s).toLowerCase()).join(' ou ')}` : ''}
+                  Fila separada{col.queueFromColumnId && cols.get(col.queueFromColumnId) ? `: entra uma cópia quando o cartão vai para "${cols.get(col.queueFromColumnId)!.name}"` : col.autoStages.length ? `: entra sozinho quando ${col.autoStages.map((s) => (data.autoStages[s] ?? s).toLowerCase()).join(' ou ')}` : ''}
                 </div>
               )}
             </header>
@@ -282,9 +285,13 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAd
                     c={c} done={col.done} maxDays={col.maxDays} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined}
                     onClick={() => onOpen(c.id)} onQuick={() => onQuick(c.id)}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null); }}
-                    onReady={manage && col.queue && c.sourceCardId ? () => onReady(c) : undefined}
-                    approve={manage && data.approveRule && !c.sourceCardId && !c.cancelledAt && !col.queue ? {
-                      needs: !!col.approval, next: nextOf.get(col.id) ?? null, onApprove: () => onApprove(c), onAdvance: (to) => onMove({ ...c }, to, null),
+                    onReady={manage && col.queue && c.sourceCardId && !col.reviewerIds?.length ? () => onReady(c) : undefined}
+                    extra={col.queue && c.sourceCardId && col.reviewerIds?.length ? (
+                      <QueueReviewButtons compact c={c} column={col} team={data.team} manage={manage} onChanged={() => onChanged()}
+                        canReview={isAdmin || (!!data.meMemberId && col.reviewerIds.includes(data.meMemberId))} onConclude={() => onConclude(c, col)} />
+                    ) : undefined}
+                    approve={manage && !c.sourceCardId && !c.cancelledAt && (col.queue || data.approveRule) ? {
+                      needs: !col.queue && !!col.approval, next: col.queue ? flow.find((f) => f.position > col.position) ?? null : nextOf.get(col.id) ?? null, onApprove: () => onApprove(c), onAdvance: (to) => onMove({ ...c }, to, null),
                     } : undefined}
                   />
                 </div>
@@ -303,9 +310,10 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAd
   );
 }
 
-export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady, onQuick, approve }: {
+export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady, onQuick, approve, extra }: {
   c: CardSummary; done: boolean; maxDays?: number | null; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
   onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod; onReady?: () => void; onQuick?: () => void;
+  extra?: ReactNode;
   approve?: { needs: boolean; next: Column | null; onApprove: () => void; onAdvance: (columnId: string) => void };
 }) {
   const stuck = !done && maxDays != null && c.enteredAt ? daysIn(c.enteredAt) : null;
@@ -363,6 +371,7 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
       {approve && (!approve.needs || c.stageApprovedColumnId === c.columnId
         ? approve.next && <button className="tile-approve" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Mover "${c.title}" para "${approve.next!.name}"? Depois não volta.`)) approve.onAdvance(approve.next!.id); }}>Mover ➜ {approve.next.name}</button>
         : <button className="tile-approve" onClick={(e) => { e.stopPropagation(); approve.onApprove(); }}>✓ APROVAR</button>)}
+      {extra}
       {onReady && <button className="tile-ready" onClick={(e) => { e.stopPropagation(); onReady(); }} title="Terminei: vai para a pastinha Prontos">✓ Pronto</button>}
       {c.queueDoneAt && <div className="tile-done-at">✓ Pronto em {new Date(c.queueDoneAt).toLocaleDateString('pt-BR')}</div>}
     </article>

@@ -108,6 +108,7 @@ export class BoardEventsService {
       const forward = target && target.position > c.column.position;
       if (target && target.id !== c.columnId && !c.column.done && (forward || stage === 'RECUSADO')) {
         await this.placeCard(c.id, target.id, target.done);
+        if (!c.cancelledAt) await this.copyOnEnter(c.id, target.id, actor);
         await this.prisma.boardComment.create({
           data: { cardId: c.id, userId: null, authorName: 'Sistema', type: 'movido', text: `Movido sozinho de "${c.column.name}" para "${target.name}" (${AUTO_STAGES[stage!].toLowerCase()}).` },
         });
@@ -132,7 +133,13 @@ export class BoardEventsService {
    */
   async copyToQueue(cardId: string, queueId: string, actor: { id: string; name: string } | null, why: string) {
     const [c, q] = await Promise.all([
-      this.prisma.boardCard.findUnique({ where: { id: cardId } }),
+      this.prisma.boardCard.findUnique({
+        where: { id: cardId },
+        include: {
+          checklists: { orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' } } } },
+          attachments: { orderBy: { createdAt: 'asc' } },
+        },
+      }),
       this.prisma.boardColumn.findUnique({ where: { id: queueId } }),
     ]);
     if (!c || !q || !q.queue || q.archived || c.sourceCardId) return null;
@@ -146,12 +153,31 @@ export class BoardEventsService {
         sellerId: c.sellerId, designerId: c.designerId, memberIds: [...new Set([...c.memberIds, ...q.ownerIds])],
         materials: c.materials, handles: c.handles, hardware: c.hardware, description: c.description,
         dinaboxCode: c.dinaboxCode, dueDate: c.dueDate, priority: c.priority, labels: c.labels,
+        budgetValue: c.budgetValue, clientId: c.clientId,
         comments: { create: { userId: null, authorName: 'Sistema', type: 'movido', text: `Cópia do cartão #${c.number} criada em "${q.name}" (${why}).` } },
+        // Cópia igual ao cartão do projeto: checklists e anexos também (o arquivo é o mesmo, não duplica no disco).
+        checklists: {
+          create: c.checklists.map((l) => ({ name: l.name, position: l.position, items: { create: l.items.map((i) => ({ text: i.text, done: i.done, position: i.position })) } })),
+        },
+        attachments: {
+          create: c.attachments.map((a) => ({
+            fileName: a.fileName, mimeType: a.mimeType, sizeBytes: a.sizeBytes, content: a.content, storagePath: a.storagePath, url: a.url,
+            sourceUrl: a.sourceUrl, fetchError: a.fetchError, createdById: a.createdById, createdAt: a.createdAt,
+          })),
+        },
       },
     });
     await this.prisma.boardComment.create({ data: { cardId: c.id, userId: null, authorName: 'Sistema', type: 'movido', text: `Entrou na fila "${q.name}" (cartão #${copy.number}).` } });
     if (q.ownerIds.length) await this.notify(copy.id, 'movido', `Chegou na sua fila "${q.name}": "${c.title}".`, actor, q.ownerIds);
     return copy;
+  }
+
+  /** O cartão do projeto entrou nesta coluna: cria a cópia nas filas ligadas a ela (ex.: Fila de corte -> Caderno de montagem). */
+  async copyOnEnter(cardId: string, columnId: string, actor: { id: string; name: string } | null) {
+    const queues = await this.prisma.boardColumn.findMany({ where: { archived: false, queue: true, queueFromColumnId: columnId } });
+    if (!queues.length) return;
+    const col = await this.prisma.boardColumn.findUnique({ where: { id: columnId }, select: { name: true } });
+    for (const q of queues) await this.copyToQueue(cardId, q.id, actor, `entrou em "${col?.name ?? 'outra coluna'}"`);
   }
 
   /** Coloca o cartão no fim da coluna, marcando quando entrou (e a conclusão, se for coluna de concluídos). */

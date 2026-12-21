@@ -45,14 +45,27 @@ export class BoardArchiveService implements OnModuleInit, OnModuleDestroy {
       select: { id: true },
       take: 5000,
     });
-    if (!due.length) return 0;
+    // Pastinha "Prontos" das filas separadas (ex.: Caderno de montagem): some depois de 30 dias também.
+    const queueDone = await this.prisma.boardCard.findMany({
+      where: { archived: false, archivedAt: null, sourceCardId: { not: null }, queueDoneAt: { not: null, lte: limit } },
+      select: { id: true },
+      take: 5000,
+    });
+    if (queueDone.length) {
+      const qids = queueDone.map((c) => c.id);
+      await this.prisma.boardCard.updateMany({ where: { id: { in: qids }, archived: false }, data: { archived: true, archivedAt: now } });
+      await this.prisma.boardComment.createMany({
+        data: qids.map((cardId) => ({ cardId, userId: null, authorName: 'Sistema', type: 'movido', text: `Arquivado sozinho: ${ARCHIVE_AFTER_DAYS} dias na pastinha "Prontos".` })),
+      });
+    }
+    if (!due.length) return queueDone.length;
     const ids = due.map((c) => c.id);
     // Só os que ainda estão nas mesmas condições (evita arquivar duas vezes se rodar junto).
     const r = await this.prisma.boardCard.updateMany({ where: { id: { in: ids }, archived: false, archivedAt: null }, data: { archived: true, archivedAt: now } });
     await this.prisma.boardComment.createMany({
       data: ids.map((cardId) => ({ cardId, userId: null, authorName: 'Sistema', type: 'movido', text: `Arquivado sozinho: ${ARCHIVE_AFTER_DAYS} dias nos concluídos. Continua em "Projetos arquivados".` })),
     });
-    return r.count;
+    return r.count + queueDone.length;
   }
 
   /** Projetos arquivados, com busca por nome, cliente, número ou data (de conclusão ou do arquivamento). */

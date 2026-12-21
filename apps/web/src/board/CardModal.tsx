@@ -8,6 +8,7 @@ import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
 import { Timeline, TimelineBar, TimelineDetails } from './Timeline';
 import StageApprove from './StageApprove';
+import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
 import { ServiceBox } from '../service/CardService';
 import { CardPortal } from './CardPortal';
 import { DinaboxPreview } from './DinaboxPreview';
@@ -63,7 +64,7 @@ type Full = {
   client: { id: string; number: number; name: string } | null; deal: { id: string; number: number; stage: string } | null;
   approval: Approval | null;
   column: { id: string; name: string; done: boolean; queue: boolean };
-  sourceCardId: string | null; queueDoneAt: string | null;
+  sourceCardId: string | null; queueDoneAt: string | null; queueSubmittedAt: string | null; queueSubmittedBy: string | null;
   stageApprovedColumnId: string | null; stageApprovedAt: string | null; stageApprovedBy: string | null;
   sourceCard: { id: string; number: number; title: string; column: { name: string } } | null;
   queueCopies: { id: string; number: number; queueDoneAt: string | null; archived: boolean; column: { id: string; name: string } }[];
@@ -92,8 +93,9 @@ function toForm(c: Full) {
 
 /** Cartão do projeto: dados da venda e do projeto, produção, checklists, anexos e conversa. */
 export default function CardModal({ id, board, onClose, onChanged, onOpen }: { id: string; board: BoardData; onClose: () => void; onChanged: () => void; onOpen?: (id: string) => void }) {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const manage = can('board.manage');
+  const [concluding, setConcluding] = useState(false);
   const { data: c, setData, error, reload } = useLoad<Full>(() => api.get(`/board/cards/${id}`), [id]);
   const [f, setF] = useState<Record<string, any> | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -158,6 +160,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
   }
 
   const team = board.team.filter((p) => p.active);
+  const qcol = c ? board.columns.find((col) => col.id === c.columnId) : undefined;
   const checkDone = c ? c.checklists.reduce((n, cl) => n + cl.items.filter((i) => i.done).length, 0) : 0;
   const checkAll = c ? c.checklists.reduce((n, cl) => n + cl.items.length, 0) : 0;
   const showFin = !!c && board.canValues && !c.sourceCardId;
@@ -213,7 +216,12 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                 </dl>
               </div>
               <div className="row" style={{ alignItems: 'center' }}>
-                {manage && c.sourceCardId && (
+                {c.sourceCardId && qcol?.reviewerIds?.length ? (
+                  c.queueDoneAt
+                    ? manage && <button onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: false }))} title="Volta para a fila (não estava pronto)">Voltar para a fila</button>
+                    : <QueueReviewButtons c={c} column={qcol} team={board.team} manage={manage} onConclude={() => setConcluding(true)} onChanged={(r) => { showWa(r); reload(); onChanged(); }}
+                        canReview={me?.role === 'ADMIN' || (!!board.meMemberId && qcol.reviewerIds.includes(board.meMemberId))} />
+                ) : manage && c.sourceCardId && (
                   c.queueDoneAt
                     ? <button onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: false }))} title="Volta para a fila (não estava pronto)">Voltar para a fila</button>
                     : <button className="ok-solid" onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: true }))}>✓ Marcar como pronto</button>
@@ -238,6 +246,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
               </div>
             )}
             <ErrorBox error={err} />
+            {concluding && qcol && <QueueConcludeModal card={c} column={qcol} team={board.team} onClose={() => setConcluding(false)} onDone={() => { setConcluding(false); reload(); onChanged(); }} />}
             {wa && <div style={{ padding: '10px 20px 0' }}><WhatsAppNotify people={wa.people} text={wa.text} cardId={id} onClose={() => setWa(null)} /></div>}
             <nav className="cm-tabs" aria-label="Partes do cartão">
               {tabs.map(([k, label, extra]) => (

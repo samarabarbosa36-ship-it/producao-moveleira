@@ -227,6 +227,18 @@ export class BoardController {
     return this.svc.setQueueDone(id, body?.done !== false, values(me), me.id);
   }
 
+  @Post('cards/:id/concluir')
+  @RequirePermissions('board.manage')
+  queueSubmit(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+    return this.svc.queueSubmit(id, values(me), me.id);
+  }
+
+  @Post('cards/:id/aprovar-fila')
+  @RequirePermissions('board.view')
+  queueReview(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.queueReview(id, body?.ok !== false, values(me), me.id, me.role);
+  }
+
   @Get('columns/:id/prontos')
   @RequirePermissions('board.view')
   queueDoneList(@Param('id') id: string, @Query('q') q?: string) {

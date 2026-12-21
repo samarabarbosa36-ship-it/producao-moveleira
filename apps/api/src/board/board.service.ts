@@ -95,7 +95,7 @@ const cardSummary = {
   id: true, number: true, columnId: true, position: true, title: true, clientName: true, city: true, environments: true,
   sellerId: true, designerId: true, memberIds: true, materials: true, handles: true, dinaboxCode: true, saleValue: true,
   dueDate: true, priority: true, labels: true, completedAt: true, enteredAt: true, cancelledAt: true, archived: true, updatedAt: true,
-  sourceCardId: true, queueDoneAt: true, soldAt: true, stageApprovedColumnId: true, stageApprovedAt: true, stageApprovedBy: true,
+  sourceCardId: true, queueDoneAt: true, soldAt: true, stageApprovedColumnId: true, stageApprovedAt: true, stageApprovedBy: true, queueSubmittedAt: true, queueSubmittedBy: true,
   seller: person, designer: person,
   checklists: { select: { items: { select: { done: true } } } },
   _count: { select: { comments: true, attachments: true } },
@@ -444,6 +444,7 @@ export class BoardService {
       },
     });
     if (changed) await this.events.syncDeal(id);
+    if (changed && !card.cancelledAt) await this.events.copyOnEnter(id, columnId, await this.actor(userId));
     let notify: { id: string; name: string; phone: string | null; role: string }[] = [];
     const notifyText = `"${card.title}" passou de "${card.column.name}" para "${column.name}".`;
     if (changed) {
@@ -547,7 +548,8 @@ export class BoardService {
 
   async deleteAttachment(id: string) {
     const a = await this.prisma.boardAttachment.delete({ where: { id }, select: { storagePath: true } });
-    await removeStored(a.storagePath);
+    // A cópia da fila usa o mesmo arquivo do cartão do projeto: só apaga do disco quando ninguém mais usa.
+    if (a.storagePath && !(await this.prisma.boardAttachment.count({ where: { storagePath: a.storagePath } }))) await removeStored(a.storagePath);
     return { ok: true };
   }
 
@@ -567,7 +569,8 @@ export class BoardService {
     return this.prisma.boardColumn.create({
       data: {
         name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds, color: body?.color || null, autoStages: auto, required, maxDays,
-        sale: !queue && body?.sale === true, lost: !queue && body?.lost === true, queue, approval: !queue && body?.approval === true, phase: this.phase(body?.phase) ?? null, ...(queue ? { done: false } : {}),
+        sale: !queue && body?.sale === true, lost: !queue && body?.lost === true, queue, approval: !queue && body?.approval === true, phase: this.phase(body?.phase) ?? null,
+        queueFromColumnId: queue ? (await this.fromColumn(body?.queueFromColumnId, null)) ?? null : null, reviewerIds: queue ? await this.owners(body?.reviewerIds) : [], ...(queue ? { done: false } : {}),
       },
     });
   }
@@ -599,6 +602,15 @@ export class BoardService {
     return list;
   }
 
+  /** Coluna do fluxo que, ao receber o cartão, cria a cópia nesta fila. */
+  private async fromColumn(v: unknown, selfId: string | null) {
+    if (v === undefined) return undefined;
+    if (!v) return null;
+    const c = await this.prisma.boardColumn.findUnique({ where: { id: String(v) } });
+    if (!c || c.archived || c.queue || c.id === selfId) throw new BadRequestException('Escolha uma coluna do fluxo (que não seja fila).');
+    return c.id;
+  }
+
   /** Nome da fase do quadro (vazio = sem fase). */
   private phase(v: unknown) {
     const t = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
@@ -627,6 +639,8 @@ export class BoardService {
     if (typeof body?.lost === 'boolean') data.lost = body.lost;
     if (typeof body?.approval === 'boolean') data.approval = body.approval;
     if ('phase' in (body ?? {})) data.phase = this.phase(body.phase) ?? null;
+    if ('queueFromColumnId' in (body ?? {})) data.queueFromColumnId = (await this.fromColumn(body.queueFromColumnId, id)) ?? null;
+    if ('reviewerIds' in (body ?? {})) data.reviewerIds = await this.owners(body.reviewerIds);
     if (typeof body?.sale === 'boolean') {
       // Só uma coluna marca a venda.
       if (body.sale) await this.prisma.boardColumn.updateMany({ where: { sale: true, id: { not: id } }, data: { sale: false } });
@@ -888,14 +902,62 @@ export class BoardService {
     if (!!c.queueDoneAt === done) return this.card(c.id, values);
     const actor = await this.actor(userId);
     const text = done ? `"${c.column.name}" pronto.` : `"${c.column.name}" voltou para a fila (não estava pronto).`;
+    if (done && c.column.reviewerIds.length) throw new BadRequestException(`Em "${c.column.name}" quem fez clica em Concluído e quem aprova confirma.`);
     if (done) {
       await this.prisma.boardCard.update({ where: { id: c.id }, data: { queueDoneAt: new Date() } });
     } else {
-      await this.prisma.boardCard.update({ where: { id: c.id }, data: { queueDoneAt: null, position: await this.nextPosition(c.columnId, true) } });
+      await this.prisma.boardCard.update({ where: { id: c.id }, data: { queueDoneAt: null, queueSubmittedAt: null, queueSubmittedBy: null, position: await this.nextPosition(c.columnId, true) } });
     }
     await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'movido', text } });
     await this.prisma.boardComment.create({ data: { cardId: c.sourceCardId, userId, type: 'producao', text: `${text} (cartão #${c.number})` } });
     const notify = await this.events.notify(c.sourceCardId, 'producao', `${text.replace(/\.$/, '')}: "${c.title}".`, actor);
+    return { ...(await this.card(c.id, values)), notify, notifyText: `${text} "${c.title}".` };
+  }
+
+  /** Quem aprova a fila: pessoas da equipe ligadas a um login (nome e WhatsApp, para a mensagem obrigatória). */
+  private async reviewers(ids: string[]) {
+    return ids.length ? this.prisma.teamMember.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, phone: true, userId: true } }) : [];
+  }
+
+  /** Quem fez marca "Concluído": fica aguardando quem aprova (ex.: João conclui o caderno, Samara aprova). */
+  async queueSubmit(cardId: string, values: boolean, userId: string) {
+    const c = await this.prisma.boardCard.findUnique({ where: { id: cardId }, include: { column: true } });
+    if (!c) throw new NotFoundException('Cartão não encontrado.');
+    if (!c.sourceCardId || !c.column.queue) throw new BadRequestException('Só cartões de fila separada.');
+    if (!c.column.reviewerIds.length) throw new BadRequestException('Esta fila não tem quem aprova: use "Pronto".');
+    if (c.queueDoneAt) throw new BadRequestException('Já está pronto e aprovado.');
+    const actor = await this.actor(userId);
+    const revs = await this.reviewers(c.column.reviewerIds);
+    const names = revs.map((r) => r.name.split(' ')[0]).join(' ou ');
+    if (!c.queueSubmittedAt) {
+      await this.prisma.boardCard.update({ where: { id: c.id }, data: { queueSubmittedAt: new Date(), queueSubmittedBy: actor?.name ?? null } });
+      const text = `"${c.column.name}" concluído por ${actor?.name ?? 'alguém'}: aguardando a aprovação de ${names}.`;
+      await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'movido', text } });
+      await this.prisma.boardComment.create({ data: { cardId: c.sourceCardId, userId, type: 'producao', text: `${text} (cartão #${c.number})` } });
+      await this.events.notify(c.id, 'producao', `${text} "${c.title}".`, actor, c.column.reviewerIds);
+    }
+    const waText = `Olá ${names}! O ${c.column.name.toLowerCase()} de "${c.title}" (cartão #${c.number}) está concluído. Preciso que você aprove no sistema para eu poder imprimir.`;
+    return { ...(await this.card(c.id, values)), reviewers: revs.map((r) => ({ id: r.id, name: r.name, phone: r.phone })), waText };
+  }
+
+  /** Quem aprova confirma (vai para a pastinha "Prontos") ou devolve para quem fez. Administrador também pode. */
+  async queueReview(cardId: string, ok: boolean, values: boolean, userId: string, role?: string) {
+    const c = await this.prisma.boardCard.findUnique({ where: { id: cardId }, include: { column: true } });
+    if (!c) throw new NotFoundException('Cartão não encontrado.');
+    if (!c.sourceCardId || !c.column.queue || !c.queueSubmittedAt || c.queueDoneAt) throw new BadRequestException('Este cartão não está aguardando aprovação.');
+    const revs = await this.reviewers(c.column.reviewerIds);
+    if (role !== 'ADMIN' && !revs.some((r) => r.userId === userId)) {
+      throw new BadRequestException(`Só ${revs.map((r) => r.name.split(' ')[0]).join(' ou ') || 'quem aprova a fila'} (ou o administrador) pode aprovar.`);
+    }
+    const actor = await this.actor(userId);
+    const text = ok ? `"${c.column.name}" aprovado por ${actor?.name ?? 'alguém'}.` : `"${c.column.name}" devolvido por ${actor?.name ?? 'alguém'}: precisa de ajuste.`;
+    await this.prisma.boardCard.update({
+      where: { id: c.id },
+      data: ok ? { queueDoneAt: new Date() } : { queueSubmittedAt: null, queueSubmittedBy: null, position: await this.nextPosition(c.columnId, true) },
+    });
+    await this.prisma.boardComment.create({ data: { cardId: c.id, userId, type: 'movido', text } });
+    await this.prisma.boardComment.create({ data: { cardId: c.sourceCardId, userId, type: 'producao', text: `${text} (cartão #${c.number})` } });
+    const notify = await this.events.notify(c.id, 'producao', `${text} "${c.title}".`, actor, c.column.ownerIds);
     return { ...(await this.card(c.id, values)), notify, notifyText: `${text} "${c.title}".` };
   }
 

@@ -7,6 +7,7 @@ import { Room3D } from './Room3D';
 import { PuxSel } from './PuxSel';
 import { FerrSel, FundoSel, RodapeSel } from './ModOpts';
 import { PuxModels } from './PuxModels';
+import { fromModelo, fromPronto, ModModelo, PRONTOS, prontoKey, toModelo } from './library';
 import { useAuth } from '../../auth';
 import {
   tampBaixoOk, FERR_KEYS, opcoesFerr, ferrDe,
@@ -33,7 +34,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
   const [a0, setA] = useState<CalcAmb>(() => start ?? { mods: [], matInt: '', matExt: '', extras: [] });
   // Material vazio usa o que está marcado em "Preços e padrões" como padrão.
   const a: CalcAmb = { ...a0, matInt: a0.matInt || cfg.matInt || '', matExt: a0.matExt || cfg.matExt || '' };
-  const [tab, setTab] = useState<'mods' | 'precos' | 'pecas' | 'img' | '3d'>('mods');
+  const [tab, setTab] = useState<'mods' | 'precos' | 'pecas' | 'img' | '3d' | 'bib'>('mods');
   const res = useMemo(() => (pr.data ? calcular(a, cfg, pr.data) : null), [a, cfg, pr.data]);
 
   const setMod = (id: string, p: Partial<Mod>) => setA({ ...a, mods: a.mods.map((m) => (m.id === id ? { ...m, ...p } : m)) });
@@ -41,6 +42,15 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
   const matName = (id: string) => mats.find((m) => m.id === id)?.name ?? '';
   const matCaixa = mats.find((m) => m.id === (a.matInt || cfg.matInt));
   const fitaAuto = matCaixa ? fitaPara(matCaixa.thicknessMm) : 0;
+  const podeBib = can('board.setup');
+  /** Guarda o módulo na biblioteca da empresa (nome repetido ganha número). */
+  const saveModelo = (m: Mod) => {
+    const L = cfg.modelos ?? [];
+    let nome = m.nome || TIPOS[m.tipo].nome, i = 2;
+    while (L.some((x) => x.m.nome === nome)) nome = `${m.nome} (${i++})`;
+    onCfg({ ...cfg, modelos: [...L, toModelo({ ...m, nome }, 'Meus módulos')] });
+    window.alert(`"${nome}" foi salvo na biblioteca (grupo Meus módulos). Edite na aba Biblioteca.`);
+  };
 
   return (
     <Modal title="Calcular por módulos" onClose={onClose} wide actions={<>
@@ -77,14 +87,15 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
             <button className={tab === '3d' ? 'on' : ''} onClick={() => setTab('3d')}>Montar em 3D</button>
             <button className={tab === 'pecas' ? 'on' : ''} onClick={() => setTab('pecas')}>Lista de peças ({res.pecas.reduce((s, x) => s + x.q, 0)})</button>
             <button className={tab === 'img' ? 'on' : ''} onClick={() => setTab('img')}>Imagem 3D e IA{imgs.length ? ` (${imgs.length})` : ''}</button>
+            <button className={tab === 'bib' ? 'on' : ''} onClick={() => setTab('bib')}>Biblioteca{cfg.modelos?.length ? ` (${cfg.modelos.length})` : ''}</button>
             <button className={tab === 'precos' ? 'on' : ''} onClick={() => setTab('precos')}>Padrões</button>
           </div>
 
-          {tab === '3d' && <Room3D a={a} setA={setA} mats={mats} res={res} cfg={cfg} prods={pr.data.products} />}
+          {tab === '3d' && <Room3D a={a} setA={setA} mats={mats} res={res} cfg={cfg} prods={pr.data.products} onSaveModelo={podeBib && !readOnly ? saveModelo : undefined} />}
           <div className="calc-body" hidden={tab === '3d'}>
             <div className="calc-left">
               {tab === 'mods' && <>
-                {a.mods.map((m) => <ModRow key={m.id} m={m} a={a} cfg={cfg} prods={pr.data?.products ?? []} set={(p) => setMod(m.id, p)}
+                {a.mods.map((m) => <ModRow key={m.id} m={m} a={a} cfg={cfg} prods={pr.data?.products ?? []} set={(p) => setMod(m.id, p)} saveBib={podeBib && !readOnly ? () => saveModelo(m) : undefined}
                   dup={() => { const i = a.mods.findIndex((x) => x.id === m.id); const L = [...a.mods]; L.splice(i + 1, 0, { ...m, id: uid() }); setA({ ...a, mods: L }); }}
                   del={() => setA({ ...a, mods: a.mods.filter((x) => x.id !== m.id) })} />)}
                 {!a.mods.length && <p className="muted">Clique nos módulos abaixo para montar o ambiente. Medidas em milímetros (largura × altura × profundidade).</p>}
@@ -92,6 +103,10 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
                   <b className="mdq-lb">Adicionar módulo</b>
                   {(Object.keys(TIPOS) as ModTipo[]).map((t) => <button key={t} onClick={() => setA({ ...a, mods: [...a.mods, nMod(t)] })}>+ {TIPOS[t].nome}</button>)}
                 </div>
+                {!!cfg.modelos?.length && <div className="calc-add">
+                  <b className="mdq-lb">Meus módulos (biblioteca)</b>
+                  {cfg.modelos.map((x) => <button key={x.id} onClick={() => setA({ ...a, mods: [...a.mods, fromModelo(x)] })}>+ {x.m.nome}</button>)}
+                </div>}
                 <AcessBox a={a} setA={setA} prods={pr.data.products} />
                 <div className="calc-extras">
                   <b className="mdq-lb">Outros custos deste ambiente (vidro, LED, serralheria, frete…)</b>
@@ -107,6 +122,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
                 </div>
               </>}
               {tab === 'pecas' && <PecasTab a={a} res={res} />}
+              {tab === 'bib' && <BibliotecaTab cfg={cfg} set={onCfg} a={a} prods={pr.data.products} can={podeBib} />}
               {tab === 'img' && <ImagesTab quoteId={quoteId} a={a} mats={mats} imgs={imgs} setImgs={setImgs} readOnly={readOnly} cfg={cfg} prods={pr.data.products}
                 matNames={[matName(a.matInt) && `caixa ${matName(a.matInt)}`, matName(a.matExt) && matName(a.matExt) !== matName(a.matInt) && `frentes ${matName(a.matExt)}`].filter(Boolean).join(', ')} />}
               {tab === 'precos' && <>
@@ -167,7 +183,7 @@ function Num({ label, v, set, w }: { label: string; v: number; set: (n: number) 
   );
 }
 
-function ModRow({ m, set, dup, del, a, cfg, prods }: { m: Mod; set: (p: Partial<Mod>) => void; dup: () => void; del: () => void; a: CalcAmb; cfg: CalcCfg; prods: ProdPrice[] }) {
+function ModRow({ m, set, dup, del, a, cfg, prods, saveBib }: { m: Mod; set: (p: Partial<Mod>) => void; dup: () => void; del: () => void; a: CalcAmb; cfg: CalcCfg; prods: ProdPrice[]; saveBib?: () => void }) {
   const caixa = CAIXA.includes(m.tipo);
   const fina = m.tipo === 'prateleira' || m.tipo === 'tampo';
   return (
@@ -176,6 +192,7 @@ function ModRow({ m, set, dup, del, a, cfg, prods }: { m: Mod; set: (p: Partial<
         <input className="calc-nome" value={m.nome} onChange={(e) => set({ nome: e.target.value })} aria-label="Nome do módulo" />
         <span className="muted small">{TIPOS[m.tipo].nome}</span>
         <span className="mdq-sp" />
+        {saveBib && <button className="mini" onClick={saveBib} title="Guarda este módulo, com as medidas e escolhas, na biblioteca">★ Salvar na biblioteca</button>}
         <button className="mini" onClick={dup}>Duplicar</button>
         <button className="mini" onClick={del} aria-label="Remover módulo">×</button>
       </div>
@@ -307,5 +324,58 @@ function ProdPick({ prods, cur, onPick, label }: { prods: ProdPrice[]; cur?: Pro
       {hits.map((p) => <button key={p.id} className="mini" onClick={() => { onPick(p.id); setOpen(false); setQ(''); }}>{p.id.startsWith('dbx') ? 'Dinabox' : 'Estoque'} · {p.code} · {p.name} ({R(p.cost)}/{p.unit})</button>)}
       <button className="mini" onClick={() => setOpen(false)}>cancelar</button>
     </div>
+  );
+}
+
+/**
+ * Biblioteca de módulos da empresa: cria e edita os módulos próprios (aparecem no "Montar em 3D" e em "Adicionar módulo")
+ * e esconde os prontos do sistema que não usa. Fica em Configurações do orçamento (vale para todos os orçamentos da empresa).
+ */
+function BibliotecaTab({ cfg, set, a, prods, can }: { cfg: CalcCfg; set: (c: CalcCfg) => void; a: CalcAmb; prods: ProdPrice[]; can: boolean }) {
+  const L = cfg.modelos ?? [];
+  const setL = (n: ModModelo[]) => set({ ...cfg, modelos: n });
+  const upd = (id: string, p: Partial<ModModelo>) => setL(L.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  const add = (x: ModModelo) => setL([...L, x]);
+  const ocultos = new Set(cfg.ocultos ?? []);
+  const setOculto = (k: string, on: boolean) => { const o = new Set(ocultos); if (on) o.add(k); else o.delete(k); set({ ...cfg, ocultos: [...o] }); };
+  const gs = [...new Set(['Meus módulos', ...L.map((x) => x.grupo), ...PRONTOS.map((p) => p.grupo)])];
+  return (
+    <fieldset disabled={!can} className="calc-cfg-fs">
+      <p className="muted small">Os módulos daqui aparecem na biblioteca do "Montar em 3D" e em "Adicionar módulo", para todos os orçamentos da empresa{can ? '' : ' (só o administrador muda)'}.
+        Cada um guarda medidas, portas, gavetas, prateleiras, fundo, rodapé, puxador, tamponamento e as ferragens escolhidas. O preço continua saindo do Estoque e dos Materiais.
+        Dá também para salvar um módulo do orçamento com o botão "★ Salvar na biblioteca".</p>
+      <h3 className="mdq-h">Meus módulos ({L.length})</h3>
+      {!L.length && <p className="muted">Nenhum ainda. Crie abaixo a partir de um tipo, ou copie um dos prontos.</p>}
+      {L.map((x) => (
+        <div key={x.id} className="calc-bib">
+          <label className="calc-f calc-bib-g">Grupo na biblioteca<input list="calc-bib-gs" value={x.grupo} onChange={(e) => upd(x.id, { grupo: e.target.value })} /></label>
+          <ModRow m={{ ...x.m, id: x.id }} a={a} cfg={cfg} prods={prods}
+            set={(p) => { const { id: _i, pos: _p, ...rest } = p; void _i; void _p; upd(x.id, { m: { ...x.m, ...rest } }); }}
+            dup={() => { const i = L.findIndex((y) => y.id === x.id); const n = [...L]; n.splice(i + 1, 0, { ...toModelo({ ...x.m, id: '', nome: `${x.m.nome} (cópia)` }, x.grupo) }); setL(n); }}
+            del={() => { if (window.confirm(`Apagar "${x.m.nome}" da biblioteca? Os orçamentos que já usam continuam iguais.`)) setL(L.filter((y) => y.id !== x.id)); }} />
+        </div>
+      ))}
+      <datalist id="calc-bib-gs">{gs.map((g) => <option key={g} value={g} />)}</datalist>
+      <div className="calc-add">
+        <b className="mdq-lb">Criar módulo novo</b>
+        {(Object.keys(TIPOS) as ModTipo[]).map((t) => <button key={t} onClick={() => add(toModelo({ ...nMod(t), nome: `Meu ${TIPOS[t].nome.toLowerCase()}` }, 'Meus módulos'))}>+ {TIPOS[t].nome}</button>)}
+      </div>
+      <h3 className="mdq-h">Módulos prontos do sistema</h3>
+      <p className="muted small">Desmarque os que não quer ver na biblioteca. "Copiar" cria um módulo seu a partir dele, para mudar o que quiser.</p>
+      <table className="calc-t">
+        <tbody>
+          {PRONTOS.map((p) => {
+            const k = prontoKey(p);
+            return (
+              <tr key={k}>
+                <td><label className="calc-ck"><input type="checkbox" checked={!ocultos.has(k)} onChange={(e) => setOculto(k, !e.target.checked)} />{p.nome}</label></td>
+                <td className="muted small">{p.grupo}</td>
+                <td><button className="mini" onClick={() => add(toModelo(fromPronto(p), p.grupo))}>Copiar para meus módulos</button></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </fieldset>
   );
 }

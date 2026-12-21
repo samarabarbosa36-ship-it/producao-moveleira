@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CAIXA, CalcAmb, MatPrice, Mod, ModTipo, nMod, originOf, paraSala, PortaTipo, Pos, R, rect, SALA0, snap, lugarLivre, foot, uid, calcular, Tamp, TAMP_ESP, tampBaixoOk, CalcCfg, ProdPrice } from './calcModel';
+import { CAIXA, CalcAmb, MatPrice, Mod, originOf, paraSala, PortaTipo, Pos, R, rect, SALA0, snap, lugarLivre, foot, uid, calcular, Tamp, TAMP_ESP, tampBaixoOk, CalcCfg, ProdPrice } from './calcModel';
 import { PuxSel } from './PuxSel';
+import { biblioteca, grupos, Preset } from './library';
 import { FerrSel, FundoSel, RodapeSel } from './ModOpts';
 import { buildModule, buildRoom, disposeGroup, loadMats, lookPux, Mats, photo, place } from './build3d';
 
@@ -10,26 +11,6 @@ import { buildModule, buildRoom, disposeGroup, loadMats, lookPux, Mats, photo, p
  * "Montar em 3D": a sala em 3D com a biblioteca de módulos ao lado. Arrasta o módulo para a sala, arrasta para mudar
  * de lugar (encosta sozinho na parede e no vizinho), gira, muda as medidas e a cor das frentes; o orçamento muda junto.
  */
-
-type Preset = { nome: string; tipo: ModTipo; grupo: 'Cozinha' | 'Dormitório' | 'Outros'; o?: Partial<Mod> };
-const PRESETS: Preset[] = [
-  { nome: 'Balcão 2 portas', tipo: 'balcao', grupo: 'Cozinha' },
-  { nome: 'Balcão 3 gavetas', tipo: 'balcao', grupo: 'Cozinha', o: { l: 600, portas: 0, porta: 'nenhuma', gavetas: 3, prateleiras: 0 } },
-  { nome: 'Balcão da pia', tipo: 'balcao', grupo: 'Cozinha', o: { l: 1200, prateleiras: 0 } },
-  { nome: 'Gaveteiro', tipo: 'gaveteiro', grupo: 'Cozinha' },
-  { nome: 'Aéreo 2 portas', tipo: 'aereo', grupo: 'Cozinha' },
-  { nome: 'Aéreo basculante', tipo: 'aereo', grupo: 'Cozinha', o: { l: 600, a: 400, portas: 1, porta: 'basculante', prateleiras: 0 } },
-  { nome: 'Torre quente', tipo: 'torre', grupo: 'Cozinha', o: { gavetas: 1, prateleiras: 2 } },
-  { nome: 'Paneleiro', tipo: 'torre', grupo: 'Cozinha', o: { gavetas: 0, prateleiras: 4 } },
-  { nome: 'Bancada / tampo', tipo: 'tampo', grupo: 'Cozinha' },
-  { nome: 'Roupeiro 2 portas', tipo: 'roupeiro', grupo: 'Dormitório' },
-  { nome: 'Roupeiro de correr', tipo: 'roupeiro', grupo: 'Dormitório', o: { l: 1800, porta: 'correr', portas: 2 } },
-  { nome: 'Gaveteiro', tipo: 'gaveteiro', grupo: 'Dormitório', o: { l: 450, gavetas: 3 } },
-  { nome: 'Nicho', tipo: 'nicho', grupo: 'Outros' },
-  { nome: 'Prateleira', tipo: 'prateleira', grupo: 'Outros' },
-  { nome: 'Painel', tipo: 'painel', grupo: 'Outros' },
-];
-const fromPreset = (p: Preset): Mod => ({ ...nMod(p.tipo), nome: p.nome, ...(p.o ?? {}) });
 
 /** Desenho da frente do módulo (miniatura da biblioteca). */
 function MiniFront({ m }: { m: Mod }) {
@@ -72,13 +53,19 @@ function Swatch({ m, on, onClick }: { m: MatPrice; on: boolean; onClick: () => v
   );
 }
 
-export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (a: CalcAmb) => void; mats: MatPrice[]; res: ReturnType<typeof calcular>; cfg: CalcCfg; prods: ProdPrice[] }) {
+export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: CalcAmb; setA: (a: CalcAmb) => void; mats: MatPrice[]; res: ReturnType<typeof calcular>; cfg: CalcCfg; prods: ProdPrice[]; onSaveModelo?: (m: Mod) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const st = useRef<Stage | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  // Portas e gavetas abertas: todos os módulos ou só alguns (para ver por dentro)
+  const [abrir, setAbrir] = useState<{ todos: boolean; ids: string[] }>({ todos: false, ids: [] });
+  const aberto = (id: string) => abrir.todos || abrir.ids.includes(id);
   const selRef = useRef<string | null>(null);
   selRef.current = sel;
-  const [grupo, setGrupo] = useState<Preset['grupo']>('Cozinha');
+  const lib = useMemo(() => biblioteca(cfg), [cfg]);
+  const gs = grupos(lib);
+  const [grupo0, setGrupo] = useState<string>('');
+  const grupo = gs.includes(grupo0) ? grupo0 : gs[0] ?? '';
   const [hint, setHint] = useState('Arraste um módulo da biblioteca para a sala (ou clique nele).');
   const aRef = useRef(a);
   aRef.current = a;
@@ -164,6 +151,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
       if (!alive || !s || !s.mt) return;
       const look = lookPux(a, cfg, prods);
       s.mt.pux = look;
+      s.mt.aberto = (m) => aberto(m.id);
       const rk = `${sala.l}x${sala.p}x${sala.a}`;
       if (rk !== s.roomKey) {
         if (s.room) { s.scene.remove(s.room); disposeGroup(s.room); }
@@ -175,7 +163,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
       for (const mod of a.mods) {
         if (!mod.pos) continue;
         ids.add(mod.id);
-        const key = modKey(mod) + JSON.stringify(look(mod) ?? null);
+        const key = modKey(mod) + JSON.stringify(look(mod) ?? null) + (aberto(mod.id) ? '|aberto' : '');
         let sub = s.subs.get(mod.id);
         if (!sub || s.keys.get(mod.id) !== key) {
           if (sub) { s.scene.remove(sub); disposeGroup(sub); }
@@ -191,7 +179,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
       showSel(selRef.current);
     })();
     return () => { alive = false; };
-  }, [a, mats, cfg, prods]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [a, mats, cfg, prods, abrir]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const showSel = (id: string | null) => {
     const s = st.current;
@@ -267,7 +255,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
 
   const add = (p: Preset, at?: { x: number; z: number }) => {
     const A = aRef.current;
-    const m = fromPreset(p);
+    const m = p.make();
     m.pos = at ? snap(m, at.x, at.z, A.mods, A.sala ?? SALA0) : lugarLivre(m, A.mods, A.sala ?? SALA0);
     setA({ ...A, mods: [...A.mods, m] });
     setSel(m.id);
@@ -275,9 +263,9 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
   };
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    const i = Number(e.dataTransfer.getData('text/x-preset'));
-    if (!Number.isFinite(i) || !PRESETS[i]) return;
-    add(PRESETS[i], floorAt(e.clientX, e.clientY) ?? undefined);
+    const p = lib.find((x) => x.key === e.dataTransfer.getData('text/x-preset'));
+    if (!p) return;
+    add(p, floorAt(e.clientX, e.clientY) ?? undefined);
   };
 
   const cur = a.mods.find((m) => m.id === sel) ?? null;
@@ -334,17 +322,17 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
   return (
     <div className="r3">
       <aside className="r3-lib">
-        <div className="r3-lib-h"><b>Biblioteca</b><span className="muted small">{PRESETS.length} módulos</span></div>
+        <div className="r3-lib-h"><b>Biblioteca</b><span className="muted small">{lib.length} módulos</span></div>
         <div className="r3-chips">
-          {(['Cozinha', 'Dormitório', 'Outros'] as const).map((g) => <button key={g} className={grupo === g ? 'on' : ''} onClick={() => setGrupo(g)}>{g}</button>)}
+          {gs.map((g) => <button key={g} className={grupo === g ? 'on' : ''} onClick={() => setGrupo(g)}>{g}</button>)}
         </div>
         <div className="r3-grid">
-          {PRESETS.map((p, i) => p.grupo === grupo && (
-            <button key={i} className="r3-item" draggable onDragStart={(e) => { e.dataTransfer.setData('text/x-preset', String(i)); e.dataTransfer.effectAllowed = 'copy'; }}
+          {lib.map((p) => p.grupo === grupo && (
+            <button key={p.key} className="r3-item" draggable onDragStart={(e) => { e.dataTransfer.setData('text/x-preset', p.key); e.dataTransfer.effectAllowed = 'copy'; }}
               onClick={() => add(p)} title="Arraste para a sala ou clique para colocar no primeiro lugar livre">
-              <MiniFront m={fromPreset(p)} />
+              <MiniFront m={p.make()} />
               <b>{p.nome}</b>
-              <small>{fromPreset(p).l} mm</small>
+              <small>{p.make().l} mm{p.meu ? ' · meu' : ''}</small>
             </button>
           ))}
         </div>
@@ -360,6 +348,9 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
         <div ref={host} className="r3-canvas" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
         <div className="r3-hint">{hint}</div>
         <button className="mini r3-center" onClick={() => { const s = st.current; if (s) vistaSala(s.cam, s.ctl, sala); }}>Ver a sala toda</button>
+        <button className={`mini r3-open${abrir.todos ? ' on' : ''}`} onClick={() => setAbrir({ todos: !abrir.todos, ids: [] })} title="Mostra os módulos por dentro">
+          {abrir.todos ? '🚪 Fechar portas e gavetas' : '🚪 Abrir portas e gavetas'}
+        </button>
         <div className="r3-fronts">
           <span>Frentes</span>
           {fronts.slice(0, 8).map((m) => <Swatch key={m.id} m={m} on={m.id === extId} onClick={() => setA({ ...a, matExt: m.id })} />)}
@@ -412,7 +403,11 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
             )}
             <div className="r3-acts">
               <button className="mini" onClick={girar} title="Tecla R">↻ Girar</button>
+              <button className="mini" onClick={() => setAbrir(aberto(cur.id) ? { todos: false, ids: abrir.ids.filter((x) => x !== cur.id) } : { ...abrir, ids: [...abrir.ids, cur.id] })}>
+                {aberto(cur.id) ? '🚪 Fechar' : '🚪 Abrir'}
+              </button>
               <button className="mini" onClick={duplicar}>⧉ Duplicar</button>
+              {onSaveModelo && <button className="mini" onClick={() => onSaveModelo(cur)} title="Guarda este módulo, com as medidas e escolhas, na biblioteca">★ Salvar na biblioteca</button>}
               <button className="mini danger" onClick={apagar} title="Tecla Delete">🗑 Tirar</button>
             </div>
           </div>

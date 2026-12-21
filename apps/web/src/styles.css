@@ -2476,3 +2476,20 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .calc-pux-t td { vertical-align: middle; }
 .calc-pux-t td input:not([type="color"]) { width: 100%; }
 .calc-pux-t td.num { white-space: nowrap; }
+/* Biblioteca de módulos da empresa */
+.calc-bib { border-left: 3px solid var(--accent); padding-left: 8px; margin-bottom: 10px; }
+.calc-bib .calc-mod { margin-top: 4px; }
+.calc-f.calc-bib-g { width: calc(220px * var(--fs)); }
+.calc-f.calc-rod { width: calc(150px * var(--fs)); }
+.calc-f.calc-rod-l { width: auto; white-space: nowrap; }
+.calc-rod-l > span { min-height: calc(32px * var(--fs)); align-items: center; }
+.r3-open { position: absolute; left: 12px; top: 84px; background: rgba(255,255,255,.95); color: #111; }
+.r3-open.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.r3-sel { max-height: calc(100% - 130px); overflow-y: auto; }
+.r3-sel .calc-rod-l { display: flex; flex-direction: column; font-size: calc(12px * var(--fs)); color: var(--muted); }
+.r3-sel .calc-rod-l > span { display: flex; gap: 10px; min-height: 0; }
+.r3-sel .calc-rod-l .calc-ck { flex-direction: row; color: #111; }
+.r3-open.on { background: var(--accent) !important; color: #fff !important; }
+.r3-sel .r3-dims > * { min-width: 0; }
+.r3-sel .r3-dims input, .r3-sel .r3-dims select { min-width: 0; width: 100%; box-sizing: border-box; }
+.r3-sel { grid-template-columns: minmax(0, 1fr); overflow-x: hidden; }

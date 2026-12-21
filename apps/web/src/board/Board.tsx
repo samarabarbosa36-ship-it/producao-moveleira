@@ -8,14 +8,14 @@ import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
 import { QuickCard, TimelineDots } from './Timeline';
 import HScroll from './HScroll';
-import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, WhatsAppNotify } from './common';
+import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, moveAllowed, WhatsAppNotify } from './common';
 
 type Prod = BoardData['production'][string];
 type Toast = { people: NotifyTarget[]; text: string; cardId: string };
 
 /** Quadro de projetos (comercial e projetistas), em colunas como o Trello, com a cara da Paracatu. */
 export default function Board() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const { data, setData, error, loading, reload } = useLoad<BoardData>(() => api.get('/board'), []);
   const [params, setParams] = useSearchParams();
   const open = params.get('cartao');
@@ -107,7 +107,7 @@ export default function Board() {
       <div className="page-head">
         <div>
           <h1>Quadro de projetos</h1>
-          <p className="muted">Da venda à entrega: arraste o cartão para a próxima etapa. Clique no cartão para ver e editar tudo do projeto.</p>
+          <p className="muted">{data?.approveRule ? 'Da venda à entrega: abra o cartão, clique em APROVAR (com a senha) e mande para a próxima etapa. O cartão só anda para frente.' : 'Da venda à entrega: arraste o cartão para a próxima etapa. Clique no cartão para ver e editar tudo do projeto.'}</p>
         </div>
         <div className="row">
           <Link className="btn" to="/quadro/concluidos">Concluídos por mês</Link>
@@ -161,7 +161,7 @@ export default function Board() {
             <span className="muted small">{cards.length} projetos · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
+            <Columns data={data} cards={cards} manage={manage} isAdmin={me?.role === 'ADMIN'} onOpen={setOpen} onQuick={setQuick} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
               onReady={ready} onShowDone={setShowDone} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
@@ -175,21 +175,21 @@ export default function Board() {
         </div>
       )}
       {showDone && data && <QueueDone column={showDone} data={data} onOpen={setOpen} onClose={() => setShowDone(null)} reloadKey={doneKey} />}
-      {quick && data && !open && <QuickCard id={quick} canValues={data.canValues} onClose={() => setQuick(null)} onOpenFull={() => { setOpen(quick); setQuick(null); }} onChanged={reload} />}
+      {quick && data && !open && <QuickCard id={quick} canValues={data.canValues} board={data} onClose={() => setQuick(null)} onOpenFull={() => { setOpen(quick); setQuick(null); }} onChanged={reload} />}
       {open && data && <CardModal id={open} board={data} onClose={() => setOpen(null)} onChanged={() => { reload(); setDoneKey((k) => k + 1); }} onOpen={setOpen} />}
     </div>
   );
 }
 
-function Columns({ data, cards, manage, onOpen, onQuick, onMove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
-  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
+function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
+  data: BoardData; cards: CardSummary[]; manage: boolean; isAdmin: boolean; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onAdd: (c: Column) => void;
   onReady: (c: CardSummary) => void; onShowDone: (c: Column) => void;
 }) {
   // Cópia de fila só muda de lugar dentro da própria fila; nenhum cartão entra numa fila arrastado.
   const cols = new Map(data.columns.map((c) => [c.id, c]));
   const canDrop = (d: CardSummary | null, colId: string) =>
-    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(colId)?.queue));
+    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(colId)?.queue && moveAllowed(data, d, colId, isAdmin)));
   // Ref além do estado: o navegador dispara dragover antes de o React redesenhar.
   const dragRef = useRef<CardSummary | null>(null);
   const overRef = useRef<{ col: string; before: string | null } | null>(null);
@@ -292,6 +292,7 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
           {c.labels.map((l) => <LabelChip key={l} name={l} />)}
         </div>
       )}
+      {c.stageApprovedColumnId && c.stageApprovedColumnId === c.columnId && <div className="tile-approved" title={`Aprovado por ${c.stageApprovedBy ?? '—'}: pode ir para a próxima etapa`}>✓ APROVADO · pode avançar</div>}
       {c.financeMissing && <div className="tile-alert" title={`Falta: ${c.financeMissing.join(' e ')}`}>⚠ SEM INFORMAÇÕES FINANCEIRAS</div>}
       <div className="tile-title">{c.title}</div>
       {(c.clientName || c.city || c.environments.length > 0) && (

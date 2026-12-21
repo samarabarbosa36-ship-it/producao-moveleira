@@ -7,13 +7,14 @@ import { ProjectSteps } from '../projects/Progress';
 import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
 import { Timeline, TimelineBar, TimelineDetails } from './Timeline';
+import StageApprove from './StageApprove';
 import { ServiceBox } from '../service/CardService';
 import { CardPortal } from './CardPortal';
 import { DinaboxPreview } from './DinaboxPreview';
 import { CANCEL_PENDING, FinanceBox, FinanceData, FinanceMissing } from './Finance';
 import { CancelledBanner, CancelProjectButton, CancelRequestBanner } from '../projects/CancelProject';
 import { ErrorBox, Loading } from '../ui';
-import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, WhatsAppNotify } from './common';
+import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, moveAllowed, WhatsAppNotify } from './common';
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 type Tab = 'dados' | 'financeiro' | 'producao' | 'checklists' | 'conversa';
@@ -63,6 +64,7 @@ type Full = {
   approval: Approval | null;
   column: { id: string; name: string; done: boolean; queue: boolean };
   sourceCardId: string | null; queueDoneAt: string | null;
+  stageApprovedColumnId: string | null; stageApprovedAt: string | null; stageApprovedBy: string | null;
   sourceCard: { id: string; number: number; title: string; column: { name: string } } | null;
   queueCopies: { id: string; number: number; queueDoneAt: string | null; archived: boolean; column: { id: string; name: string } }[];
   checklists: { id: string; name: string; items: Item[] }[];
@@ -90,7 +92,8 @@ function toForm(c: Full) {
 
 /** Cartão do projeto: dados da venda e do projeto, produção, checklists, anexos e conversa. */
 export default function CardModal({ id, board, onClose, onChanged, onOpen }: { id: string; board: BoardData; onClose: () => void; onChanged: () => void; onOpen?: (id: string) => void }) {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const isAdmin = me?.role === 'ADMIN';
   const manage = can('board.manage');
   const { data: c, setData, error, reload } = useLoad<Full>(() => api.get(`/board/cards/${id}`), [id]);
   const [f, setF] = useState<Record<string, any> | null>(null);
@@ -216,9 +219,12 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                     ? <button onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: false }))} title="Volta para a fila (não estava pronto)">Voltar para a fila</button>
                     : <button className="ok-solid" onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: true }))}>✓ Marcar como pronto</button>
                 )}
+                {manage && !c.sourceCardId && !c.cancelledAt && board.approveRule && (
+                  <StageApprove c={c} board={board} onApproved={(next) => { setData(next as Full); onChanged(); }} onMove={(columnId) => act(() => api.post(`/board/cards/${id}/move`, { columnId }))} />
+                )}
                 {manage && !c.sourceCardId && (
-                  <select value={c.columnId} onChange={(e) => act(() => api.post(`/board/cards/${id}/move`, { columnId: e.target.value }))} title="Mover para a etapa">
-                    {board.columns.filter((col) => !col.queue || col.id === c.columnId).map((col) => { const own = col.ownerIds.map((o) => people.get(o)?.name.split(' ')[0]).filter(Boolean); return <option key={col.id} value={col.id}>{col.name}{own.length ? ` (${own.join(', ')})` : ''}</option>; })}
+                  <select value={c.columnId} onChange={(e) => act(() => api.post(`/board/cards/${id}/move`, { columnId: e.target.value }))} title={board.approveRule ? 'Mover para a etapa (só para frente, depois de aprovar)' : 'Mover para a etapa'}>
+                    {board.columns.filter((col) => (!col.queue || col.id === c.columnId) && moveAllowed(board, c, col.id, isAdmin)).map((col) => { const own = col.ownerIds.map((o) => people.get(o)?.name.split(' ')[0]).filter(Boolean); return <option key={col.id} value={col.id}>{col.name}{own.length ? ` (${own.join(', ')})` : ''}</option>; })}
                   </select>
                 )}
                 {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}

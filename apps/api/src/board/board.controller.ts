@@ -10,6 +10,7 @@ import { BoardFinanceService } from './finance.service';
 import { BoardArchiveService } from './archive.service';
 import { TrelloFilesService } from './trello-files.service';
 import { TrelloSyncService } from './trello-sync.service';
+import { BoardStageApprovalService } from './stage-approval.service';
 
 const values = (me: AuthUser) => (me.permissions as string[]).includes('board.values');
 const fileName = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin1').toString('utf8') || 'arquivo').replace(/[\r\n"\\/]/g, '_').slice(0, 200);
@@ -22,6 +23,7 @@ export class BoardController {
     private readonly sync: TrelloSyncService,
     private readonly finance: BoardFinanceService,
     private readonly archive: BoardArchiveService,
+    private readonly stageApproval: BoardStageApprovalService,
   ) {}
 
   @Get()
@@ -177,7 +179,34 @@ export class BoardController {
   @Post('cards/:id/move')
   @RequirePermissions('board.manage')
   move(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
-    return this.svc.moveCard(id, str(body, 'columnId', { required: true })!, str(body, 'beforeId'), me.id);
+    return this.svc.moveCard(id, str(body, 'columnId', { required: true })!, str(body, 'beforeId'), me.id, me.role);
+  }
+
+  // ---------- Botão APROVAR (senha do quadro: só o administrador cria e troca) ----------
+
+  @Get('senha-aprovacao')
+  @RequirePermissions('board.view')
+  approveInfo() {
+    return this.stageApproval.info();
+  }
+
+  @Put('senha-aprovacao')
+  @RequirePermissions('users.manage')
+  approveSet(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.stageApproval.setPassword(body?.password, me.id);
+  }
+
+  @Delete('senha-aprovacao')
+  @RequirePermissions('users.manage')
+  approveRemove(@CurrentUser() me: AuthUser) {
+    return this.stageApproval.removePassword(me.id);
+  }
+
+  @Post('cards/:id/aprovar')
+  @RequirePermissions('board.manage')
+  async approveCard(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    await this.stageApproval.approve(id, body?.password, me.id);
+    return this.svc.card(id, values(me));
   }
 
   @Get('cards/:id/dinabox')

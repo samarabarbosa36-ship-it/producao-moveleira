@@ -12,6 +12,7 @@ export type CardSummary = {
   seller: { id: string; name: string } | null; designer: { id: string; name: string } | null;
   checkDone: number; checkTotal: number; _count: { comments: number; attachments: number };
   timeline?: import('./Timeline').Timeline | null;
+  stageApprovedColumnId?: string | null; stageApprovedAt?: string | null; stageApprovedBy?: string | null;
 };
 export type Priority = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
 export type BoardData = {
@@ -19,7 +20,23 @@ export type BoardData = {
   production: Record<string, { current: string; overall: number; late: boolean; projectId: string }>; meMemberId: string | null;
   autoStages: Record<string, string>; requiredFields: Record<string, string>;
   queueDone: Record<string, number>;
+  /** Senha de aprovação criada: o cartão só anda para frente depois do botão APROVAR, e não volta. */
+  approveRule?: boolean;
 };
+
+/**
+ * Pode mover o cartão para esta coluna? Com a regra de aprovação ligada: para frente só aprovado na etapa atual,
+ * para trás só o administrador. Mesma conta da API (colunas em ordem, sem filas separadas).
+ */
+export function moveAllowed(board: Pick<BoardData, 'columns' | 'approveRule'>, card: { columnId: string; sourceCardId: string | null; stageApprovedColumnId?: string | null }, toColumnId: string, isAdmin: boolean) {
+  if (card.columnId === toColumnId || !board.approveRule || card.sourceCardId) return true;
+  const order = board.columns.filter((c) => !c.queue).map((c) => c.id);
+  const from = order.indexOf(card.columnId);
+  const to = order.indexOf(toColumnId);
+  if (from < 0 || to < 0) return true;
+  if (to < from) return isAdmin;
+  return card.stageApprovedColumnId === card.columnId;
+}
 
 export type NotifyTarget = { id: string; name: string; phone: string | null; role: string };
 

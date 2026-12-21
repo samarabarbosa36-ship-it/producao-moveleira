@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { Avatar, BoardData, Column, Person } from './common';
@@ -36,6 +37,7 @@ export default function BoardSetup() {
         <div className="setup-grid">
           <Team data={data} act={act} />
           <div>
+            <ApprovePassword />
             <Columns data={data} act={act} />
             <TrelloImport onDone={(m) => act(async () => undefined, m)} />
             <TrelloFiles />
@@ -47,6 +49,61 @@ export default function BoardSetup() {
 }
 
 type Act = (fn: () => Promise<unknown>, ok?: string) => Promise<void>;
+
+type ApproveInfo = { active: boolean; updatedAt: string | null; updatedBy: string | null };
+
+/** Senha do botão APROVAR dos cartões. Todos veem se está ligada; só o administrador cria, troca ou desliga. */
+function ApprovePassword() {
+  const { can } = useAuth();
+  const admin = can('users.manage');
+  const st = useLoad<ApproveInfo>(() => api.get('/board/senha-aprovacao'), []);
+  const [edit, setEdit] = useState(false);
+  const [p1, setP1] = useState('');
+  const [p2, setP2] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const s = st.data;
+  async function save() {
+    if (p1 !== p2) return setErr('As duas senhas não são iguais.');
+    try {
+      st.setData(await api.put<ApproveInfo>('/board/senha-aprovacao', { password: p1 }));
+      setEdit(false); setP1(''); setP2(''); setErr(null);
+      setMsg('Senha salva. Passe a senha só para quem pode aprovar.');
+    } catch (e) { setErr((e as Error).message); }
+  }
+  async function remove() {
+    if (!window.confirm('Desligar a senha de aprovação? Os cartões voltam a andar livremente (para frente e para trás).')) return;
+    try { st.setData(await api.del<ApproveInfo>('/board/senha-aprovacao')); setMsg(null); setErr(null); } catch (e) { setErr((e as Error).message); }
+  }
+  return (
+    <div className="panel">
+      <h2>Botão APROVAR dos cartões</h2>
+      <p className="small muted">Com a senha criada, cada cartão mostra o botão verde <strong>APROVAR</strong>. Quem sabe a senha aprova, e só então o cartão pode ir para a próxima etapa. O cartão <strong>não volta</strong> para etapas anteriores (só o administrador consegue voltar, para corrigir engano). Sem senha, o quadro funciona como antes.</p>
+      {err && <div className="alert err">{err}</div>}
+      {msg && <div className="alert ok">{msg}</div>}
+      {s && !edit && (
+        <p className="small">
+          {s.active
+            ? <>✅ <strong>Ligado.</strong> Senha criada{s.updatedBy ? ` por ${s.updatedBy}` : ''}{s.updatedAt ? ` em ${new Date(s.updatedAt).toLocaleDateString('pt-BR')}` : ''}.</>
+            : <>Desligado: ainda não há senha.</>}
+          {admin && <> <button className="link" onClick={() => { setEdit(true); setMsg(null); }}>{s.active ? 'trocar a senha' : 'criar a senha'}</button>{s.active && <> · <button className="link" onClick={remove}>desligar</button></>}</>}
+          {!admin && <span className="muted"> Só o administrador cria ou troca a senha.</span>}
+        </p>
+      )}
+      {admin && edit && (
+        <div>
+          <label className="f">Nova senha<input type="password" value={p1} onChange={(e) => setP1(e.target.value)} autoComplete="new-password" /></label>
+          <label className="f">Repita a senha<input type="password" value={p2} onChange={(e) => setP2(e.target.value)} autoComplete="new-password" onKeyDown={(e) => e.key === 'Enter' && p1 && save()} /></label>
+          <div className="row" style={{ gap: 6, marginTop: 8 }}>
+            <button className="primary" disabled={p1.length < 4 || !p2} onClick={save}>Salvar senha</button>
+            <button onClick={() => { setEdit(false); setP1(''); setP2(''); setErr(null); }}>Cancelar</button>
+          </div>
+          <p className="muted small" style={{ margin: '6px 0 0' }}>Pelo menos 4 caracteres. A senha fica guardada embaralhada (ninguém consegue ver depois, nem o administrador).</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Team({ data, act }: { data: BoardData; act: Act }) {
   const [edit, setEdit] = useState<Person | 'new' | null>(null);

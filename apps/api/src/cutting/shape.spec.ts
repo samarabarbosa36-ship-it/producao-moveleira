@@ -37,6 +37,15 @@ describe('Formato real da peça', () => {
     expect(s).not.toBeNull();
     expect(s.removedArea).toBeCloseTo(756 * 1530, 0);
     expect(s.ops).toEqual([0]);
+    // Contorno desenhando a peça inteira em L (passa pelas bordas, cantos chanfrados): a peça é o que fica dentro.
+    const whole = [[-0.3, 1], [-0.3, 200.9], [64, 200.9], [65, 199.9], [65, 48.6], [66, 47.6], [140.9, 47.6], [140.9, 1], [139.9, -0.3], [1, -0.3], [-0.3, 1]].map(([x, y]) => ({ x, y }));
+    const w = pieceShape(2006, 1406, 18, { A: [{ t: 'C1', z: 1.8, steps: whole }] })!;
+    expect(w).not.toBeNull();
+    expect(w.removedArea).toBeGreaterThan(756 * 1530);
+    expect(w.removedArea).toBeLessThan(756 * 1530 + 1000);
+    // Contorno em volta da peça retangular inteira: continua retângulo.
+    const rect = [[-0.3, -0.3], [140.9, -0.3], [140.9, 200.9], [-0.3, 200.9], [-0.3, -0.3]].map(([x, y]) => ({ x, y }));
+    expect(pieceShape(2006, 1406, 18, { A: [{ t: 'C1', z: 1.8, steps: rect }] })).toBeNull();
     // O mesmo recorte por dentro da peça (furo) e um entalhe pequeno de muxarabi na borda não mudam nada.
     const hole = [[30, 30], [60, 30], [60, 60], [30, 60], [30, 30]].map(([x, y]) => ({ x, y }));
     expect(pieceShape(2006, 1406, 18, { A: [{ t: 'C1', z: 1.8, steps: hole }] })).toBeNull();

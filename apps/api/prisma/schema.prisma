@@ -574,7 +574,8 @@ model Machine {
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
-  tools Tool[]
+  tools        Tool[]
+  maintenances MaintenancePlan[]
 }
 
 model Tool {
@@ -1886,4 +1887,38 @@ model CommissionClose {
   createdAt   DateTime   @default(now())
 
   @@unique([sellerId, month])
+}
+
+// ---------- Manutenção preventiva ----------
+
+// Tarefa de manutenção de uma máquina (CNC, coladeira...): a cada N dias, N chapas cortadas ou N peças fitadas.
+model MaintenancePlan {
+  id         String           @id @default(uuid())
+  machineId  String?
+  machine    Machine?         @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  // Nome do equipamento (quando não é uma máquina cadastrada, ex.: compressor, coladeira).
+  equipment  String
+  task       String
+  every      Int
+  unit       String // DIAS, CHAPAS, PECAS_FITAGEM
+  lastDoneAt DateTime?
+  notes      String?
+  active     Boolean          @default(true)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  logs       MaintenanceLog[]
+}
+
+model MaintenanceLog {
+  id        String          @id @default(uuid())
+  planId    String
+  plan      MaintenancePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  doneAt    DateTime
+  userId    String
+  userName  String
+  note      String?
+  cost      Decimal?        @db.Decimal(12, 2)
+  createdAt DateTime        @default(now())
+
+  @@index([planId, doneAt])
 }

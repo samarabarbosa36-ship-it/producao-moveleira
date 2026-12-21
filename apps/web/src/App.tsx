@@ -97,6 +97,7 @@ const Profile = lazyPage(() => import('./pages/Profile'));
 const Funnel = lazyPage(() => import('./crm/Funnel'));
 const Clients = lazyPage(() => import('./crm/Clients'));
 const ClientDetail = lazyPage(() => import('./crm/ClientDetail'));
+const Conversations = lazyPage(() => import('./crm/Chat'));
 const FollowUps = lazyPage(() => import('./crm/FollowUps'));
 const Agenda = lazyPage(() => import('./agenda/Agenda'));
 const MyAgenda = lazyPage(() => import('./agenda/Agenda').then((x) => ({ default: x.MyAgenda })));
@@ -133,7 +134,7 @@ const ROLE_LABEL: Record<string, string> = {
 const NAV_ICON: Record<string, string> = {
   '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/comissoes': '🤝', '/fluxo-caixa': '📈', '/resultados': '⚖️',
   '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
-  '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
+  '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/crm/conversas': '💬', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
   '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
   '/': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
@@ -299,6 +300,7 @@ export default function App() {
       ['/crm', 'Funil de atendimento', can('crm.view')],
       ['/crm/retornos', 'Meus retornos', can('crm.view')],
       ['/crm/clientes', 'Clientes', can('crm.view')],
+      ['/crm/conversas', 'Conversas', can('crm.view')],
       ['/medicao', 'Medição', can('board.manage')],
       ['/orcamentos', 'Orçamentos', can('crm.view') && can('board.values')],
       ['/assistencia', 'Assistência', can('service.view')],
@@ -514,6 +516,7 @@ export default function App() {
           <Route path="/crm" element={<CompanyGate><Funnel /></CompanyGate>} />
           <Route path="/crm/clientes" element={<CompanyGate><Clients /></CompanyGate>} />
           <Route path="/crm/clientes/:id" element={<CompanyGate><ClientDetail /></CompanyGate>} />
+          <Route path="/crm/conversas" element={<CompanyGate><Conversations /></CompanyGate>} />
           <Route path="/crm/retornos" element={<CompanyGate><FollowUps /></CompanyGate>} />
           <Route path="/agenda" element={<Agenda />} />
           <Route path="/agenda/minha" element={<MyAgenda />} />

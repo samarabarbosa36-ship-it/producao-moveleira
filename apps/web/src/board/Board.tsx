@@ -158,7 +158,7 @@ export default function Board() {
             {view === 'colunas' && (
               <select value="" onChange={(e) => { const v = e.target.value; setJumpTo(null); setTimeout(() => setJumpTo(v), 0); }} title="Ir direto para uma etapa" style={{ maxWidth: 240 }}>
                 <option value="">Ir para a etapa…</option>
-                {data.columns.map((c) => <option key={c.id} value={c.id}>{c.name} ({cards.filter((x) => x.columnId === c.id).length})</option>)}
+                {data.columns.map((c) => <option key={c.id} value={c.id}>{c.phase ? `${c.phase.replace(/^ETAPA DE /, '')} › ` : ''}{c.name} ({cards.filter((x) => x.columnId === c.id).length})</option>)}
               </select>
             )}
             <span className="muted small">{cards.length} projetos · arraste o fundo ou use a roda do mouse para andar para os lados</span>
@@ -207,6 +207,10 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAd
   const team = new Map(data.team.map((p) => [p.id, p]));
   // Próxima etapa de cada coluna (para o botão "Mover ➜" do cartão aprovado).
   const flow = data.columns.filter((c) => !c.queue && !c.lost);
+  // Fases (ETAPA DE VENDA, EXECUTIVO...): cada fase tem uma cor; linha pontilhada onde a fase muda.
+  const phaseIdx = new Map<string, number>();
+  data.columns.forEach((c) => { if (c.phase && !phaseIdx.has(c.phase)) phaseIdx.set(c.phase, phaseIdx.size); });
+  let lastPhase: string | null | undefined;
   const nextOf = new Map(flow.map((c, i) => [c.id, flow[i + 1] ?? null] as const));
   const drop = (e: DragEvent, col: string) => {
     e.preventDefault();
@@ -224,14 +228,19 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAd
         const doneCount = col.queue ? data.queueDone?.[col.id] ?? 0 : 0;
         if (hideEmpty && !list.length && !drag && !doneCount) return null;
         const owners = col.ownerIds.map((id) => team.get(id)).filter((p): p is Person => !!p);
+        const phase = col.phase ?? null;
+        const phaseStart = lastPhase !== undefined && phase !== lastPhase;
+        lastPhase = phase;
+        const ph = phase ? ` ph-${phaseIdx.get(phase)! % 6}` : '';
         return (
           <section
             key={col.id}
             data-col={col.id}
-            className={`board-col${col.done ? ' done' : ''}${col.queue ? ' queue' : ''}${over?.col === col.id ? ' over' : ''}`}
+            className={`board-col${ph}${phaseStart ? ' phase-start' : ''}${col.done ? ' done' : ''}${col.queue ? ' queue' : ''}${over?.col === col.id ? ' over' : ''}`}
             onDragOver={(e) => { if (!canDrop(dragRef.current, col.id)) return; e.preventDefault(); if (overRef.current?.col !== col.id) setOver({ col: col.id, before: null }); }}
             onDrop={(e) => drop(e, col.id)}
           >
+            {phase && <div className="col-phase" title={phase}>{phase}</div>}
             <header>
               <div className="col-title">
                 <span>{col.name}</span>

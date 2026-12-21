@@ -1084,6 +1084,8 @@ model BoardColumn {
   maxDays    Int?
   // Sair desta coluna para a direita exige o botão APROVAR (senha do quadro). Do GCODE em diante: livre.
   approval   Boolean  @default(false)
+  // Fase do quadro (ETAPA DE VENDA, ETAPA DE EXECUTIVO...): colunas seguidas com a mesma fase ficam juntas, com título e cor.
+  phase      String?
   // Entrar nesta coluna (ou em qualquer uma depois dela) = venda fechada: o cartão ganha a data da venda.
   sale       Boolean  @default(false)
   // Coluna de perdidos/declinados: não conta como negociação nem venda.

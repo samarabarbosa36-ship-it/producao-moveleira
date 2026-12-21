@@ -153,11 +153,13 @@ export class ApprovalsService {
       const need = r4(it.quantity - it.taken);
       if (need <= 0) { it.missing = 0; continue; }
       await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${it.productId} FOR UPDATE`;
-      const p = await tx.product.findUnique({ where: { id: it.productId }, select: { stock: true, reserved: true } });
+      const p = await tx.product.findUnique({ where: { id: it.productId }, select: { stock: true, reserved: true, cost: true } });
       const available = p ? Number(p.stock) - Number(p.reserved) : 0;
       const take = r4(Math.max(0, Math.min(need, available)));
       if (take > 0) {
-        await this.stock.apply(tx, { productId: it.productId, type: 'SAIDA', quantity: take, document: `Projeto ${projectCode}`, note }, userId);
+        // Custo do dia da baixa (última entrada) fica gravado: é o custo real do projeto (Custo real × orçado).
+        const unitCost = p?.cost != null ? Number(p.cost) : it.unitCost ?? null;
+        await this.stock.apply(tx, { productId: it.productId, type: 'SAIDA', quantity: take, unitCost, document: `Projeto ${projectCode}`, note }, userId);
         it.taken = r4(it.taken + take);
       }
       it.missing = r4(it.quantity - it.taken);

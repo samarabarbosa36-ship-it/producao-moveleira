@@ -1170,6 +1170,7 @@ model BoardCard {
   payments       CardPayment[]
   quotes         Quote[]
   cancelRequests ProjectCancelRequest[]
+  costs          ProjectCost[]
 
   @@index([columnId, position])
   @@index([completedAt])
@@ -1808,4 +1809,21 @@ model PushSubscription {
   lastOkAt  DateTime?
 
   @@index([userId])
+}
+
+// ---------- Custo real × orçado ----------
+
+// Custo do projeto lançado à mão (mão de obra, frete, montador terceirizado, comissão, outros). O material vem sozinho das baixas do estoque.
+model ProjectCost {
+  id          String    @id @default(uuid())
+  cardId      String
+  card        BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  date        DateTime  @db.Date
+  category    String // Mão de obra, Frete, Montagem terceirizada, Comissão, Material extra, Outros
+  description String
+  amount      Decimal   @db.Decimal(14, 2)
+  createdById String
+  createdAt   DateTime  @default(now())
+
+  @@index([cardId])
 }

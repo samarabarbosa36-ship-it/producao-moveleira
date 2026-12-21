@@ -111,6 +111,7 @@ const Purchases = lazyPage(() => import('./purchases/Purchases'));
 const PurchaseOrderPage = lazyPage(() => import('./purchases/PurchaseOrder'));
 const Suppliers = lazyPage(() => import('./purchases/Suppliers'));
 const Payables = lazyPage(() => import('./payables/Payables'));
+const Results = lazyPage(() => import('./gestao/Results'));
 const Quotes = lazyPage(() => import('./quotes/Quotes'));
 const QuoteMd = lazyPage(() => import('./quotes/md/QuoteMd'));
 const TvPanel = lazyPage(() => import('./tv/TvPanel'));
@@ -125,7 +126,7 @@ const ROLE_LABEL: Record<string, string> = {
 
 // Visual fácil: ícone grande em cada item do menu e telas pouco usadas guardadas em "Mais opções".
 const NAV_ICON: Record<string, string> = {
-  '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊',
+  '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/resultados': '⚖️',
   '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
   '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
@@ -277,6 +278,7 @@ export default function App() {
       ['/quadro/avisos', 'Meus avisos', can('board.view')],
       ['/quadro/vendas', 'Painel de vendas', can('board.values')],
       ['/contas-pagar', 'Contas a pagar', can('payables.view')],
+      ['/resultados', 'Custo real × orçado', can('results.view')],
       ['/relatorios', 'Relatórios do mês', can('board.values') || can('lots.view')],
       ['/agenda', 'Entregas e montagens', can('agenda.view')],
       ['/agenda/minha', 'Minha agenda', can('agenda.view')],
@@ -479,6 +481,7 @@ export default function App() {
           <Route path="/acompanhamento" element={<ProgressList />} />
           <Route path="/gestao" element={<Overview />} />
           <Route path="/relatorios" element={<Reports />} />
+          <Route path="/resultados" element={<Results />} />
           <Route path="/compras" element={<Purchases />} />
           <Route path="/compras/:id" element={<PurchaseOrderPage />} />
           <Route path="/fornecedores" element={<Suppliers />} />

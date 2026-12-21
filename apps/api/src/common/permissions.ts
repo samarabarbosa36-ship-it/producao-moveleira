@@ -49,6 +49,8 @@ export const PERMISSIONS = {
   'purchases.manage': 'Cadastrar fornecedores, fazer, enviar, receber e cancelar pedidos de compra',
   'payables.view': 'Ver contas a pagar e o que saiu no relatório financeiro (só Administrador por padrão)',
   'payables.manage': 'Lançar, pagar, alterar e cancelar contas a pagar',
+  'results.view': 'Ver o custo real × orçado e a margem de cada projeto (só Administrador por padrão)',
+  'results.manage': 'Lançar custos do projeto à mão (mão de obra, frete, terceirizado...)',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;

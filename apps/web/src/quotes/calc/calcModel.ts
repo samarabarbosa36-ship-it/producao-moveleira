@@ -1,3 +1,5 @@
+import { corteDe, geoEstr, type Estr } from './estr';
+
 /**
  * Calculadora de orçamento por módulos (sem projeto no Dinabox).
  * O vendedor monta o ambiente com módulos prontos e medidas; aqui viram peças, chapas, fita e ferragens,
@@ -60,6 +62,8 @@ export type Mod = {
   ferr?: Partial<Record<PrecoKey, string>>;
   /** Rodapé de madeira maciça fitada (módulos de chão, no lugar de pés): altura (mm), sem = não leva; e/d = rodapé também na lateral. */
   rodape?: Rodape;
+  /** Montado peça por peça no editor (caixa + vãos + frentes). Quando existe, portas/gavetas/prateleiras/divisões não valem. */
+  estr?: Estr;
 };
 export type Rodape = { sem?: boolean; alt?: number; e?: boolean; d?: boolean };
 export const RODAPE0 = 100;
@@ -198,8 +202,9 @@ export function nMod(tipo: ModTipo): Mod {
 // ---------- Peças ----------
 
 /** mat: 'int' = caixa, 'ext' = frentes/acabamento. fita = metros de borda da peça. */
-export type Peca = { mod: string; nome: string; mat: 'int' | 'ext' | 'fundo'; c: number; l: number; q: number; fita: number; esp?: number };
-export type Ferr = { k: PrecoKey; q: number };
+export type Peca = { mod: string; nome: string; mat: 'int' | 'ext' | 'fundo'; c: number; l: number; q: number; fita: number; esp?: number; matId?: string };
+/** prod = modelo escolhido na própria peça (editor peça por peça); vale antes do do módulo. */
+export type Ferr = { k: PrecoKey; q: number; prod?: string };
 
 const GAV_ALT = 180; // altura da frente de gaveta quando o módulo também tem portas
 const FOLGA = 4; // folga das frentes (mm)
@@ -223,6 +228,41 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   if (m.tipo === 'prateleira') { add('Prateleira', 'ext', L, P, 1, [L]); fer('suporte', 4); return { p, f, fundoM2 }; }
   if (m.tipo === 'tampo') { add('Tampo', 'ext', L, P, 1, [L, P, P]); return { p, f, fundoM2 }; }
 
+  // Rodapé de madeira maciça fitada na frente (e nas laterais marcadas), em metros, e tamponamento:
+  // chapa do acabamento por fora, cobrindo também a frente (fundo + 18 mm)
+  const extras = () => {
+    if (rod) fer('rodape', (L + tampW(m) + ((m.rodape?.e ? 1 : 0) + (m.rodape?.d ? 1 : 0)) * P) / 1000);
+    const tp = m.tamp;
+    if (tp) {
+      const pf = P + 18, tw = L + tampW(m);
+      const nl = (tp.e ? 1 : 0) + (tp.d ? 1 : 0);
+      add('Tamponamento lateral', 'ext', A0, pf, nl, [A0, A0, pf, pf]);
+      add('Tamponamento superior', 'ext', tw, pf, tp.c ? 1 : 0, [tw, tw, pf, pf]);
+      add('Tamponamento inferior', 'ext', tw, pf, tp.b && tampBaixoOk(m) ? 1 : 0, [tw, tw, pf, pf]);
+    }
+  };
+
+  // Montado peça por peça (editor por vãos): as peças saem da estrutura.
+  if (m.estr && CAIXA.includes(m.tipo)) {
+    const ge = geoEstr(m, T);
+    const grp = new Map<string, number>();
+    for (const x of ge.partes) {
+      if (x.tubo) continue;
+      const { c, l } = corteDe(x);
+      const fita = x.fita.reduce((s2, v) => s2 + v, 0);
+      const k = `${x.nome}|${x.mat}|${c}|${l}|${x.esp ?? ''}|${x.matId ?? ''}|${fita}`;
+      const i = grp.get(k);
+      if (i != null) { p[i].q += 1; continue; }
+      grp.set(k, p.length);
+      const n0 = p.length;
+      add(x.nome, x.mat, c, l, 1, x.fita);
+      if (p.length > n0) { if (x.esp) p[n0].esp = x.esp; if (x.matId) p[n0].matId = x.matId; }
+    }
+    ge.ferr.forEach((x) => f.push(x));
+    extras();
+    return { p, f, fundoM2 };
+  }
+
   // Caixa
   const vao = L - 2 * T;
   add('Lateral', 'int', A, P, 2, [A]);
@@ -233,19 +273,8 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   add('Prateleira', 'int', vao, P - 20, m.prateleiras, [vao]);
   fer('suporte', 4 * m.prateleiras);
   add('Divisão', 'int', A - 2 * T, P - 20, m.divisoes, [A - 2 * T]);
-  // Rodapé de madeira maciça fitada na frente (e nas laterais marcadas), em metros
-  if (rod) fer('rodape', (L + tampW(m) + ((m.rodape?.e ? 1 : 0) + (m.rodape?.d ? 1 : 0)) * P) / 1000);
   if (m.tipo === 'roupeiro') f.push({ k: 'cabideiro', q: vao / 1000 });
-
-  // Tamponamento: chapa do acabamento por fora, cobrindo também a frente (fundo + 18 mm)
-  const tp = m.tamp;
-  if (tp) {
-    const pf = P + 18, tw = L + tampW(m);
-    const nl = (tp.e ? 1 : 0) + (tp.d ? 1 : 0);
-    add('Tamponamento lateral', 'ext', A0, pf, nl, [A0, A0, pf, pf]);
-    add('Tamponamento superior', 'ext', tw, pf, tp.c ? 1 : 0, [tw, tw, pf, pf]);
-    add('Tamponamento inferior', 'ext', tw, pf, tp.b && tampBaixoOk(m) ? 1 : 0, [tw, tw, pf, pf]);
-  }
+  extras();
 
   // Gavetas: sozinhas ocupam a altura toda; com portas, ficam embaixo com 180 mm cada.
   const g = Math.max(0, m.gavetas);
@@ -350,7 +379,7 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
     const r = pecas(m, esp);
     r.p.forEach((x) => allP.push({ ...x, q: x.q * q }));
     r.f.forEach((x) => {
-      const pr = ferrDe(x.k, m, a, cfg, precos.products);
+      const pr = (x.prod ? precos.products.find((y) => y.id === x.prod) : undefined) ?? ferrDe(x.k, m, a, cfg, precos.products);
       const key = `${x.k}|${pr?.id ?? ''}`;
       const cur = ferr.get(key) ?? { k: x.k, pr, q: 0 };
       cur.q += x.q * q;
@@ -359,14 +388,14 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   }
   // Chapas por material (caixa, frentes e fundo de cada espessura); mesmo material soma numa conta só.
   const grupos = new Map<string, { m?: MatPrice; area: number; fita: number; quem: Set<string>; esp?: number }>();
-  const porPeca = (x: Peca) => (x.mat === 'int' ? mi : x.mat === 'ext' ? me : matFundoDe(x.esp || FUNDO0, a, cfg, mats, mi));
+  const porPeca = (x: Peca) => (x.matId && mats.some((y) => y.id === x.matId) ? mats.find((y) => y.id === x.matId) : x.mat === 'int' ? mi : x.mat === 'ext' ? me : matFundoDe(x.esp || FUNDO0, a, cfg, mats, mi));
   for (const x of allP) {
     const m = porPeca(x);
     const key = m?.id ?? `sem-${x.mat}-${x.esp ?? ''}`;
     const g = grupos.get(key) ?? { m, area: 0, fita: 0, quem: new Set<string>(), esp: x.esp };
     g.area += (x.c * x.l * x.q) / 1e6;
     g.fita += x.fita * x.q;
-    g.quem.add(x.mat === 'int' ? 'caixa' : x.mat === 'ext' ? 'frentes' : `fundo ${x.esp ?? FUNDO0} mm`);
+    g.quem.add(x.matId ? 'peças escolhidas' : x.mat === 'int' ? 'caixa' : x.mat === 'ext' ? 'frentes' : `fundo ${x.esp ?? FUNDO0} mm`);
     grupos.set(key, g);
   }
   const sheetM2 = (m?: MatPrice) => (m ? (m.sheetLengthMm * m.sheetWidthMm) / 1e6 : 2.75 * 1.84);

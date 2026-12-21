@@ -2417,3 +2417,24 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .chat-list-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .chat-list-prev { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 @media (max-width: 900px) { .chat-split { grid-template-columns: 1fr; } .chat-list { max-height: 260px; } }
+
+/* Fases do quadro (21/12): título, cor e linha pontilhada entre ETAPA DE VENDA, EXECUTIVO, PRODUÇÃO, MONTAGEM... */
+.board-col { --ph: #64748b; --ph-bg: var(--dk-bg-eceef2, #eceef2); --ph-tile: var(--dk-bg-fff, #fff); }
+.board-col.ph-0 { --ph: #2563eb; --ph-bg: #e3ecfc; --ph-tile: #f7faff; }
+.board-col.ph-1 { --ph: #7c3aed; --ph-bg: #ede5fb; --ph-tile: #fbf8ff; }
+.board-col.ph-2 { --ph: #c2410c; --ph-bg: #fbe9da; --ph-tile: #fffaf5; }
+.board-col.ph-3 { --ph: #15803d; --ph-bg: #dff2e5; --ph-tile: #f6fcf8; }
+.board-col.ph-4 { --ph: #0e7490; --ph-bg: #dcf0f4; --ph-tile: #f5fbfc; }
+.board-col.ph-5 { --ph: #be185d; --ph-bg: #fbe4ee; --ph-tile: #fff7fa; }
+.board-col[class*=" ph-"]:not(.done):not(.lost):not(.queue):not(.over) { background: var(--ph-bg); }
+.board-col[class*=" ph-"] .tile { background: var(--ph-tile); }
+.col-phase { background: var(--ph); color: #fff; font-weight: 800; font-size: calc(12px * var(--fs)); letter-spacing: .08em; text-align: center; padding: 5px 8px; border-radius: 10px 10px 0 0; margin: -2px -2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-col.phase-start { position: relative; margin-left: 22px; }
+.board-col.phase-start::before { content: ''; position: absolute; left: -20px; top: 0; bottom: 0; border-left: 3px dashed #94a3b8; }
+:root[data-theme="dark"] .board-col.ph-0 { --ph: #3b82f6; --ph-bg: #142340; --ph-tile: #1d2c4a; }
+:root[data-theme="dark"] .board-col.ph-1 { --ph: #8b5cf6; --ph-bg: #221a3a; --ph-tile: #2b2347; }
+:root[data-theme="dark"] .board-col.ph-2 { --ph: #ea580c; --ph-bg: #2d1c12; --ph-tile: #3a271b; }
+:root[data-theme="dark"] .board-col.ph-3 { --ph: #16a34a; --ph-bg: #11261b; --ph-tile: #1a3326; }
+:root[data-theme="dark"] .board-col.ph-4 { --ph: #0891b2; --ph-bg: #10262d; --ph-tile: #18333b; }
+:root[data-theme="dark"] .board-col.ph-5 { --ph: #db2777; --ph-bg: #2c1421; --ph-tile: #3a1d2c; }
+:root[data-theme="dark"] .board-col.phase-start::before { border-left-color: #64748b; }

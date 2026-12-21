@@ -567,7 +567,7 @@ export class BoardService {
     return this.prisma.boardColumn.create({
       data: {
         name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds, color: body?.color || null, autoStages: auto, required, maxDays,
-        sale: !queue && body?.sale === true, lost: !queue && body?.lost === true, queue, approval: !queue && body?.approval === true, ...(queue ? { done: false } : {}),
+        sale: !queue && body?.sale === true, lost: !queue && body?.lost === true, queue, approval: !queue && body?.approval === true, phase: this.phase(body?.phase) ?? null, ...(queue ? { done: false } : {}),
       },
     });
   }
@@ -599,6 +599,12 @@ export class BoardService {
     return list;
   }
 
+  /** Nome da fase do quadro (vazio = sem fase). */
+  private phase(v: unknown) {
+    const t = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+    return t ? t.toUpperCase() : undefined;
+  }
+
   private maxDays(v: unknown) {
     if (v === undefined) return undefined;
     if (v === null || v === '') return null;
@@ -620,6 +626,7 @@ export class BoardService {
     if (typeof body?.done === 'boolean') data.done = body.done;
     if (typeof body?.lost === 'boolean') data.lost = body.lost;
     if (typeof body?.approval === 'boolean') data.approval = body.approval;
+    if ('phase' in (body ?? {})) data.phase = this.phase(body.phase) ?? null;
     if (typeof body?.sale === 'boolean') {
       // Só uma coluna marca a venda.
       if (body.sale) await this.prisma.boardColumn.updateMany({ where: { sale: true, id: { not: id } }, data: { sale: false } });

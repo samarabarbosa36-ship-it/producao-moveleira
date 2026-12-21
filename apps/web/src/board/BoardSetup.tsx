@@ -230,7 +230,7 @@ function Columns({ data, act }: { data: BoardData; act: Act }) {
                 <button className="link" disabled={i === data.columns.length - 1} onClick={() => moveCol(i, 1)} aria-label="Descer">▼</button>
               </td>
               <td className="clickable" onClick={() => setEdit(c)}>
-                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}{c.sale && <span className="badge ok">💰 venda fechada</span>}{c.lost && <span className="badge">perdidos</span>}{c.queue && <span className="badge ok">fila separada</span>}{c.approval && <span className="badge ok">✓ precisa de APROVAR</span>}
+                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}{c.sale && <span className="badge ok">💰 venda fechada</span>}{c.lost && <span className="badge">perdidos</span>}{c.queue && <span className="badge ok">fila separada</span>}{c.approval && <span className="badge ok">✓ precisa de APROVAR</span>}{c.phase && <span className="badge">{c.phase}</span>}
                 <div className="muted small">{c.ownerIds.map((id) => team.get(id)?.name).filter(Boolean).join(', ') || 'sem responsável'}</div>
                 {(c.autoStages.length > 0 || c.required.length > 0 || c.maxDays != null) && (
                   <div className="small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
@@ -258,13 +258,14 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
   const [sale, setSale] = useState(col?.sale ?? false);
   const [lost, setLost] = useState(col?.lost ?? false);
   const [approval, setApproval] = useState(col?.approval ?? false);
+  const [phase, setPhase] = useState(col?.phase ?? '');
   const [queue, setQueue] = useState(col?.queue ?? false);
   const [auto, setAuto] = useState<string[]>(col?.autoStages ?? []);
   const [required, setRequired] = useState<string[]>(col?.required ?? []);
   const [maxDays, setMaxDays] = useState(col?.maxDays != null ? String(col.maxDays) : '');
   const toggle = (list: string[], set: (v: string[]) => void, k: string, on: boolean) => set(on ? [...list, k] : list.filter((x) => x !== k));
   const usedBy = (stage: string) => (queue ? undefined : data.columns.find((c) => c.id !== col?.id && !c.queue && c.autoStages.includes(stage))?.name);
-  const body = { name, ownerIds: owners, done: !queue && done, sale: !queue && sale, lost: !queue && lost, approval: !queue && approval, queue, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
+  const body = { name, ownerIds: owners, done: !queue && done, sale: !queue && sale, lost: !queue && lost, approval: !queue && approval, phase: phase.trim() || null, queue, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
   const save = () => act(() => (col ? api.patch(`/board/columns/${col.id}`, body) : api.post('/board/columns', body))).then(onClose);
   return (
     <Modal title={col ? `Coluna "${col.name}"` : 'Nova coluna'} onClose={onClose}
@@ -273,6 +274,10 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
         <button onClick={onClose}>Cancelar</button><button className="primary" disabled={!name.trim()} onClick={save}>Salvar</button>
       </>}>
       <label className="f">Nome<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="f">Fase do quadro <span className="muted small">(título e cor; colunas seguidas com a mesma fase ficam juntas)</span>
+        <input list="fases-quadro" value={phase} onChange={(e) => setPhase(e.target.value)} placeholder="ex.: ETAPA DE PRODUÇÃO" />
+        <datalist id="fases-quadro">{[...new Set(data.columns.map((c) => c.phase).filter(Boolean))].map((p) => <option key={p!} value={p!} />)}</datalist>
+      </label>
       <p className="small muted" style={{ marginBottom: 4 }}>Responsáveis pela etapa</p>
       <div className="fn-grid">
         {team.filter((p) => p.active || owners.includes(p.id)).map((p) => (

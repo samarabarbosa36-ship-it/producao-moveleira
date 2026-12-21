@@ -15,7 +15,7 @@ type Toast = { people: NotifyTarget[]; text: string; cardId: string };
 
 /** Quadro de projetos (comercial e projetistas), em colunas como o Trello, com a cara da Paracatu. */
 export default function Board() {
-  const { can, me } = useAuth();
+  const { can } = useAuth();
   const { data, setData, error, loading, reload } = useLoad<BoardData>(() => api.get('/board'), []);
   const [params, setParams] = useSearchParams();
   const open = params.get('cartao');
@@ -161,7 +161,7 @@ export default function Board() {
             <span className="muted small">{cards.length} projetos · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} isAdmin={me?.role === 'ADMIN'} onOpen={setOpen} onQuick={setQuick} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
               onReady={ready} onShowDone={setShowDone} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
@@ -181,15 +181,15 @@ export default function Board() {
   );
 }
 
-function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
-  data: BoardData; cards: CardSummary[]; manage: boolean; isAdmin: boolean; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
+function Columns({ data, cards, manage, onOpen, onQuick, onMove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
+  data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onAdd: (c: Column) => void;
   onReady: (c: CardSummary) => void; onShowDone: (c: Column) => void;
 }) {
   // Cópia de fila só muda de lugar dentro da própria fila; nenhum cartão entra numa fila arrastado.
   const cols = new Map(data.columns.map((c) => [c.id, c]));
   const canDrop = (d: CardSummary | null, colId: string) =>
-    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(colId)?.queue && moveAllowed(data, d, colId, isAdmin)));
+    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(colId)?.queue && moveAllowed(data, d, colId)));
   // Ref além do estado: o navegador dispara dragover antes de o React redesenhar.
   const dragRef = useRef<CardSummary | null>(null);
   const overRef = useRef<{ col: string; before: string | null } | null>(null);

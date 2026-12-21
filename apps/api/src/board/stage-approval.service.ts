@@ -12,8 +12,8 @@ type MoveRule = { id: string; columnId: string; sourceCardId: string | null; sta
 
 /**
  * Botão verde APROVAR do cartão. Com a senha do quadro (só o administrador cria e troca) o cartão fica liberado
- * para andar para frente. Enquanto a senha existe, o cartão nunca volta para uma etapa anterior (só o administrador
- * pode voltar, para corrigir engano). Sem senha criada, o quadro funciona como antes.
+ * para andar para frente (para a direita). Enquanto a senha existe, ninguém volta o cartão para uma etapa anterior,
+ * nem o administrador (para corrigir engano, ele desliga a senha, move e cria de novo). Sem senha, funciona como antes.
  */
 @Injectable()
 export class BoardStageApprovalService {
@@ -90,18 +90,15 @@ export class BoardStageApprovalService {
 
   /**
    * Regra de movimento entre colunas. Chamada só quando o cartão muda de coluna, por uma pessoa.
-   * Para frente: só aprovado. Para trás: só o administrador.
+   * Para frente: só aprovado. Para trás: ninguém.
    */
-  async checkMove(card: MoveRule, toColumnId: string, role: string | undefined) {
+  async checkMove(card: MoveRule, toColumnId: string) {
     if (card.sourceCardId || !(await this.active())) return;
     const cols = await this.prisma.boardColumn.findMany({ where: { archived: false, queue: false }, orderBy: { position: 'asc' }, select: { id: true } });
     const from = cols.findIndex((c) => c.id === card.columnId);
     const to = cols.findIndex((c) => c.id === toColumnId);
     if (from < 0 || to < 0) return;
-    if (to < from) {
-      if (role === 'ADMIN') return;
-      throw new BadRequestException('O cartão só anda para frente. Para voltar de etapa, peça ao administrador.');
-    }
+    if (to < from) throw new BadRequestException('O cartão só anda para frente (para a direita): não pode voltar para uma etapa anterior.');
     if (card.stageApprovedColumnId !== card.columnId) {
       throw new BadRequestException(`Para sair de "${card.column.name}" o cartão precisa ser aprovado: abra o cartão e clique no botão verde APROVAR.`);
     }

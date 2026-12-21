@@ -459,7 +459,7 @@ describe('Quadro de projetos (banco real)', () => {
     await api().put('/api/board/senha-aprovacao').set(as('vend')).send({ password: 'abc123' }).expect(403);
     await api().put('/api/board/senha-aprovacao').set(as('adm')).send({ password: '12' }).expect(400);
     expect((await api().put('/api/board/senha-aprovacao').set(as('adm')).send({ password: 'abc123' }).expect(200)).body.active).toBe(true);
-    // Ligado: sem aprovar não avança; para trás nunca (menos o administrador).
+    // Ligado: sem aprovar não avança; para trás nunca.
     expect((await move('vend', c.id).expect(400)).body.message).toContain('APROVAR');
     expect((await move('vend', a.id).expect(400)).body.message).toContain('só anda para frente');
     await api().post(`/api/board/cards/${card.id}/aprovar`).set(as('vend')).send({ password: 'errada' }).expect(403);
@@ -471,8 +471,8 @@ describe('Quadro de projetos (banco real)', () => {
     // Na etapa nova a aprovação recomeça.
     const now = await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } });
     expect(now.stageApprovedColumnId).toBeNull();
-    // Administrador pode voltar para corrigir engano.
-    await move('adm', b.id).expect(201);
+    // Nem o administrador volta.
+    await move('adm', b.id).expect(400);
     // Desligar: volta ao normal.
     await api().delete('/api/board/senha-aprovacao').set(as('adm')).expect(200);
     await move('vend', a.id).expect(201);

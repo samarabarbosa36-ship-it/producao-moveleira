@@ -407,7 +407,7 @@ export class BoardService {
   }
 
   /** Move o cartão para outra coluna (ou outra posição). beforeId = cartão que fica logo abaixo; sem ele vai para o fim. */
-  async moveCard(id: string, columnId: string, beforeId: string | null, userId: string, role?: string) {
+  async moveCard(id: string, columnId: string, beforeId: string | null, userId: string) {
     const card = await this.prisma.boardCard.findUnique({ where: { id }, include: { column: true } });
     if (!card) throw new NotFoundException('Cartão não encontrado.');
     const column = await this.prisma.boardColumn.findUnique({ where: { id: columnId } });
@@ -427,7 +427,7 @@ export class BoardService {
     const changed = card.columnId !== columnId;
     if (changed && card.sourceCardId) throw new BadRequestException(`Este cartão é da fila "${card.column.name}": ele não anda para outras colunas. Quando terminar, marque como pronto.`);
     if (changed && column.queue) throw new BadRequestException(`"${column.name}" é uma fila separada: o cartão entra nela sozinho (cópia) quando acontece o evento marcado. Abra o cartão e use "Mandar para a fila".`);
-    if (changed) await this.stageApproval.checkMove(card, columnId, role);
+    if (changed) await this.stageApproval.checkMove(card, columnId);
     if (changed && column.required.length) {
       const miss = missingFields(card, column.required);
       if (miss.length) {

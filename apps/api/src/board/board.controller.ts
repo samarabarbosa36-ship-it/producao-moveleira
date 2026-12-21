@@ -179,7 +179,7 @@ export class BoardController {
   @Post('cards/:id/move')
   @RequirePermissions('board.manage')
   move(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
-    return this.svc.moveCard(id, str(body, 'columnId', { required: true })!, str(body, 'beforeId'), me.id, me.role);
+    return this.svc.moveCard(id, str(body, 'columnId', { required: true })!, str(body, 'beforeId'), me.id);
   }
 
   // ---------- Botão APROVAR (senha do quadro: só o administrador cria e troca) ----------

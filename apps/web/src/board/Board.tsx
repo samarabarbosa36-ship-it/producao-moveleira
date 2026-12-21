@@ -208,10 +208,10 @@ function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onAppr
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onApprove: (c: CardSummary) => void; onAdd: (c: Column) => void;
   onReady: (c: CardSummary) => void; onShowDone: (c: Column) => void;
 }) {
-  // Cópia de fila só muda de lugar dentro da própria fila; nenhum cartão entra numa fila arrastado.
+  // Na fila separada nada sai nem entra arrastado: só muda de lugar dentro dela.
   const cols = new Map(data.columns.map((c) => [c.id, c]));
   const canDrop = (d: CardSummary | null, colId: string) =>
-    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(colId)?.queue && moveAllowed(data, d, colId, true)));
+    !!d && (d.columnId === colId || (!d.sourceCardId && !cols.get(d.columnId)?.queue && !cols.get(colId)?.queue && moveAllowed(data, d, colId, true)));
   // Ref além do estado: o navegador dispara dragover antes de o React redesenhar.
   const dragRef = useRef<CardSummary | null>(null);
   const overRef = useRef<{ col: string; before: string | null } | null>(null);
@@ -290,8 +290,8 @@ function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onAppr
                       <QueueReviewButtons compact c={c} column={col} team={data.team} manage={manage} onChanged={() => onChanged()}
                         canReview={isAdmin || (!!data.meMemberId && col.reviewerIds.includes(data.meMemberId))} onConclude={() => onConclude(c, col)} />
                     ) : undefined}
-                    approve={manage && !c.sourceCardId && !c.cancelledAt && (col.queue || data.approveRule) ? {
-                      needs: !col.queue && !!col.approval, next: col.queue ? flow.find((f) => f.position > col.position) ?? null : nextOf.get(col.id) ?? null, onApprove: () => onApprove(c), onAdvance: (to) => onMove({ ...c }, to, null),
+                    approve={manage && !c.sourceCardId && !c.cancelledAt && !col.queue && data.approveRule ? {
+                      needs: !!col.approval, next: nextOf.get(col.id) ?? null, onApprove: () => onApprove(c), onAdvance: (to) => onMove({ ...c }, to, null),
                     } : undefined}
                   />
                 </div>

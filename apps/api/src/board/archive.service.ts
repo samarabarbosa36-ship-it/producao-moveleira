@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
+import { BoardEventsService } from './board-events.service';
 
 /** Dias que o projeto fica nos concluídos antes de ser arquivado sozinho. */
 export const ARCHIVE_AFTER_DAYS = 30;
@@ -15,7 +16,10 @@ export class BoardArchiveService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('Arquivamento');
   private timer?: NodeJS.Timeout;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly events: BoardEventsService,
+  ) {}
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test') return;
@@ -30,6 +34,12 @@ export class BoardArchiveService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async safeRun() {
+    try {
+      const moved = await this.events.releaseOriginals();
+      if (moved) this.log.log(`${moved} cartão(ões) do projeto saíram da fila separada (fica só a cópia).`);
+    } catch (e) {
+      this.log.warn(`Arrumar fila separada falhou: ${(e as Error).message}`);
+    }
     try {
       const n = await this.run();
       if (n) this.log.log(`${n} projeto(s) concluído(s) há mais de ${ARCHIVE_AFTER_DAYS} dias arquivado(s).`);

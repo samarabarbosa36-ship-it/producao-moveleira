@@ -155,7 +155,8 @@ export class TrelloSyncService implements OnModuleInit, OnModuleDestroy {
       const list = lists.get(t.idList);
       const target = list ? (isDoneList(list.name) ? doneCol : colByTrello.get(list.id) ?? null) : null;
       let moveTo = null as typeof target;
-      if (target && target.id !== c.columnId) {
+      // Fila separada (ex.: Caderno de montagem) só recebe cópia: o cartão do projeto nunca entra nela pelo Trello.
+      if (target && target.id !== c.columnId && !target.queue) {
         if (c.trelloListId ? c.trelloListId !== t.idList : !(await this.prisma.boardComment.findFirst({ where: { cardId: c.id, type: 'movido', userId: { not: null } } }))) {
           moveTo = target;
         }

@@ -1158,6 +1158,11 @@ model BoardCard {
   // Projeto cancelado pelo cliente (vai para a coluna de perdidos).
   cancelledAt  DateTime?
   cancelReason String?
+  // Botão APROVAR (com a senha do quadro): libera o cartão para andar para frente a partir desta coluna.
+  // Ao mudar de coluna a liberação acaba (a próxima etapa precisa ser aprovada de novo).
+  stageApprovedColumnId String?
+  stageApprovedAt       DateTime?
+  stageApprovedBy       String?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 

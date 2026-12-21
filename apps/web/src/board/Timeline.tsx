@@ -5,6 +5,8 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { EventModal, today, useAgendaMeta } from '../agenda/common';
+import StageApprove from './StageApprove';
+import type { BoardData } from './common';
 
 /** Linha do tempo do cartão: Medição › Contrato › Produção › Entrega › Montagem (montada pelo sistema). */
 export type TlStep = { key: 'medicao' | 'contrato' | 'producao' | 'entrega' | 'montagem'; label: string; state: 'done' | 'doing' | 'todo' | 'skip'; detail: string; at: string | null; eventId?: string };
@@ -43,6 +45,8 @@ type Quick = {
   saleValue: number | null; budgetValue?: number | null; modules: number | null; timeline: Timeline | null; projectId: string | null;
   approval: { deliveryDate?: string | null } | null; column: { name: string };
   quote?: { id: string; number: number; status: string } | null;
+  columnId: string; sourceCardId: string | null; cancelledAt: string | null;
+  stageApprovedColumnId: string | null; stageApprovedAt: string | null; stageApprovedBy: string | null;
 };
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dt = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '—');
@@ -89,13 +93,14 @@ export function TimelineDetails({ c, canValues, onChanged }: { c: Quick; canValu
 }
 
 /** Janela rápida do quadro (estilo resumo): linha do tempo, números e atalhos. */
-export function QuickCard({ id, canValues, onClose, onOpenFull, onChanged }: { id: string; canValues: boolean; onClose: () => void; onOpenFull: () => void; onChanged: () => void }) {
+export function QuickCard({ id, canValues, board, onClose, onOpenFull, onChanged }: { id: string; canValues: boolean; board?: BoardData; onClose: () => void; onOpenFull: () => void; onChanged: () => void }) {
   const { can } = useAuth();
+  const [err, setErr] = useState<string | null>(null);
   const { data: c, error, reload } = useLoad<Quick>(() => api.get(`/board/cards/${id}`), [id]);
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal tl-quick" role="dialog" aria-label="Resumo do projeto">
-        <ErrorBox error={error} />
+        <ErrorBox error={error ?? err} />
         <Loading show={!c && !error} />
         {c && (
           <>
@@ -109,6 +114,12 @@ export function QuickCard({ id, canValues, onClose, onOpenFull, onChanged }: { i
             </div>
             {c.timeline ? <TimelineBar tl={c.timeline} /> : <p className="muted">Este cartão é de uma fila: abra o cartão do projeto para ver o andamento.</p>}
             <TimelineDetails c={c} canValues={canValues} onChanged={() => { reload(); onChanged(); }} />
+            {board?.approveRule && can('board.manage') && !c.sourceCardId && !c.cancelledAt && (
+              <div className="tl-q-approve">
+                <StageApprove inline c={c} board={board} onApproved={() => { reload(); onChanged(); }}
+                  onMove={async (columnId) => { try { await api.post(`/board/cards/${c.id}/move`, { columnId }); setErr(null); } catch (e) { setErr((e as Error).message); } reload(); onChanged(); }} />
+              </div>
+            )}
             <div className="tl-q-foot">
               <span className="muted small">Etapa no quadro: <b>{c.column.name}</b></span>
               {can('crm.view') && (c.quote

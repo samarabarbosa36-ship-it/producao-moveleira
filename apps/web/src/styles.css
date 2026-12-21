@@ -963,6 +963,14 @@ label.btn:hover { background: var(--dk-bg-f9fafb, #f9fafb); }
 .queue-banner { margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: var(--dk-bg-eef6f0, #eef6f0); border: 1px solid var(--dk-bd-9fcdae, #9fcdae); font-size: calc(13px * var(--fs)); display: flex; gap: 10px; flex-wrap: wrap; justify-content: space-between; align-items: center; }
 button.ok-solid { background: #1f9d55; border-color: #1f9d55; color: #fff; font-weight: 600; }
 button.ok-solid:hover { background: #17834a; }
+/* Botão APROVAR do cartão (senha do quadro) */
+.approve-wrap { position: relative; display: inline-flex; }
+button.approve-btn { letter-spacing: .04em; padding-left: 16px; padding-right: 16px; }
+.approve-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: 260px; background: var(--panel, #fff); border: 1px solid var(--border, #d9dee5); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 12px; }
+.approve-wrap.inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.approve-pop.inline { position: static; width: auto; flex: 1; min-width: 220px; box-shadow: none; }
+.tl-q-approve { padding: 10px 18px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tile-approved { background: var(--ok-soft, #e6f6ec); color: var(--ok, #1f9d55); font-size: calc(11px * var(--fs)); font-weight: 700; padding: 3px 6px; border-radius: 4px; margin-bottom: 6px; letter-spacing: .02em; }
 
 /* Corte por chapa (Apontamento > Corte) */
 .cs-lots { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }

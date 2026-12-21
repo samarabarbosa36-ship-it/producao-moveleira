@@ -3,6 +3,7 @@ import { CardPriority, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { keepUpload, removeStored } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
+import { BoardStageApprovalService } from './stage-approval.service';
 import { BoardFinanceService } from './finance.service';
 import { BoardTimelineService } from './timeline.service';
 import { ProgressService } from '../projects/progress.service';
@@ -94,7 +95,7 @@ const cardSummary = {
   id: true, number: true, columnId: true, position: true, title: true, clientName: true, city: true, environments: true,
   sellerId: true, designerId: true, memberIds: true, materials: true, handles: true, dinaboxCode: true, saleValue: true,
   dueDate: true, priority: true, labels: true, completedAt: true, enteredAt: true, cancelledAt: true, archived: true, updatedAt: true,
-  sourceCardId: true, queueDoneAt: true, soldAt: true,
+  sourceCardId: true, queueDoneAt: true, soldAt: true, stageApprovedColumnId: true, stageApprovedAt: true, stageApprovedBy: true,
   seller: person, designer: person,
   checklists: { select: { items: { select: { done: true } } } },
   _count: { select: { comments: true, attachments: true } },
@@ -142,6 +143,7 @@ export class BoardService {
     private readonly approvals: ApprovalsService,
     private readonly finance: BoardFinanceService,
     private readonly timeline: BoardTimelineService,
+    private readonly stageApproval: BoardStageApprovalService,
   ) {}
 
   private actor(userId: string) {
@@ -198,6 +200,7 @@ export class BoardService {
     return {
       columns, cards: cards.map((c) => ({ ...shapeSummary(c, values), financeMissing: fin.get(c.id)?.why ?? null, timeline: tl.get(c.id) ?? null })), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
       production, meMemberId: me?.id ?? null, autoStages: AUTO_STAGES, requiredFields: REQUIRED_FIELDS, queueDone,
+      approveRule: await this.stageApproval.active(),
     };
   }
 
@@ -404,7 +407,7 @@ export class BoardService {
   }
 
   /** Move o cartão para outra coluna (ou outra posição). beforeId = cartão que fica logo abaixo; sem ele vai para o fim. */
-  async moveCard(id: string, columnId: string, beforeId: string | null, userId: string) {
+  async moveCard(id: string, columnId: string, beforeId: string | null, userId: string, role?: string) {
     const card = await this.prisma.boardCard.findUnique({ where: { id }, include: { column: true } });
     if (!card) throw new NotFoundException('Cartão não encontrado.');
     const column = await this.prisma.boardColumn.findUnique({ where: { id: columnId } });
@@ -424,6 +427,7 @@ export class BoardService {
     const changed = card.columnId !== columnId;
     if (changed && card.sourceCardId) throw new BadRequestException(`Este cartão é da fila "${card.column.name}": ele não anda para outras colunas. Quando terminar, marque como pronto.`);
     if (changed && column.queue) throw new BadRequestException(`"${column.name}" é uma fila separada: o cartão entra nela sozinho (cópia) quando acontece o evento marcado. Abra o cartão e use "Mandar para a fila".`);
+    if (changed) await this.stageApproval.checkMove(card, columnId, role);
     if (changed && column.required.length) {
       const miss = missingFields(card, column.required);
       if (miss.length) {
@@ -434,7 +438,8 @@ export class BoardService {
       where: { id },
       data: {
         columnId, position,
-        ...(changed ? { completedAt: column.done ? new Date() : null, enteredAt: new Date() } : {}),
+        // Mudou de coluna: a aprovação era da etapa anterior; a nova precisa ser aprovada de novo.
+        ...(changed ? { completedAt: column.done ? new Date() : null, enteredAt: new Date(), stageApprovedColumnId: null, stageApprovedAt: null, stageApprovedBy: null } : {}),
         ...(changed && (await this.events.soldNow(card.soldAt, column)) ? { soldAt: new Date() } : {}),
       },
     });

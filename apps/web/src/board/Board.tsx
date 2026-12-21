@@ -64,7 +64,7 @@ export default function Board() {
   const noFinanceCount = (data?.cards ?? []).filter((c) => c.financeMissing).length;
 
   // Arrastou para a direita sem aprovar: pede a senha ali mesmo e, aprovado, move.
-  const [pending, setPending] = useState<{ card: CardSummary; columnId: string; beforeId: string | null } | null>(null);
+  const [pending, setPending] = useState<{ card: CardSummary; columnId: string | null; beforeId: string | null } | null>(null);
   async function move(card: CardSummary, columnId: string, beforeId: string | null) {
     if (!data || (card.columnId === columnId && beforeId === card.id)) return;
     if (needsApproval(data, card, columnId)) return setPending({ card, columnId, beforeId });
@@ -110,7 +110,7 @@ export default function Board() {
       <div className="page-head">
         <div>
           <h1>Quadro de projetos</h1>
-          <p className="muted">{data?.approveRule ? 'Da venda à entrega: arraste o cartão para a direita (ou abra e clique em APROVAR); a senha de aprovação é pedida. O cartão não volta para a esquerda.' : 'Da venda à entrega: arraste o cartão para a próxima etapa. Clique no cartão para ver e editar tudo do projeto.'}</p>
+          <p className="muted">{data?.approveRule ? 'Da venda à entrega: clique no botão verde APROVAR do cartão (ou arraste para a direita) e digite a senha. O cartão não volta para a esquerda.' : 'Da venda à entrega: arraste o cartão para a próxima etapa. Clique no cartão para ver e editar tudo do projeto.'}</p>
         </div>
         <div className="row">
           <Link className="btn" to="/quadro/concluidos">Concluídos por mês</Link>
@@ -164,7 +164,7 @@ export default function Board() {
             <span className="muted small">{cards.length} projetos · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} onMove={move} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} onMove={move} onApprove={(c) => setPending({ card: c, columnId: null, beforeId: null })} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
               onReady={ready} onShowDone={setShowDone} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
@@ -178,8 +178,8 @@ export default function Board() {
         </div>
       )}
       {pending && data && (
-        <ApproveToMove card={pending.card} to={data.columns.find((c) => c.id === pending.columnId)?.name ?? ''} onClose={() => setPending(null)}
-          onApproved={() => { const p = pending; setPending(null); move({ ...p.card, stageApprovedColumnId: p.card.columnId }, p.columnId, p.beforeId); }} />
+        <ApproveToMove card={pending.card} to={pending.columnId ? data.columns.find((c) => c.id === pending.columnId)?.name ?? '' : null} onClose={() => setPending(null)}
+          onApproved={() => { const p = pending; setPending(null); if (p.columnId) move({ ...p.card, stageApprovedColumnId: p.card.columnId }, p.columnId, p.beforeId); else reload(); }} />
       )}
       {showDone && data && <QueueDone column={showDone} data={data} onOpen={setOpen} onClose={() => setShowDone(null)} reloadKey={doneKey} />}
       {quick && data && !open && <QuickCard id={quick} canValues={data.canValues} board={data} onClose={() => setQuick(null)} onOpenFull={() => { setOpen(quick); setQuick(null); }} onChanged={reload} />}
@@ -188,9 +188,9 @@ export default function Board() {
   );
 }
 
-function Columns({ data, cards, manage, onOpen, onQuick, onMove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
+function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
   data: BoardData; cards: CardSummary[]; manage: boolean; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
-  onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onAdd: (c: Column) => void;
+  onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onApprove: (c: CardSummary) => void; onAdd: (c: Column) => void;
   onReady: (c: CardSummary) => void; onShowDone: (c: Column) => void;
 }) {
   // Cópia de fila só muda de lugar dentro da própria fila; nenhum cartão entra numa fila arrastado.
@@ -205,6 +205,9 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onAdd, hideEmpt
   const setDrag = (c: CardSummary | null) => { dragRef.current = c; setDragState(c); };
   const setOver = (o: { col: string; before: string | null } | null) => { overRef.current = o; setOverState(o); };
   const team = new Map(data.team.map((p) => [p.id, p]));
+  // Próxima etapa de cada coluna (para o botão "Mover ➜" do cartão aprovado).
+  const flow = data.columns.filter((c) => !c.queue && !c.lost);
+  const nextOf = new Map(flow.map((c, i) => [c.id, flow[i + 1] ?? null] as const));
   const drop = (e: DragEvent, col: string) => {
     e.preventDefault();
     const d = dragRef.current;
@@ -259,6 +262,9 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onAdd, hideEmpt
                     onClick={() => onOpen(c.id)} onQuick={() => onQuick(c.id)}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null); }}
                     onReady={manage && col.queue && c.sourceCardId ? () => onReady(c) : undefined}
+                    approve={manage && data.approveRule && !c.sourceCardId && !c.cancelledAt && !col.queue ? {
+                      next: nextOf.get(col.id) ?? null, onApprove: () => onApprove(c), onAdvance: (to) => onMove({ ...c }, to, null),
+                    } : undefined}
                   />
                 </div>
               ))}
@@ -276,9 +282,10 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onAdd, hideEmpt
   );
 }
 
-export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady, onQuick }: {
+export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady, onQuick, approve }: {
   c: CardSummary; done: boolean; maxDays?: number | null; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
   onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod; onReady?: () => void; onQuick?: () => void;
+  approve?: { next: Column | null; onApprove: () => void; onAdvance: (columnId: string) => void };
 }) {
   const stuck = !done && maxDays != null && c.enteredAt ? daysIn(c.enteredAt) : null;
   const isStuck = stuck != null && maxDays != null && stuck > maxDays;
@@ -332,6 +339,9 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
           {c.seller && <Avatar name={c.seller.name} title={`Vendedor: ${c.seller.name}`} size={22} />}
         </span>
       </div>
+      {approve && (c.stageApprovedColumnId === c.columnId
+        ? approve.next && <button className="tile-approve" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Mover "${c.title}" para "${approve.next!.name}"? Depois não volta.`)) approve.onAdvance(approve.next!.id); }}>Mover ➜ {approve.next.name}</button>
+        : <button className="tile-approve" onClick={(e) => { e.stopPropagation(); approve.onApprove(); }}>✓ APROVAR</button>)}
       {onReady && <button className="tile-ready" onClick={(e) => { e.stopPropagation(); onReady(); }} title="Terminei: vai para a pastinha Prontos">✓ Pronto</button>}
       {c.queueDoneAt && <div className="tile-done-at">✓ Pronto em {new Date(c.queueDoneAt).toLocaleDateString('pt-BR')}</div>}
     </article>
@@ -479,7 +489,7 @@ function QueueDone({ column, data, onOpen, onClose, reloadKey }: { column: Colum
 }
 
 /** Senha pedida ao arrastar para a direita um cartão que ainda não foi aprovado. */
-function ApproveToMove({ card, to, onClose, onApproved }: { card: CardSummary; to: string; onClose: () => void; onApproved: () => void }) {
+function ApproveToMove({ card, to, onClose, onApproved }: { card: CardSummary; to: string | null; onClose: () => void; onApproved: () => void }) {
   const [pwd, setPwd] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -495,11 +505,11 @@ function ApproveToMove({ card, to, onClose, onApproved }: { card: CardSummary; t
     }
   }
   return (
-    <Modal title="Aprovar para mover" onClose={onClose} actions={<>
+    <Modal title={to ? 'Aprovar para mover' : 'Aprovar cartão'} onClose={onClose} actions={<>
       <button onClick={onClose}>Cancelar</button>
-      <button className="ok-solid" disabled={!pwd || busy} onClick={confirm}>{busy ? 'Conferindo…' : `✓ Aprovar e mover para ${to}`}</button>
+      <button className="ok-solid" disabled={!pwd || busy} onClick={confirm}>{busy ? 'Conferindo…' : to ? `✓ Aprovar e mover para ${to}` : '✓ Aprovar'}</button>
     </>}>
-      <p>Para mover <strong>{card.title}</strong> para <strong>{to}</strong>, digite a senha de aprovação.</p>
+      <p>{to ? <>Para mover <strong>{card.title}</strong> para <strong>{to}</strong>, digite a senha de aprovação.</> : <>Aprovar <strong>{card.title}</strong>: digite a senha de aprovação. Depois aparece o botão para mover para a próxima etapa.</>}</p>
       <label className="f">Senha de aprovação
         <input type="password" autoFocus value={pwd} onChange={(e) => setPwd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && confirm()} autoComplete="off" />
       </label>

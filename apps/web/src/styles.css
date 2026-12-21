@@ -957,6 +957,8 @@ label.btn:hover { background: var(--dk-bg-f9fafb, #f9fafb); }
 .queue-done-tab:hover { background: #17834a; }
 .queue-done-tab span { background: rgba(255,255,255,.25); border-radius: 999px; padding: 0 8px; font-size: calc(12px * var(--fs)); }
 .tile-ready { margin-top: 8px; width: 100%; padding: 4px 8px; font-size: calc(12px * var(--fs)); font-weight: 600; color: var(--dk-fg-1f7a45, #1f7a45); border-color: var(--dk-bd-9fcdae, #9fcdae); background: var(--dk-bg-f1faf4, #f1faf4); }
+.tile-approve { margin-top: 8px; width: 100%; padding: 6px 8px; font-size: calc(13px * var(--fs)); font-weight: 700; letter-spacing: .03em; color: #fff; background: #1f9d55; border-color: #1f9d55; }
+.tile-approve:hover { background: #17834a; }
 .tile-ready:hover { background: var(--dk-bg-dff3e6, #dff3e6); }
 .tile-done-at { margin-top: 6px; font-size: calc(12px * var(--fs)); color: var(--dk-fg-1f7a45, #1f7a45); font-weight: 600; }
 .queue-done-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }

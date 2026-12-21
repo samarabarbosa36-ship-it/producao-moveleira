@@ -30,15 +30,15 @@ describe('Formato real da peça', () => {
     expect(pieceShape(959, 992, 15, { A: [{ ...BASE_CANTO.A[0], z: 0.8 }] })).toBeNull();
   });
 
-  it('peça virada (usinagem só na face B): o formato espelha a largura', () => {
+  it('peça virada (usinagem só na face B): o formato espelha a largura e o comprimento (face B no sistema dela)', () => {
     const a = pieceShape(1000, 600, 15, corner(1000, 600, 300, 500, 'A'))!;
     const b = pieceShape(1000, 600, 15, corner(1000, 600, 300, 500, 'B'))!;
     expect(b.face).toBe('B');
-    // Na face A o canto que sai fica em y (largura) 300..600; virada, fica em 0..300.
-    const inA = (y: number) => a.parts.some((p) => 750 > p.x && 750 < p.x + p.length && y > p.y && y < p.y + p.width);
-    const inB = (y: number) => b.parts.some((p) => 750 > p.x && 750 < p.x + p.length && y > p.y && y < p.y + p.width);
-    expect([inA(100), inA(500)]).toEqual([true, false]);
-    expect([inB(100), inB(500)]).toEqual([false, true]);
+    const has = (s: typeof a, x: number, y: number) => s.parts.some((p) => x > p.x && x < p.x + p.length && y > p.y && y < p.y + p.width);
+    // Face A: o canto que sai fica no comprimento 500..1000 e na largura 300..600.
+    expect([has(a, 750, 100), has(a, 750, 500), has(a, 250, 500)]).toEqual([true, false, true]);
+    // Virada: o canto vai para o comprimento 0..500 e a largura 0..300 (giro de meia volta do desenho da face B).
+    expect([has(b, 250, 100), has(b, 250, 500), has(b, 750, 100)]).toEqual([false, true, true]);
   });
 });
 

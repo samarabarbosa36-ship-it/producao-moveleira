@@ -502,7 +502,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
               {detailed && machFace && (
                 // Sistema da peça (X = comprimento, Y = largura). Girada: mesmo giro usado nas fitas e no G-code.
                 <g transform={machTransform(pl, x, y, w, h)} className="mach">
-                  <g transform={machFace === 'UP' && flipped ? `matrix(1 0 0 -1 0 ${Number(pc.widthMm)})` : undefined}>
+                  <g transform={machFace === 'UP' && flipped ? `matrix(-1 0 0 -1 ${Number(pc.lengthMm)} ${Number(pc.widthMm)})` : undefined}>
                     <MachiningShapes machining={pc.machining} face={machFace === 'UP' ? (flipped ? 'B' : 'A') : machFace} L={Number(pc.lengthMm)} W={Number(pc.widthMm)} strokeMm={Math.max(L, W) / 700} minR={Math.max(L, W) / 260} sized ncPaths={pc.ncPaths} />
                   </g>
                 </g>

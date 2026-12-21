@@ -36,10 +36,28 @@ export class ManualLotService {
         ) e WHERE v IS NOT NULL AND trim(v) <> '' GROUP BY v ORDER BY count(*) DESC LIMIT 60`,
     ]);
     return {
+      nextCode: await this.nextCode(),
       materials: materials.map((m) => ({ ...m, thicknessMm: Number(m.thicknessMm) })),
       presets: presets.filter((p) => p.active),
       edges: edges.map((e) => e.v.trim()),
     };
+  }
+
+  /**
+   * Próximo número de lote manual (Michael 21/12: "código crescente, o sistema mesmo já adiciona"): M001, M002...
+   * Segue o maior número já usado em lotes manuais (M120 → M121) e nas conferências ainda abertas.
+   */
+  async nextCode(): Promise<string> {
+    const [lots, pending] = await Promise.all([
+      this.prisma.lot.findMany({ where: { origin: 'MANUAL' }, select: { code: true } }),
+      this.prisma.import.findMany({ where: { origin: 'MANUAL', status: 'PREVIEW' }, select: { file: { select: { fileName: true } } } }),
+    ]);
+    const nums = [
+      ...lots.map((l) => /^M(\d+)$/i.exec(l.code.trim())?.[1]),
+      ...pending.map((i) => /^Lote M(\d+) - Manual\.csv$/i.exec(i.file.fileName)?.[1]),
+    ].filter(Boolean).map(Number);
+    const n = Math.max(0, ...nums) + 1;
+    return `M${String(n).padStart(3, '0')}`;
   }
 
   // ---------- Biblioteca de usinagens padrão ----------
@@ -85,8 +103,8 @@ export class ManualLotService {
   // ---------- Lote manual ----------
 
   async create(b: any, userId: string) {
-    const code = text(b?.code, 30);
-    if (!/^[\w-]{1,30}$/.test(code)) throw new BadRequestException('Número do lote inválido (letras, números, - ou _).');
+    // O número é sempre o próximo da sequência (não é digitado), para os lotes manuais não ficarem bagunçados.
+    const code = await this.nextCode();
     if (await this.prisma.lot.findFirst({ where: { code, status: { not: 'CANCELADO' } } })) throw new BadRequestException(`Já existe o lote ${code}.`);
     const name = text(b?.name, 120);
     if (!name) throw new BadRequestException('Dê um nome ao lote (ex.: Reposição portas cozinha).');
@@ -160,6 +178,6 @@ export class ManualLotService {
     const file = `Lote ${code} - Manual.csv`;
     const imp = await this.imports.createPreview({ originalname: file, buffer: toCsv(csvRows) }, { origin: 'MANUAL' }, userId);
     await this.audit.log({ userId, action: 'criar-lote-manual', entity: 'import', entityId: imp.id, details: { lote: code, nome: name, linhas: rows.length, pecas: total } });
-    return { importId: imp.id, pieces: total };
+    return { importId: imp.id, pieces: total, code };
   }
 }

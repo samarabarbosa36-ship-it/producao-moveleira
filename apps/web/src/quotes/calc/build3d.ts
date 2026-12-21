@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getToken } from '../../api';
+import { geoEstr } from './estr';
 import { baseY, CalcAmb, CalcCfg, ferrDe, MatPrice, Mod, ModTipo, ProdPrice, rodapeAlt, SALA0, tampBaixoOk, tampEsp } from './calcModel';
 
 /** Peças do 3D (usado na vista da proposta e no "Montar em 3D"). Tudo em metros; módulo com origem no canto de trás à esquerda. */
@@ -112,6 +113,7 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
   return g;
 
   function caixa(m: Mod, x: number, y: number, W: number, H: number, D: number) {
+    if (m.estr) { estrutura(m, x, y, W, D); return; }
     const vao = W - 2 * T;
     const pe = rodapeAlt(m) / 1000; // rodapé de madeira maciça dos módulos de chão
     const yb = y + pe, Hb = H - pe;
@@ -229,6 +231,69 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
     }
   }
 
+
+  /** Módulo montado peça por peça: desenha as peças da estrutura (editor por vãos). */
+  function estrutura(m: Mod, x: number, y: number, W: number, D: number) {
+    const k = 1 / 1000;
+    const ge = geoEstr(m, esp);
+    const pe = rodapeAlt(m) / 1000;
+    if (pe) {
+      const rz = D - 0.04, re = 0.02;
+      box(W, pe, re, x, y, rz, rodM);
+      if (m.rodape?.e) box(re, pe, rz, x, y, 0, rodM);
+      if (m.rodape?.d) box(re, pe, rz, x + W - re, y, 0, rodM);
+    }
+    const open = !!mt.aberto?.(m);
+    const lk = mt.pux?.(m);
+    const puxM = lk?.cor ? new THREE.MeshStandardMaterial({ color: lk.cor, roughness: 0.35, metalness: 0.5 }) : dark;
+    if (lk?.cor) (puxM as any).userData = { own: true };
+    const cavaM = new THREE.MeshStandardMaterial({ color: '#1f1c19', roughness: 0.8 });
+    const metal = new THREE.MeshStandardMaterial({ color: '#c8c8c8', metalness: 0.8, roughness: 0.3 });
+    const pt = m.pux?.tipo ?? 'normal', ppos = m.pux?.pos ?? 'auto', pori = m.pux?.ori ?? 'auto';
+    const alto = m.tipo === 'aereo' || !FLOOR.includes(m.tipo);
+    const ft = FRONT / 1000;
+    const puxa = (x0: number, y0: number, w: number, h: number, z: number, lado: 'dir' | 'esq' | 'meio', vDef: boolean, posDef: 'cima' | 'meio' | 'baixo') => {
+      if (pt === 'sem') return;
+      const pos = ppos === 'auto' ? posDef : ppos;
+      if (pt === 'cava') { box(w - 0.01, 0.022, 0.004, x0 + 0.005, pos === 'baixo' ? y0 + 0.004 : y0 + h - 0.026, z + ft - 0.001, cavaM); return; }
+      const vert = pori === 'auto' ? vDef : pori === 'v';
+      const L = lk?.comp ? Math.min(lk.comp / 1000, (vert ? h : w) * 0.9) : Math.min(0.16, (vert ? h : w) * 0.4);
+      const pw = vert ? 0.012 : L, ph = vert ? L : 0.012;
+      const px = lado === 'meio' ? x0 + w / 2 - pw / 2 : lado === 'dir' ? x0 + w - 0.028 - pw : x0 + 0.028;
+      const py = pos === 'cima' ? y0 + h - ph - 0.04 : pos === 'baixo' ? y0 + 0.04 : y0 + h / 2 - ph / 2;
+      box(pw, ph, 0.02, px, py, z + ft, puxM);
+    };
+    // O que abre junto (porta com puxador, gaveta com a caixa) vai para um grupo que gira/anda.
+    const grupos = new Map<string, { objs: THREE.Object3D[]; abre?: string; X: number; Y: number; Z: number; w: number; h: number; dz: number }>();
+    for (const p of ge.partes) {
+      const n0 = g.children.length;
+      const X = x + p.x * k, Y = y + p.y * k, Z = p.z * k, w = p.w * k, h = p.h * k, d = p.d * k;
+      if (p.tubo) box(w, h, d, X, Y, Z, metal);
+      else if (p.mat === 'ext') {
+        ext(w, h, d, X, Y, Z);
+        const porta = p.abre === 'e' || p.abre === 'd' || p.nome === 'Porta de correr';
+        if (p.puxLado) puxa(X, Y, w, h, Z, p.puxLado, porta, p.abre === 'b' ? 'baixo' : p.abre === 'g' ? 'cima' : alto ? 'baixo' : 'cima');
+      } else int(w, h, d, X, Y, Z, p.mat !== 'fundo' || !!p.grupo);
+      if (!open || !p.grupo) continue;
+      const gr = grupos.get(p.grupo) ?? { objs: [], X, Y, Z, w, h, dz: 0 };
+      if (p.mat === 'ext' && p.abre) Object.assign(gr, { abre: p.abre, X, Y, Z, w, h });
+      if (p.nome === 'Lateral de gaveta') gr.dz = d;
+      gr.objs.push(...g.children.slice(n0));
+      grupos.set(p.grupo, gr);
+    }
+    for (const gr of grupos.values()) {
+      if (!gr.abre) continue;
+      const pv = new THREE.Group();
+      if (gr.abre === 'e') { pv.position.set(gr.X, 0, gr.Z); pv.rotation.y = -1.75; }
+      else if (gr.abre === 'd') { pv.position.set(gr.X + gr.w, 0, gr.Z); pv.rotation.y = 1.75; }
+      else if (gr.abre === 'b') { pv.position.set(0, gr.Y + gr.h, gr.Z); pv.rotation.x = -1.6; }
+      const pos = pv.position.clone();
+      for (const o of gr.objs) { g.remove(o); o.position.sub(pos); pv.add(o); }
+      if (gr.abre === 'g') pv.position.z += (gr.dz || D * 0.8) * 0.75;
+      if (gr.abre === 'c') pv.position.x += gr.w - 0.03;
+      g.add(pv);
+    }
+  }
 }
 
 /** Módulo colocado na sala (posição e giro em mm/graus). */

@@ -53,7 +53,7 @@ function Swatch({ m, on, onClick }: { m: MatPrice; on: boolean; onClick: () => v
   );
 }
 
-export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: CalcAmb; setA: (a: CalcAmb) => void; mats: MatPrice[]; res: ReturnType<typeof calcular>; cfg: CalcCfg; prods: ProdPrice[]; onSaveModelo?: (m: Mod) => void }) {
+export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo, onEdit }: { a: CalcAmb; setA: (a: CalcAmb) => void; mats: MatPrice[]; res: ReturnType<typeof calcular>; cfg: CalcCfg; prods: ProdPrice[]; onSaveModelo?: (m: Mod) => void; onEdit?: (m: Mod) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const st = useRef<Stage | null>(null);
   const [sel, setSel] = useState<string | null>(null);
@@ -370,7 +370,8 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
               <label>Altura<input inputMode="numeric" value={cur.a} onChange={(e) => setCur({ a: num(e.target.value) })} /></label>
               <label>Fundo<input inputMode="numeric" value={cur.p} onChange={(e) => setCur({ p: num(e.target.value) })} /></label>
             </div>
-            {CAIXA.includes(cur.tipo) && (
+            {CAIXA.includes(cur.tipo) && cur.estr && <div className="muted small">Montado peça por peça: portas, gavetas e prateleiras ficam no editor (✏️ Peça por peça).</div>}
+            {CAIXA.includes(cur.tipo) && !cur.estr && (
               <div className="r3-dims">
                 <label>Portas
                   <select value={cur.porta} onChange={(e) => setCur({ porta: e.target.value as PortaTipo, portas: e.target.value === 'nenhuma' ? 0 : Math.max(1, cur.portas) })}>
@@ -382,7 +383,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
                 <label>Prat.<input inputMode="numeric" value={cur.prateleiras} onChange={(e) => setCur({ prateleiras: Math.min(10, num(e.target.value)) })} /></label>
               </div>
             )}
-            {CAIXA.includes(cur.tipo) && (cur.portas > 0 && cur.porta !== 'nenhuma' || cur.gavetas > 0) && (
+            {CAIXA.includes(cur.tipo) && (cur.estr || cur.portas > 0 && cur.porta !== 'nenhuma' || cur.gavetas > 0) && (
               <div className="r3-dims"><PuxSel m={cur} set={setCur} cls="" /></div>
             )}
             {CAIXA.includes(cur.tipo) && (
@@ -407,6 +408,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
                 {aberto(cur.id) ? '🚪 Fechar' : '🚪 Abrir'}
               </button>
               <button className="mini" onClick={duplicar}>⧉ Duplicar</button>
+              {onEdit && CAIXA.includes(cur.tipo) && <button className="mini" onClick={() => onEdit(cur)}>✏️ Peça por peça</button>}
               {onSaveModelo && <button className="mini" onClick={() => onSaveModelo(cur)} title="Guarda este módulo, com as medidas e escolhas, na biblioteca">★ Salvar na biblioteca</button>}
               <button className="mini danger" onClick={apagar} title="Tecla Delete">🗑 Tirar</button>
             </div>
@@ -433,7 +435,7 @@ type Stage = {
   mt: Mats | null; mtKey: string; esp: number; sel: THREE.BoxHelper | null; dirty: boolean;
 };
 /** O que muda o desenho do módulo (lugar e nome não: só move). */
-const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.fundoEsp ?? 6, m.tamp ?? null, m.pux ?? null, m.rodape ?? null]);
+const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.fundoEsp ?? 6, m.tamp ?? null, m.pux ?? null, m.rodape ?? null, m.estr ?? null]);
 
 /** Câmera de frente, à direita e de cima, mostrando a sala inteira. */
 function vistaSala(cam: THREE.PerspectiveCamera, ctl: OrbitControls, S: { l: number; p: number; a: number }) {

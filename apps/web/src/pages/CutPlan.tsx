@@ -60,6 +60,21 @@ export default function CutPlan() {
     setPendingSheet(null);
   }, [sheets, pendingSheet]);
 
+  // Setas do teclado no modo "Mover peças" (com uma peça escolhida): encostam a peça, como os botões.
+  const pushRef = useRef<((d: [number, number]) => void) | null>(null);
+  useEffect(() => {
+    if (!editMode) return;
+    const keys: Record<string, [number, number]> = { ArrowUp: [1, 0], ArrowDown: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] };
+    const onKey = (e: KeyboardEvent) => {
+      const d = keys[e.key];
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (!d || !pushRef.current || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+      pushRef.current(d);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editMode]);
   if ((lot.loading && !lot.data) || (versions.loading && !versions.data)) return <Loading show />;
   if (lot.error || versions.error) return <ErrorBox error={lot.error ?? versions.error} />;
   const l = lot.data as any;
@@ -105,6 +120,37 @@ export default function CutPlan() {
       setSaving(false);
     }
   };
+
+  // Setas: encosta a peça na direção (na tela: ↑ = comprimento +, → = largura +) até a fresa de distância.
+  const push = (dir: [number, number]) => {
+    if (!sel || !sheet || saving) return;
+    const to = slide(sel, sheet, dir);
+    if (!to) {
+      setErr('A peça já está encostada nessa direção.');
+      return;
+    }
+    move(sel, { xMm: to.x, yMm: to.y });
+  };
+  const reset = async (all: boolean) => {
+    if (!sheet) return;
+    const ask = all
+      ? 'Voltar o plano todo para como o sistema gerou? Todas as peças que você mexeu voltam para o lugar original.'
+      : `Voltar a chapa ${sheet.index} para como o sistema gerou? As peças que você mexeu nela voltam para o lugar original.`;
+    if (!window.confirm(ask)) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      const r = await api.post(`/cut-plans/${planId}/reset`, all ? {} : { sheetId: sheet.id });
+      setSelPl(null);
+      if (r.sheetId) setPendingSheet(r.sheetId);
+      await Promise.all([plan.reload(), versions.reload()]);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  pushRef.current = sel ? push : null;
 
   const afterChange = async (newPlan?: string) => {
     if (newPlan) setSelected(newPlan);
@@ -262,6 +308,13 @@ export default function CutPlan() {
                     <>
                       <b>Peça {sheet.index}.{selIdx + 1}</b>
                       <span className="small">{sel.piece.externalId}{sel.piece.pieceCode ? ` · ${sel.piece.pieceCode}` : ''} · {sel.piece.name} · {fmtMm(sel.piece.lengthMm)} × {fmtMm(sel.piece.widthMm)}</span>
+                      <span className="cp-arrows" title="Encosta a peça na direção, a uma fresa de distância da vizinha ou na borda (também pelas setas do teclado)">
+                        <button disabled={saving} onClick={() => push([0, -1])} aria-label="Encostar para a esquerda">←</button>
+                        <button disabled={saving} onClick={() => push([1, 0])} aria-label="Encostar para cima">↑</button>
+                        <button disabled={saving} onClick={() => push([-1, 0])} aria-label="Encostar para baixo">↓</button>
+                        <button disabled={saving} onClick={() => push([0, 1])} aria-label="Encostar para a direita">→</button>
+                      </span>
+                      <button disabled={saving} onClick={() => move(sel, {})} title="O sistema procura o melhor espaço livre desta chapa para a peça">✨ Melhor lugar</button>
                       <button disabled={saving} onClick={() => move(sel, { rotated: !sel.rotated })}>↻ Girar 90°</button>
                       {sel.outline && <button disabled={saving} onClick={() => move(sel, { turned: !sel.turned })} title="Peça com formato real: girar 180° para encaixar em outra">↻ Girar 180°</button>}
                       <select disabled={saving} value="" onChange={(e) => e.target.value && move(sel, { sheetId: e.target.value })} aria-label="Mover para outra chapa">
@@ -274,8 +327,13 @@ export default function CutPlan() {
                       <button className="link" onClick={() => setPiece(sel.piece.id)}>Detalhes</button>
                     </>
                   ) : (
-                    <span className="small">Arraste uma peça para mover (ela encosta sozinha nas bordas e nas outras peças, respeitando a fresa). Clique numa peça para girar ou mandar para outra chapa.</span>
+                    <span className="small">Arraste uma peça para mover: ela encosta sozinha nas bordas e nas outras peças, na distância da fresa, e o contorno verde mostra onde ela vai ficar. Clique numa peça para usar as setas (encostar), o melhor lugar, girar ou mandar para outra chapa.</span>
                   )}
+                  <span className="cp-reset">
+                    <button disabled={saving || !p.hasOriginal || !sheet.changed} onClick={() => reset(false)}
+                      title={!p.hasOriginal ? 'Este plano foi gerado antes desta opção: gere o plano de novo para poder redefinir.' : sheet.changed ? 'Volta esta chapa para como o sistema gerou' : 'Esta chapa está como o sistema gerou'}>↺ Redefinir chapa</button>
+                    {p.hasOriginal && p.sheets.some((x: any) => x.changed) && <button className="link" disabled={saving} onClick={() => reset(true)}>Voltar o plano todo</button>}
+                  </span>
                   {saving && <span className="muted small">Salvando…</span>}
                 </div>
               )}
@@ -442,6 +500,79 @@ function polyDistance(A: number[][], B: number[][]): number {
   return d;
 }
 
+/** A peça (posição salva) levada para (x, y): retângulo, retângulos do formato e contorno juntos. */
+function placedAt(pl: any, x: number, y: number): R {
+  const dx = x - Number(pl.xMm), dy = y - Number(pl.yMm);
+  return {
+    x, y, length: Number(pl.lengthMm), width: Number(pl.widthMm),
+    parts: pl.parts?.map((q: R) => ({ ...q, x: q.x + dx, y: q.y + dy })),
+    outline: pl.outline?.map(([a, b]: number[]) => [a + dx, b + dy]),
+  };
+}
+
+/**
+ * Seta: empurra a peça na direção (dir no plano) até encostar, a uma fresa de distância, em outra peça ou no refilo.
+ * Se ela está num lugar inválido (torta, em cima de outra), primeiro anda até o primeiro lugar livre.
+ */
+function slide(pl: any, sheet: any, dir: [number, number]): { x: number; y: number } | null {
+  const others = rectsOf(sheet, pl.id);
+  const x0 = Number(pl.xMm), y0 = Number(pl.yMm);
+  const max = Math.max(Number(sheet.lengthMm), Number(sheet.widthMm));
+  const ok = (t: number) => fits(placedAt(pl, x0 + dir[0] * t, y0 + dir[1] * t), others, sheet);
+  let good = 0;
+  if (!ok(0)) {
+    while (good <= max && !ok(good)) good += 1;
+    if (good > max) return null;
+  }
+  // Passos de 5 mm até bater (peça mais fina + 2 fresas é maior que isso) e depois busca até 0,01 mm.
+  const step = 5;
+  while (good + step <= max && ok(good + step)) good += step;
+  let bad = good + step;
+  while (bad - good > 0.01) {
+    const mid = (good + bad) / 2;
+    if (ok(mid)) good = mid;
+    else bad = mid;
+  }
+  good = Math.floor(good * 100) / 100;
+  if (good < 0.05) return null;
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const to = { x: r3(x0 + dir[0] * good), y: r3(y0 + dir[1] * good) };
+  return fits(placedAt(pl, to.x, to.y), others, sheet) ? to : null;
+}
+
+/**
+ * Onde a peça arrastada fica: encosta nas bordas/vizinhas quando perto e, se o lugar não serve (em cima de outra
+ * ou sem a fresa de distância), procura o lugar livre mais perto do mouse entre as posições "encostadas".
+ */
+function bestDrop(pl: any, rawX: number, rawY: number, sheet: any, others: R[]): { x: number; y: number; ok: boolean } {
+  const L = Number(sheet.lengthMm), W = Number(sheet.widthMm), m = Number(sheet.marginMm), k = Number(sheet.kerfMm);
+  const w = Number(pl.lengthMm), h = Number(pl.widthMm);
+  // Bordas que contam: as dos retângulos que as peças ocupam de fato (peça em L: as do formato).
+  const occs = others.flatMap(occ);
+  const myParts = occ(placedAt(pl, 0, 0)); // retângulos da peça em relação ao canto dela
+  const xs = [m, L - m, ...occs.flatMap((o) => [o.x - k, o.x + o.length + k])];
+  const ys = [m, W - m, ...occs.flatMap((o) => [o.y - k, o.y + o.width + k])];
+  // Candidatos: o canto da peça (ou de uma parte do formato) encostado em cada borda.
+  const candX = new Set<number>([rawX]), candY = new Set<number>([rawY]);
+  for (const q of myParts) {
+    for (const e of xs) [e - q.x, e - q.x - q.length].forEach((v) => candX.add(Math.round(v * 1000) / 1000));
+    for (const e of ys) [e - q.y, e - q.y - q.width].forEach((v) => candY.add(Math.round(v * 1000) / 1000));
+  }
+  const tol = Math.max(L, W) / 90;
+  const sx = snap(rawX, w, xs, tol), sy = snap(rawY, h, ys, tol);
+  if (fits(placedAt(pl, sx, sy), others, sheet)) return { x: sx, y: sy, ok: true };
+  const radius = Math.max(L, W) / 8;
+  const nx = [...candX].filter((v) => Math.abs(v - rawX) <= radius);
+  const ny = [...candY].filter((v) => Math.abs(v - rawY) <= radius);
+  let best: { x: number; y: number; d: number } | null = null;
+  for (const x of nx) for (const y of ny) {
+    const d = Math.hypot(x - rawX, y - rawY);
+    if (best && d >= best.d) continue;
+    if (fits(placedAt(pl, x, y), others, sheet)) best = { x, y, d };
+  }
+  return best ? { x: best.x, y: best.y, ok: true } : { x: sx, y: sy, ok: false };
+}
+
 /** Encosta na borda útil ou a uma fresa de distância das outras peças, quando estiver perto. */
 function snap(v: number, size: number, edges: number[], tol: number) {
   let best = v, d = tol;
@@ -465,7 +596,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
   const font = print ? baseFont * 1.35 : baseFont;
   const svgRef = useRef<SVGSVGElement>(null);
   const planRef = useRef<SVGGElement>(null);
-  const [drag, setDrag] = useState<{ pl: any; ox: number; oy: number; x: number; y: number; moved: boolean } | null>(null);
+  const [drag, setDrag] = useState<{ pl: any; ox: number; oy: number; x: number; y: number; moved: boolean; ok?: boolean } | null>(null);
 
   const toMm = (e: RPointerEvent) => {
     const svg = svgRef.current!;
@@ -485,15 +616,14 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
   const moveDrag = (e: RPointerEvent) => {
     if (!drag) return;
     const p = toMm(e);
-    const w = Number(drag.pl.lengthMm), h = Number(drag.pl.widthMm);
-    const tol = Math.max(L, W) / 90;
-    const xs = [m, L - m, ...others.flatMap((o: any) => [o.x - k, o.x + o.length + k])];
-    const ys = [m, W - m, ...others.flatMap((o: any) => [o.y - k, o.y + o.width + k])];
-    setDrag({ ...drag, x: snap(p.x - drag.ox, w, xs, tol), y: snap(p.y - drag.oy, h, ys, tol), moved: true });
+    const b = bestDrop(drag.pl, p.x - drag.ox, p.y - drag.oy, sheet, others);
+    setDrag({ ...drag, x: b.x, y: b.y, ok: b.ok, moved: true });
   };
   const endDrag = () => {
     if (!drag || !edit) return;
-    if (drag.moved && (Math.abs(drag.x - Number(drag.pl.xMm)) > 0.05 || Math.abs(drag.y - Number(drag.pl.yMm)) > 0.05)) {
+    if (drag.moved && drag.ok === false) {
+      // Sem lugar livre perto do mouse: a peça fica onde estava.
+    } else if (drag.moved && (Math.abs(drag.x - Number(drag.pl.xMm)) > 0.05 || Math.abs(drag.y - Number(drag.pl.yMm)) > 0.05)) {
       edit.onDrop(drag.pl, drag.x, drag.y);
     } else {
       edit.onSelect(drag.pl);
@@ -501,12 +631,8 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
     setDrag(null);
   };
   const gdx = drag ? drag.x - Number(drag.pl.xMm) : 0, gdy = drag ? drag.y - Number(drag.pl.yMm) : 0;
-  const ghost: R | null = drag && {
-    x: drag.x, y: drag.y, length: Number(drag.pl.lengthMm), width: Number(drag.pl.widthMm),
-    parts: drag.pl.parts?.map((q: R) => ({ ...q, x: q.x + gdx, y: q.y + gdy })),
-    outline: drag.pl.outline?.map(([a, b]: number[]) => [a + gdx, b + gdy]),
-  };
-  const ghostOk = ghost ? fits(ghost, others, sheet) : false;
+  const ghost: R | null = drag && placedAt(drag.pl, drag.x, drag.y);
+  const ghostOk = drag ? (drag.ok ?? fits(ghost!, others, sheet)) : false;
   // Retângulo do plano (x, y, comprimento, largura) na tela em retrato.
   const scr = (x: number, y: number, w: number, h: number) => ({ sx: y, sy: L - x - w, sw: h, sh: w });
 

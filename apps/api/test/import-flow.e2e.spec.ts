@@ -263,6 +263,38 @@ describe('Fluxo de importação (banco real)', () => {
       expect(plan.sheets.map((x: any) => x.index)).toEqual(plan.sheets.map((_: any, i: number) => i + 1));
     });
 
+    it('redefine a chapa e o plano para como o otimizador gerou', async () => {
+      const get = async () => (await api().get(`/api/cut-plans/${planId}`).set(auth(admin)).expect(200)).body;
+      let plan = await get();
+      expect(plan.hasOriginal).toBe(true);
+      expect(plan.original).toBeUndefined();
+      expect(plan.sheets.every((x: any) => !x.changed)).toBe(true);
+      const start = plan.sheets.map((sh: any) => [sh.id, sh.placements.map((p: any) => [p.id, Number(p.xMm), Number(p.yMm), p.rotated])]);
+      const s1 = plan.sheets[0];
+      const [a, b] = s1.placements;
+      const url = (id: string) => `/api/cut-plans/${planId}/placements/${id}`;
+      // Uma peça vai para uma chapa nova e outra peça da chapa 2 vem para a chapa 1 (se couber).
+      await api().patch(url(a.id)).set(auth(admin)).send({ sheetId: 'new' }).expect(200);
+      plan = await get();
+      expect(plan.sheets[0].changed).toBe(true);
+      expect(plan.sheets[plan.sheets.length - 1].changed).toBe(true);
+      await api().post(`/api/cut-plans/${planId}/reset`).set(auth(operador)).send({ sheetId: s1.id }).expect(403);
+      // Redefinir a chapa 1: a peça volta e a chapa nova, vazia, some.
+      const r = await api().post(`/api/cut-plans/${planId}/reset`).set(auth(admin)).send({ sheetId: s1.id }).expect(201);
+      expect(r.body).toMatchObject({ ok: true, sheetId: s1.id, moved: 1 });
+      plan = await get();
+      expect(plan.sheets.map((sh: any) => [sh.id, sh.placements.map((p: any) => [p.id, Number(p.xMm), Number(p.yMm), p.rotated])])).toEqual(start);
+      expect(plan.sheets.every((x: any) => !x.changed)).toBe(true);
+      // Plano todo: tira as duas peças da chapa 1 (a chapa pode sumir) e volta tudo.
+      await api().patch(url(a.id)).set(auth(admin)).send({ sheetId: 'new' }).expect(200);
+      await api().patch(url(b.id)).set(auth(admin)).send({ sheetId: 'new' }).expect(200);
+      await api().post(`/api/cut-plans/${planId}/reset`).set(auth(admin)).send({}).expect(201);
+      plan = await get();
+      expect(plan.sheets.map((sh: any) => sh.placements.map((p: any) => [p.id, Number(p.xMm), Number(p.yMm), p.rotated])))
+        .toEqual(start.map((x: any) => x[1]));
+      expect(plan.sheets.map((x: any) => x.index)).toEqual(plan.sheets.map((_: any, i: number) => i + 1));
+    });
+
     it('no plano, avisa as peças dos dois lados e guarda a conferência', async () => {
       let r = (await api().get(`/api/cut-plans/${planId}/other-side`).set(auth(operador)).expect(200)).body;
       expect(r.editable).toBe(true);

@@ -2542,3 +2542,8 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .mde-grid3 small { color: var(--muted); }
 .calc-f.mde-err input { border-color: #dc2626; }
 .calc-f.mde-err small { color: #dc2626; }
+
+/* Editor do plano: setas para encostar a peça e "Redefinir chapa" (Michael 21/12). */
+.cp-arrows { display: inline-flex; gap: 2px; }
+.cp-arrows button { min-width: 34px; padding: 4px 6px; font-weight: 700; }
+.cp-reset { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }

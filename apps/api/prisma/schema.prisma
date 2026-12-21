@@ -1082,6 +1082,8 @@ model BoardColumn {
   required   String[] @default([])
   // Dias que o cartão pode ficar nesta coluna antes de aparecer "parado há X dias" (vazio = sem limite).
   maxDays    Int?
+  // Sair desta coluna para a direita exige o botão APROVAR (senha do quadro). Do GCODE em diante: livre.
+  approval   Boolean  @default(false)
   // Entrar nesta coluna (ou em qualquer uma depois dela) = venda fechada: o cartão ganha a data da venda.
   sale       Boolean  @default(false)
   // Coluna de perdidos/declinados: não conta como negociação nem venda.

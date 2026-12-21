@@ -2,7 +2,7 @@ import { useState } from 'react';
 /** Tipos e pedacinhos visuais do quadro de projetos. */
 
 export type Person = { id: string; name: string; functions: string[]; active: boolean; phone: string | null; userId: string | null; user: { id: string; name: string; email: string } | null };
-export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean; autoStages: string[]; required: string[]; maxDays: number | null; sale: boolean; lost: boolean; queue: boolean };
+export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean; autoStages: string[]; required: string[]; maxDays: number | null; sale: boolean; lost: boolean; queue: boolean; approval?: boolean };
 export type CardSummary = {
   id: string; number: number; columnId: string; position: number; title: string; clientName: string | null; city: string | null;
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null; handles: string | null;
@@ -36,7 +36,13 @@ export function moveAllowed(board: Pick<BoardData, 'columns' | 'approveRule'>, c
   const to = order.indexOf(toColumnId);
   if (from < 0 || to < 0) return true;
   if (to < from) return false;
+  if (!board.columns.find((c) => c.id === card.columnId)?.approval) return true;
   return askApproval || card.stageApprovedColumnId === card.columnId;
+}
+
+/** A etapa atual do cartão exige o botão APROVAR para sair (senha ligada e coluna marcada). */
+export function stageNeedsApproval(board: Pick<BoardData, 'columns' | 'approveRule'>, columnId: string) {
+  return !!board.approveRule && !!board.columns.find((c) => c.id === columnId)?.approval;
 }
 
 /** Vai para a direita sem estar aprovado: precisa da senha antes de mover. */

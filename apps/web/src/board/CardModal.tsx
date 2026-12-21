@@ -14,7 +14,7 @@ import { DinaboxPreview } from './DinaboxPreview';
 import { CANCEL_PENDING, FinanceBox, FinanceData, FinanceMissing } from './Finance';
 import { CancelledBanner, CancelProjectButton, CancelRequestBanner } from '../projects/CancelProject';
 import { ErrorBox, Loading } from '../ui';
-import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, moveAllowed, WhatsAppNotify } from './common';
+import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, moveAllowed, stageNeedsApproval, WhatsAppNotify } from './common';
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 type Tab = 'dados' | 'financeiro' | 'producao' | 'checklists' | 'conversa';
@@ -218,7 +218,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                     ? <button onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: false }))} title="Volta para a fila (não estava pronto)">Voltar para a fila</button>
                     : <button className="ok-solid" onClick={() => act(() => api.post(`/board/cards/${id}/pronto`, { done: true }))}>✓ Marcar como pronto</button>
                 )}
-                {manage && !c.sourceCardId && !c.cancelledAt && board.approveRule && (
+                {manage && !c.sourceCardId && !c.cancelledAt && stageNeedsApproval(board, c.columnId) && (
                   <StageApprove c={c} board={board} onApproved={(next) => { setData(next as Full); onChanged(); }} onMove={(columnId) => act(() => api.post(`/board/cards/${id}/move`, { columnId }))} />
                 )}
                 {manage && !c.sourceCardId && (

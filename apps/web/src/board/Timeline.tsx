@@ -6,7 +6,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { EventModal, today, useAgendaMeta } from '../agenda/common';
 import StageApprove from './StageApprove';
-import type { BoardData } from './common';
+import { stageNeedsApproval, type BoardData } from './common';
 
 /** Linha do tempo do cartão: Medição › Contrato › Produção › Entrega › Montagem (montada pelo sistema). */
 export type TlStep = { key: 'medicao' | 'contrato' | 'producao' | 'entrega' | 'montagem'; label: string; state: 'done' | 'doing' | 'todo' | 'skip'; detail: string; at: string | null; eventId?: string };
@@ -114,7 +114,7 @@ export function QuickCard({ id, canValues, board, onClose, onOpenFull, onChanged
             </div>
             {c.timeline ? <TimelineBar tl={c.timeline} /> : <p className="muted">Este cartão é de uma fila: abra o cartão do projeto para ver o andamento.</p>}
             <TimelineDetails c={c} canValues={canValues} onChanged={() => { reload(); onChanged(); }} />
-            {board?.approveRule && can('board.manage') && !c.sourceCardId && !c.cancelledAt && (
+            {board && stageNeedsApproval(board, c.columnId) && can('board.manage') && !c.sourceCardId && !c.cancelledAt && (
               <div className="tl-q-approve">
                 <StageApprove inline c={c} board={board} onApproved={() => { reload(); onChanged(); }}
                   onMove={async (columnId) => { try { await api.post(`/board/cards/${c.id}/move`, { columnId }); setErr(null); } catch (e) { setErr((e as Error).message); } reload(); onChanged(); }} />

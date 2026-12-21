@@ -446,9 +446,10 @@ describe('Quadro de projetos (banco real)', () => {
   });
 
   it('botão APROVAR: senha só do administrador, cartão só anda para frente depois de aprovado', async () => {
-    const a = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Aprovar A' }).expect(201)).body;
-    const b = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Aprovar B' }).expect(201)).body;
+    const a = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Aprovar A', approval: true }).expect(201)).body;
+    const b = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Aprovar B', approval: true }).expect(201)).body;
     const c = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Aprovar C' }).expect(201)).body;
+    const d = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Aprovar D (GCODE)' }).expect(201)).body;
     const card = await prisma.boardCard.create({ data: { columnId: b.id, position: 1, title: 'Sala Ana' } });
     const move = (k: string, columnId: string) => api().post(`/api/board/cards/${card.id}/move`).set(as(k)).send({ columnId });
     // Sem senha criada: anda livre (como antes).
@@ -471,6 +472,10 @@ describe('Quadro de projetos (banco real)', () => {
     // Na etapa nova a aprovação recomeça.
     const now = await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } });
     expect(now.stageApprovedColumnId).toBeNull();
+    // C não precisa de aprovação: anda direto para a direita, e aprovar ali não faz sentido.
+    await api().post(`/api/board/cards/${card.id}/aprovar`).set(as('vend')).send({ password: 'abc123' }).expect(400);
+    await move('vend', d.id).expect(201);
+    await move('vend', c.id).expect(400);
     // Nem o administrador volta.
     await move('adm', b.id).expect(400);
     // Desligar: volta ao normal.

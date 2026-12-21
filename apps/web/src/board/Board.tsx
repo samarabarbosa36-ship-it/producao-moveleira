@@ -110,7 +110,7 @@ export default function Board() {
       <div className="page-head">
         <div>
           <h1>Quadro de projetos</h1>
-          <p className="muted">{data?.approveRule ? 'Da venda à entrega: clique no botão verde APROVAR do cartão (ou arraste para a direita) e digite a senha. O cartão não volta para a esquerda.' : 'Da venda à entrega: arraste o cartão para a próxima etapa. Clique no cartão para ver e editar tudo do projeto.'}</p>
+          <p className="muted">{data?.approveRule ? 'Da venda à entrega: nas etapas que pedem aprovação, clique no botão verde APROVAR do cartão (ou arraste para a direita) e digite a senha. O cartão não volta para a esquerda.' : 'Da venda à entrega: arraste o cartão para a próxima etapa. Clique no cartão para ver e editar tudo do projeto.'}</p>
         </div>
         <div className="row">
           <Link className="btn" to="/quadro/concluidos">Concluídos por mês</Link>
@@ -263,7 +263,7 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAd
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null); }}
                     onReady={manage && col.queue && c.sourceCardId ? () => onReady(c) : undefined}
                     approve={manage && data.approveRule && !c.sourceCardId && !c.cancelledAt && !col.queue ? {
-                      next: nextOf.get(col.id) ?? null, onApprove: () => onApprove(c), onAdvance: (to) => onMove({ ...c }, to, null),
+                      needs: !!col.approval, next: nextOf.get(col.id) ?? null, onApprove: () => onApprove(c), onAdvance: (to) => onMove({ ...c }, to, null),
                     } : undefined}
                   />
                 </div>
@@ -285,7 +285,7 @@ function Columns({ data, cards, manage, onOpen, onQuick, onMove, onApprove, onAd
 export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady, onQuick, approve }: {
   c: CardSummary; done: boolean; maxDays?: number | null; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
   onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod; onReady?: () => void; onQuick?: () => void;
-  approve?: { next: Column | null; onApprove: () => void; onAdvance: (columnId: string) => void };
+  approve?: { needs: boolean; next: Column | null; onApprove: () => void; onAdvance: (columnId: string) => void };
 }) {
   const stuck = !done && maxDays != null && c.enteredAt ? daysIn(c.enteredAt) : null;
   const isStuck = stuck != null && maxDays != null && stuck > maxDays;
@@ -339,7 +339,7 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
           {c.seller && <Avatar name={c.seller.name} title={`Vendedor: ${c.seller.name}`} size={22} />}
         </span>
       </div>
-      {approve && (c.stageApprovedColumnId === c.columnId
+      {approve && (!approve.needs || c.stageApprovedColumnId === c.columnId
         ? approve.next && <button className="tile-approve" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Mover "${c.title}" para "${approve.next!.name}"? Depois não volta.`)) approve.onAdvance(approve.next!.id); }}>Mover ➜ {approve.next.name}</button>
         : <button className="tile-approve" onClick={(e) => { e.stopPropagation(); approve.onApprove(); }}>✓ APROVAR</button>)}
       {onReady && <button className="tile-ready" onClick={(e) => { e.stopPropagation(); onReady(); }} title="Terminei: vai para a pastinha Prontos">✓ Pronto</button>}

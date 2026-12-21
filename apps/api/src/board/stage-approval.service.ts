@@ -8,7 +8,7 @@ const MAX_TRIES = 5;
 const LOCK_MS = 15 * 60 * 1000;
 
 type Stored = { hash: string; updatedAt: string; updatedBy: string | null };
-type MoveRule = { id: string; columnId: string; sourceCardId: string | null; stageApprovedColumnId: string | null; column: { name: string } };
+type MoveRule = { id: string; columnId: string; sourceCardId: string | null; stageApprovedColumnId: string | null; column: { name: string; approval: boolean } };
 
 /**
  * Botão verde APROVAR do cartão. Com a senha do quadro (só o administrador cria e troca) o cartão fica liberado
@@ -58,10 +58,11 @@ export class BoardStageApprovalService {
   async approve(cardId: string, password: unknown, userId: string) {
     const v = await this.stored();
     if (!v) throw new BadRequestException('O administrador ainda não criou a senha de aprovação (Quadro › Colunas e equipe).');
-    const card = await this.prisma.boardCard.findUnique({ where: { id: cardId }, include: { column: { select: { name: true } } } });
+    const card = await this.prisma.boardCard.findUnique({ where: { id: cardId }, include: { column: { select: { name: true, approval: true } } } });
     if (!card) throw new NotFoundException('Cartão não encontrado.');
     if (card.sourceCardId) throw new BadRequestException('Cartão de fila separada não precisa de aprovação.');
     if (card.cancelledAt) throw new BadRequestException('Projeto cancelado.');
+    if (!card.column.approval) throw new BadRequestException(`"${card.column.name}" não precisa de aprovação: o cartão pode ir direto para a direita.`);
     if (card.stageApprovedColumnId === card.columnId) throw new BadRequestException('Este cartão já está aprovado nesta etapa.');
 
     const t = this.tries.get(userId);
@@ -90,7 +91,7 @@ export class BoardStageApprovalService {
 
   /**
    * Regra de movimento entre colunas. Chamada só quando o cartão muda de coluna, por uma pessoa.
-   * Para frente: só aprovado. Para trás: ninguém.
+   * Para frente: livre, menos nas colunas marcadas "precisa de aprovação" (aí só aprovado). Para trás: ninguém.
    */
   async checkMove(card: MoveRule, toColumnId: string) {
     if (card.sourceCardId || !(await this.active())) return;
@@ -99,7 +100,7 @@ export class BoardStageApprovalService {
     const to = cols.findIndex((c) => c.id === toColumnId);
     if (from < 0 || to < 0) return;
     if (to < from) throw new BadRequestException('O cartão só anda para frente (para a direita): não pode voltar para uma etapa anterior.');
-    if (card.stageApprovedColumnId !== card.columnId) {
+    if (card.column.approval && card.stageApprovedColumnId !== card.columnId) {
       throw new BadRequestException(`Para sair de "${card.column.name}" o cartão precisa ser aprovado: abra o cartão e clique no botão verde APROVAR.`);
     }
   }

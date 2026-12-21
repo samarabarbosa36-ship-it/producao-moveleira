@@ -92,8 +92,7 @@ function toForm(c: Full) {
 
 /** Cartão do projeto: dados da venda e do projeto, produção, checklists, anexos e conversa. */
 export default function CardModal({ id, board, onClose, onChanged, onOpen }: { id: string; board: BoardData; onClose: () => void; onChanged: () => void; onOpen?: (id: string) => void }) {
-  const { can, me } = useAuth();
-  const isAdmin = me?.role === 'ADMIN';
+  const { can } = useAuth();
   const manage = can('board.manage');
   const { data: c, setData, error, reload } = useLoad<Full>(() => api.get(`/board/cards/${id}`), [id]);
   const [f, setF] = useState<Record<string, any> | null>(null);
@@ -224,7 +223,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                 )}
                 {manage && !c.sourceCardId && (
                   <select value={c.columnId} onChange={(e) => act(() => api.post(`/board/cards/${id}/move`, { columnId: e.target.value }))} title={board.approveRule ? 'Mover para a etapa (só para frente, depois de aprovar)' : 'Mover para a etapa'}>
-                    {board.columns.filter((col) => (!col.queue || col.id === c.columnId) && moveAllowed(board, c, col.id, isAdmin)).map((col) => { const own = col.ownerIds.map((o) => people.get(o)?.name.split(' ')[0]).filter(Boolean); return <option key={col.id} value={col.id}>{col.name}{own.length ? ` (${own.join(', ')})` : ''}</option>; })}
+                    {board.columns.filter((col) => (!col.queue || col.id === c.columnId) && moveAllowed(board, c, col.id)).map((col) => { const own = col.ownerIds.map((o) => people.get(o)?.name.split(' ')[0]).filter(Boolean); return <option key={col.id} value={col.id}>{col.name}{own.length ? ` (${own.join(', ')})` : ''}</option>; })}
                   </select>
                 )}
                 {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}

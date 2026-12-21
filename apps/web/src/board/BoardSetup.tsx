@@ -78,7 +78,7 @@ function ApprovePassword() {
   return (
     <div className="panel">
       <h2>Botão APROVAR dos cartões</h2>
-      <p className="small muted">Com a senha criada, cada cartão mostra o botão verde <strong>APROVAR</strong>. Quem sabe a senha aprova, e só então o cartão pode ir para a próxima etapa. O cartão <strong>não volta</strong> para etapas anteriores (só o administrador consegue voltar, para corrigir engano). Sem senha, o quadro funciona como antes.</p>
+      <p className="small muted">Com a senha criada, cada cartão mostra o botão verde <strong>APROVAR</strong>. Quem sabe a senha aprova, e só então o cartão pode ir para a próxima etapa. O cartão só anda <strong>para a direita</strong> e <strong>não volta</strong> para a esquerda, nem com o administrador. Para corrigir um engano: desligue a senha, mova o cartão e crie a senha de novo. Sem senha, o quadro funciona como antes.</p>
       {err && <div className="alert err">{err}</div>}
       {msg && <div className="alert ok">{msg}</div>}
       {s && !edit && (

@@ -133,8 +133,11 @@ function inside(poly: P[], p: P, tol: number): boolean {
 const SCALE = 1000;
 
 /**
- * Contorno fechado que encosta na borda da peça: tira a região dele do polígono. Pontas a até EDGE_TOL da borda
- * contam como na borda. Devolve null se o contorno fica por dentro (furo) ou se o resultado não é uma peça só.
+ * Contorno fechado que encosta na borda da peça. Dois jeitos de desenhar, os dois aparecem:
+ * - o canto que sai (Speedy/Dinabox: recorte encostado na borda) → a peça é o retângulo menos o contorno;
+ * - o desenho da peça inteira (contorno em volta do L, passando pelas bordas) → a peça é o que fica dentro dele.
+ * Fica a parte maior das duas, como no contorno aberto. Pontas a até EDGE_TOL da borda contam como na borda.
+ * Devolve null se o contorno fica por dentro (furo), se o resultado não é uma peça só ou se quase nada muda.
  */
 function notch(poly: P[], path: P[], L: number, W: number): P[] | null {
   const snap = (v: number, max: number) => (v < EDGE_TOL ? 0 : v > max - EDGE_TOL ? max : v);
@@ -143,16 +146,22 @@ function notch(poly: P[], path: P[], L: number, W: number): P[] | null {
   const onEdge = ring.filter(([x, y]) => x === 0 || x === L || y === 0 || y === W).length;
   if (onEdge < 2) return null;
   const toC = (pts: P[]) => pts.map(([x, y]) => ({ X: Math.round(x * SCALE), Y: Math.round(y * SCALE) }));
-  const c = new ClipperLib.Clipper();
-  c.AddPath(toC(poly), ClipperLib.PolyType.ptSubject, true);
-  c.AddPath(toC(ring), ClipperLib.PolyType.ptClip, true);
-  const out: { X: number; Y: number }[][] = new ClipperLib.Paths();
-  c.Execute(ClipperLib.ClipType.ctDifference, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
-  const polys = out.map((q) => q.map((pt) => [pt.X / SCALE, pt.Y / SCALE] as P));
-  // Furo por dentro (aparece como buraco) ou peça partida em duas: fica como estava.
-  if (polys.length !== 1) return null;
-  const res = clean(area2(polys[0]) < 0 ? polys[0].reverse() : polys[0]);
-  // Entalhe pequeno (muxarabi, rebaixo de 17 × 34 na borda): não muda o encaixe.
+  const run = (type: number) => {
+    const c = new ClipperLib.Clipper();
+    c.AddPath(toC(poly), ClipperLib.PolyType.ptSubject, true);
+    c.AddPath(toC(ring), ClipperLib.PolyType.ptClip, true);
+    const out: { X: number; Y: number }[][] = new ClipperLib.Paths();
+    c.Execute(type, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+    return out.map((q) => q.map((pt) => [pt.X / SCALE, pt.Y / SCALE] as P)).filter((q) => polygonArea(q) > 1);
+  };
+  const total = (ps: P[][]) => ps.reduce((t, q) => t + polygonArea(q), 0);
+  const outside = run(ClipperLib.ClipType.ctDifference);
+  const inside = run(ClipperLib.ClipType.ctIntersection);
+  const keep = total(inside) > total(outside) ? inside : outside;
+  // Furo por dentro (resto com buraco) ou peça partida em duas: fica como estava.
+  if (keep.length !== 1) return null;
+  const res = clean(area2(keep[0]) < 0 ? keep[0].reverse() : keep[0]);
+  // Entalhe pequeno (muxarabi, rebaixo de 17 × 34 na borda) ou contorno igual à peça: não muda o encaixe.
   return polygonArea(poly) - polygonArea(res) >= MIN_REMOVED_AREA ? res : null;
 }
 

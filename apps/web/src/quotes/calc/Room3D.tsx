@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CAIXA, CalcAmb, MatPrice, Mod, ModTipo, nMod, originOf, paraSala, PortaTipo, Pos, R, rect, SALA0, snap, lugarLivre, foot, uid, calcular, Tamp, TAMP_ESP, tampBaixoOk, CalcCfg, ProdPrice } from './calcModel';
 import { PuxSel } from './PuxSel';
-import { FerrSel, FundoSel } from './ModOpts';
-import { buildModule, buildRoom, disposeGroup, loadMats, Mats, photo, place } from './build3d';
+import { FerrSel, FundoSel, RodapeSel } from './ModOpts';
+import { buildModule, buildRoom, disposeGroup, loadMats, lookPux, Mats, photo, place } from './build3d';
 
 /**
  * "Montar em 3D": a sala em 3D com a biblioteca de módulos ao lado. Arrasta o módulo para a sala, arrasta para mudar
@@ -162,6 +162,8 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
       }
       const s = st.current;
       if (!alive || !s || !s.mt) return;
+      const look = lookPux(a, cfg, prods);
+      s.mt.pux = look;
       const rk = `${sala.l}x${sala.p}x${sala.a}`;
       if (rk !== s.roomKey) {
         if (s.room) { s.scene.remove(s.room); disposeGroup(s.room); }
@@ -173,7 +175,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
       for (const mod of a.mods) {
         if (!mod.pos) continue;
         ids.add(mod.id);
-        const key = modKey(mod);
+        const key = modKey(mod) + JSON.stringify(look(mod) ?? null);
         let sub = s.subs.get(mod.id);
         if (!sub || s.keys.get(mod.id) !== key) {
           if (sub) { s.scene.remove(sub); disposeGroup(sub); }
@@ -189,7 +191,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
       showSel(selRef.current);
     })();
     return () => { alive = false; };
-  }, [a, mats]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [a, mats, cfg, prods]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const showSel = (id: string | null) => {
     const s = st.current;
@@ -393,7 +395,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods }: { a: CalcAmb; setA: (
               <div className="r3-dims"><PuxSel m={cur} set={setCur} cls="" /></div>
             )}
             {CAIXA.includes(cur.tipo) && (
-              <div className="r3-dims r3-ferr"><FundoSel m={cur} set={setCur} cls="" /><FerrSel m={cur} set={setCur} a={a} cfg={cfg} prods={prods} cls="" /></div>
+              <div className="r3-dims r3-ferr"><FundoSel m={cur} set={setCur} cls="" /><RodapeSel m={cur} set={setCur} cls="" /><FerrSel m={cur} set={setCur} a={a} cfg={cfg} prods={prods} cls="" /></div>
             )}
             {CAIXA.includes(cur.tipo) && (
               <div className="r3-tamp">
@@ -436,7 +438,7 @@ type Stage = {
   mt: Mats | null; mtKey: string; esp: number; sel: THREE.BoxHelper | null; dirty: boolean;
 };
 /** O que muda o desenho do módulo (lugar e nome não: só move). */
-const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.fundoEsp ?? 6, m.tamp ?? null, m.pux ?? null]);
+const modKey = (m: Mod) => JSON.stringify([m.tipo, m.l, m.a, m.p, m.portas, m.porta, m.gavetas, m.prateleiras, m.divisoes, m.fundo, m.fundoEsp ?? 6, m.tamp ?? null, m.pux ?? null, m.rodape ?? null]);
 
 /** Câmera de frente, à direita e de cima, mostrando a sala inteira. */
 function vistaSala(cam: THREE.PerspectiveCamera, ctl: OrbitControls, S: { l: number; p: number; a: number }) {

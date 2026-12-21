@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { CalcAmb, MatPrice } from './calcModel';
+import { CalcAmb, CalcCfg, MatPrice, ProdPrice } from './calcModel';
 import { autoLayout, disposeGroup, loadMats, placedAll, roomLayout } from './build3d';
 
 /**
@@ -50,12 +50,12 @@ function floorTex() {
   return t;
 }
 
-export type RenderOpts = { w?: number; h?: number; parede?: string };
+export type RenderOpts = { w?: number; h?: number; parede?: string; cfg?: CalcCfg; prods?: ProdPrice[] };
 
 /** Desenha a cena vista pela câmera dada e devolve a imagem (JPEG, data URL). */
 export async function renderBonito(a: CalcAmb, mats: MatPrice[], from: THREE.PerspectiveCamera, target: THREE.Vector3, o: RenderOpts = {}): Promise<string> {
   const w = o.w ?? 1920, h = o.h ?? 1080;
-  const { m, esp } = await loadMats(a, mats);
+  const { m, esp } = await loadMats(a, mats, o.cfg, o.prods);
   await Promise.all([waitTex(m.intTex), waitTex(m.extTex)]);
 
   const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });

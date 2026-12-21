@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getToken } from '../../api';
-import { baseY, CalcAmb, MatPrice, Mod, ModTipo, SALA0, tampBaixoOk, tampEsp } from './calcModel';
+import { baseY, CalcAmb, CalcCfg, ferrDe, MatPrice, Mod, ModTipo, ProdPrice, rodapeAlt, SALA0, tampBaixoOk, tampEsp } from './calcModel';
 
 /** Peças do 3D (usado na vista da proposta e no "Montar em 3D"). Tudo em metros; módulo com origem no canto de trás à esquerda. */
 export const FLOOR: ModTipo[] = ['balcao', 'gaveteiro', 'torre', 'roupeiro', 'painel'];
@@ -28,9 +28,18 @@ function tex(url: string | null) {
   return texCache.get(url)!;
 }
 
-export type Mats = { int: THREE.Material; ext: THREE.Material; extTex: THREE.Texture | null; intTex: THREE.Texture | null };
+/** pux: cor e comprimento do modelo de puxador escolhido no módulo (cadastro do Estoque). */
+export type Look = { cor?: string | null; comp?: number | null };
+export type Mats = { int: THREE.Material; ext: THREE.Material; extTex: THREE.Texture | null; intTex: THREE.Texture | null; pux?: (m: Mod) => Look | undefined };
+/** Aparência do puxador de cada módulo, pelo modelo escolhido (módulo, ambiente ou padrão). */
+export const lookPux = (a: CalcAmb, cfg?: CalcCfg, prods?: ProdPrice[]) => (m: Mod): Look | undefined => {
+  if (!cfg || !prods?.length) return undefined;
+  const p = ferrDe('puxador', m, a, cfg, prods);
+  return p ? { cor: p.cor, comp: p.comp } : undefined;
+};
+const rodM = new THREE.MeshStandardMaterial({ color: '#8a5a35', roughness: 0.55 });
 /** Materiais (com a foto das chapas) da caixa e das frentes. */
-export async function loadMats(a: CalcAmb, mats: MatPrice[]): Promise<{ m: Mats; esp: number }> {
+export async function loadMats(a: CalcAmb, mats: MatPrice[], cfg?: CalcCfg, prods?: ProdPrice[]): Promise<{ m: Mats; esp: number }> {
   const mi = mats.find((m) => m.id === a.matInt);
   const me = mats.find((m) => m.id === a.matExt) ?? mi;
   const [ti, te] = await Promise.all([mi ? photo(mi.id) : null, me ? photo(me.id) : null]);
@@ -38,7 +47,7 @@ export async function loadMats(a: CalcAmb, mats: MatPrice[]): Promise<{ m: Mats;
   return {
     esp: mi?.thicknessMm || 15,
     m: {
-      intTex, extTex,
+      intTex, extTex, pux: lookPux(a, cfg, prods),
       int: new THREE.MeshStandardMaterial({ color: intTex ? '#ffffff' : '#ece7de', map: intTex ?? undefined, roughness: 0.75 }),
       ext: new THREE.MeshStandardMaterial({ color: extTex ? '#ffffff' : '#b9895a', map: extTex ?? undefined, roughness: 0.6 }),
     },
@@ -103,8 +112,7 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
 
   function caixa(m: Mod, x: number, y: number, W: number, H: number, D: number) {
     const vao = W - 2 * T;
-    const temPe = FLOOR.includes(m.tipo);
-    const pe = temPe ? 0.1 : 0; // rodapé dos módulos de chão
+    const pe = rodapeAlt(m) / 1000; // rodapé de madeira maciça dos módulos de chão
     const yb = y + pe, Hb = H - pe;
     int(T, Hb, D, x, yb, 0, true);
     int(T, Hb, D, x + W - T, yb, 0, true);
@@ -116,7 +124,12 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
       int(vao, T, tv, x + T, yb + Hb - T, 0, true);
     } else int(vao, T, D, x + T, yb + Hb - T, 0);
     if (m.fundo) int(W, Hb, (m.fundoEsp || 6) / 1000, x, yb, 0);
-    if (pe) box(W - 0.02, pe, 0.015, x + 0.01, y, D - 0.06, mt.int, mt.intTex);
+    if (pe) {
+      const rz = D - 0.04, re = 0.02;
+      box(W, pe, re, x, y, rz, rodM);
+      if (m.rodape?.e) box(re, pe, rz, x, y, 0, rodM);
+      if (m.rodape?.d) box(re, pe, rz, x + W - re, y, 0, rodM);
+    }
     // Divisões e prateleiras
     const nd = Math.max(0, m.divisoes);
     for (let i = 1; i <= nd; i++) int(T, Hb - 2 * T, D - 0.02, x + (W / (nd + 1)) * i - T / 2, yb + T, 0);
@@ -131,6 +144,9 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
     const pt = m.pux?.tipo ?? 'normal', ppos = m.pux?.pos ?? 'auto', pori = m.pux?.ori ?? 'auto';
     const alto = m.tipo === 'aereo' || !FLOOR.includes(m.tipo);
     const cavaM = new THREE.MeshStandardMaterial({ color: '#1f1c19', roughness: 0.8 });
+    const lk = mt.pux?.(m);
+    const puxM = lk?.cor ? new THREE.MeshStandardMaterial({ color: lk.cor, roughness: 0.35, metalness: 0.5 }) : dark;
+    if (lk?.cor) (puxM as any).userData = { own: true };
     /** Puxador de uma frente (x0,y0 = canto de baixo à esquerda; lado = de onde abre). */
     const puxador = (x0: number, y0: number, w: number, h: number, z: number, lado: 'dir' | 'esq' | 'meio', vDefault: boolean, posDefault: 'cima' | 'meio' | 'baixo') => {
       if (pt === 'sem') return;
@@ -142,11 +158,11 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
         return;
       }
       const vert = pori === 'auto' ? vDefault : pori === 'v';
-      const L = Math.min(0.16, (vert ? h : w) * 0.4);
+      const L = lk?.comp ? Math.min(lk.comp / 1000, (vert ? h : w) * 0.9) : Math.min(0.16, (vert ? h : w) * 0.4);
       const pw = vert ? 0.012 : L, ph = vert ? L : 0.012;
       const px = lado === 'meio' ? x0 + w / 2 - pw / 2 : lado === 'dir' ? x0 + w - 0.028 - pw : x0 + 0.028;
       const py = pos === 'cima' ? y0 + h - ph - 0.04 : pos === 'baixo' ? y0 + 0.04 : y0 + h / 2 - ph / 2;
-      box(pw, ph, 0.02, px, py, z + ft, dark);
+      box(pw, ph, 0.02, px, py, z + ft, puxM);
     };
     for (let i = 0; i < g0; i++) {
       const fy = yb + i * hf;

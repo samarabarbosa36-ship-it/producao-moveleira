@@ -3,7 +3,7 @@ import { api, getToken } from '../../api';
 import { useAuth } from '../../auth';
 import { useLoad } from '../../hooks';
 import { ErrorBox } from '../../ui';
-import { CalcAmb, MatPrice } from './calcModel';
+import { CalcAmb, CalcCfg, MatPrice, ProdPrice } from './calcModel';
 import { View3D, View3DHandle } from './View3D';
 import { renderBonito } from './render';
 
@@ -76,8 +76,8 @@ function download(data: string, name: string) {
  * Aba "Imagens" da calculadora: vista 3D dos módulos, foto realista pela IA (com a foto do ambiente, se tiver)
  * e as imagens que já vão no orçamento.
  */
-export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly }: {
-  quoteId: string; a: CalcAmb; mats: MatPrice[]; matNames: string; imgs: QImg[]; setImgs: (L: QImg[]) => void; readOnly?: boolean;
+export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly, cfg, prods }: {
+  quoteId: string; a: CalcAmb; mats: MatPrice[]; matNames: string; imgs: QImg[]; setImgs: (L: QImg[]) => void; readOnly?: boolean; cfg?: CalcCfg; prods?: ProdPrice[];
 }) {
   const { can } = useAuth();
   const v3 = useRef<View3DHandle>(null);
@@ -99,7 +99,7 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
     setErr(null);
     try {
       await new Promise((ok) => setTimeout(ok, 30)); // deixa a tela mostrar "Gerando…"
-      setRend(await renderBonito(a, mats, v.cam, v.target, { parede }));
+      setRend(await renderBonito(a, mats, v.cam, v.target, { parede, cfg, prods }));
     } catch (x) { setErr('Não consegui gerar o render neste computador: ' + (x as Error).message); } finally { setBusy(''); }
   }
 
@@ -133,7 +133,7 @@ export function ImagesTab({ quoteId, a, mats, matNames, imgs, setImgs, readOnly 
 
   return (
     <div className="calc-imgs">
-      <View3D ref={v3} a={a} mats={mats} />
+      <View3D ref={v3} a={a} mats={mats} cfg={cfg} prods={prods} />
       {!readOnly && <div className="mdq-bt" style={{ margin: '8px 0' }}>
         <button disabled={!a.mods.length || !!busy} onClick={() => { const d = v3.current?.snapshot(); if (d) keep(d, '3d'); }}>{busy === 'keep-3d' ? 'Guardando…' : 'Guardar esta vista no orçamento'}</button>
       </div>}

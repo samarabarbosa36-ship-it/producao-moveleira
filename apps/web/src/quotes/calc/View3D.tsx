@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, forwardRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CalcAmb, MatPrice } from './calcModel';
+import { CalcAmb, CalcCfg, MatPrice, ProdPrice } from './calcModel';
 import { autoLayout, disposeGroup, loadMats, placedAll, roomLayout } from './build3d';
 
 /**
@@ -11,7 +11,7 @@ import { autoLayout, disposeGroup, loadMats, placedAll, roomLayout } from './bui
  */
 export type View3DHandle = { snapshot: () => string | null; view: () => { cam: THREE.PerspectiveCamera; target: THREE.Vector3 } | null };
 
-export const View3D = forwardRef<View3DHandle, { a: CalcAmb; mats: MatPrice[]; height?: number }>(function View3D({ a, mats, height = 460 }, ref) {
+export const View3D = forwardRef<View3DHandle, { a: CalcAmb; mats: MatPrice[]; height?: number; cfg?: CalcCfg; prods?: ProdPrice[] }>(function View3D({ a, mats, height = 460, cfg, prods }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const st = useRef<{ r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; ctl: OrbitControls; group: THREE.Group | null } | null>(null);
   const fitted = useRef(false);
@@ -75,7 +75,7 @@ export const View3D = forwardRef<View3DHandle, { a: CalcAmb; mats: MatPrice[]; h
     const s = st.current;
     if (!s) return;
     (async () => {
-      const { m, esp } = await loadMats(a, mats);
+      const { m, esp } = await loadMats(a, mats, cfg, prods);
       if (!alive) return;
       const g = placedAll(a) ? roomLayout(a, esp, m) : autoLayout(a, esp, m);
       if (s.group) { s.scene.remove(s.group); disposeGroup(s.group); }

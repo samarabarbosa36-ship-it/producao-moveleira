@@ -5,7 +5,8 @@ import { ErrorBox, Loading, Modal } from '../../ui';
 import { ImagesTab, QImg } from './Images';
 import { Room3D } from './Room3D';
 import { PuxSel } from './PuxSel';
-import { FerrSel, FundoSel } from './ModOpts';
+import { FerrSel, FundoSel, RodapeSel } from './ModOpts';
+import { PuxModels } from './PuxModels';
 import { useAuth } from '../../auth';
 import {
   tampBaixoOk, FERR_KEYS, opcoesFerr, ferrDe,
@@ -106,9 +107,12 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
                 </div>
               </>}
               {tab === 'pecas' && <PecasTab a={a} res={res} />}
-              {tab === 'img' && <ImagesTab quoteId={quoteId} a={a} mats={mats} imgs={imgs} setImgs={setImgs} readOnly={readOnly}
+              {tab === 'img' && <ImagesTab quoteId={quoteId} a={a} mats={mats} imgs={imgs} setImgs={setImgs} readOnly={readOnly} cfg={cfg} prods={pr.data.products}
                 matNames={[matName(a.matInt) && `caixa ${matName(a.matInt)}`, matName(a.matExt) && matName(a.matExt) !== matName(a.matInt) && `frentes ${matName(a.matExt)}`].filter(Boolean).join(', ')} />}
-              {tab === 'precos' && <PrecosTab cfg={cfg} set={onCfg} prods={pr.data.products} mats={mats} can={can('board.setup')} />}
+              {tab === 'precos' && <>
+                <PrecosTab cfg={cfg} set={onCfg} prods={pr.data.products} mats={mats} can={can('board.setup')} />
+                <PuxModels prods={pr.data.products} can={can('stock.manage')} onSaved={() => void pr.reload()} />
+              </>}
             </div>
 
             <div className="calc-right">
@@ -191,6 +195,7 @@ function ModRow({ m, set, dup, del, a, cfg, prods }: { m: Mod; set: (p: Partial<
           <Num label="Prateleiras" v={m.prateleiras} set={(prateleiras) => set({ prateleiras })} w={80} />
           <Num label="Divisões" v={m.divisoes} set={(divisoes) => set({ divisoes })} w={70} />
           <FundoSel m={m} set={set} />
+          <RodapeSel m={m} set={set} />
           <FerrSel m={m} set={set} a={a} cfg={cfg} prods={prods} />
           {(m.portas > 0 && m.porta !== 'nenhuma' || m.gavetas > 0) && <PuxSel m={m} set={set} />}
           <span className="calc-f calc-tamp">Tamponamento

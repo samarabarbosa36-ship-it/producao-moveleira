@@ -3,7 +3,7 @@ import { api } from '../api';
 import { ErrorBox, Modal } from '../ui';
 import type { StockItem } from './Stock';
 
-type Pr = { valor?: number | null; margem?: number | null } | null;
+type Pr = { valor?: number | null; margem?: number | null; cor?: string; comp?: number } | null;
 type Row = StockItem & { pricing?: Pr };
 const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const toN = (s: string) => { const t = s.trim(); if (!t) return null; const x = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t); return Number.isFinite(x) && x >= 0 ? x : NaN; };
@@ -30,7 +30,7 @@ export function StockPrices({ items, onSaved }: { items: Row[]; onSaved: () => v
     if (bad) { setErr('Tem número inválido na lista (use só números, com vírgula nos centavos).'); return; }
     setBusy(true);
     try {
-      await api.patch('/stock/pricing', { items: changed.map((id) => ({ id, pricing: { valor: toN(ed[id].valor), margem: toN(ed[id].margem) } })) });
+      await api.patch('/stock/pricing', { items: changed.map((id) => ({ id, pricing: { ...(rows.find((r) => r.id === id)?.pricing ?? {}), valor: toN(ed[id].valor), margem: toN(ed[id].margem) } })) });
       setMsg(`${changed.length} produto(s) salvos.`);
       setEd({});
       onSaved();

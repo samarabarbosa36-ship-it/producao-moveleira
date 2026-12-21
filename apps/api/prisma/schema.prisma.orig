@@ -1158,6 +1158,12 @@ model BoardCard {
   // Projeto cancelado pelo cliente (vai para a coluna de perdidos).
   cancelledAt  DateTime?
   cancelReason String?
+  // Portal do cliente: link sem login (/portal/<token>) e o que o cliente vê ({ fotos, pagamentos }).
+  portalToken  String?      @unique
+  portalAt     DateTime?
+  portalOpts   Json?
+  // Última vez que o cliente abriu o portal.
+  portalSeenAt DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -1170,6 +1176,7 @@ model BoardCard {
   payments       CardPayment[]
   quotes         Quote[]
   cancelRequests ProjectCancelRequest[]
+  portalDocs     PortalDocument[]
   costs          ProjectCost[]
 
   @@index([columnId, position])
@@ -1666,38 +1673,38 @@ enum QuoteStatus {
 
 // Orçamento/proposta. Os valores são sempre digitados pelo vendedor (o preço das tabelas do Dinabox aparece só como referência).
 model Quote {
-  id           String      @id @default(uuid())
-  number       Int         @unique @default(autoincrement())
+  id           String       @id @default(uuid())
+  number       Int          @unique @default(autoincrement())
   // Empresa do CRM em que o orçamento foi feito (cabeçalho com os dados dela).
   companyId    String?
-  company      Company?    @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  status       QuoteStatus @default(RASCUNHO)
+  company      Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  status       QuoteStatus  @default(RASCUNHO)
   clientId     String?
-  client       Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
   dealId       String?
-  deal         Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
   cardId       String?
-  card         BoardCard?  @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  card         BoardCard?   @relation(fields: [cardId], references: [id], onDelete: SetNull)
   clientName   String
   phone        String?
   email        String?
   city         String?
   address      String?
   sellerId     String?
-  seller       TeamMember? @relation("QuoteSeller", fields: [sellerId], references: [id], onDelete: SetNull)
-  dinaboxCodes String[]    @default([])
-  validUntil   DateTime?   @db.Date
+  seller       TeamMember?  @relation("QuoteSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  dinaboxCodes String[]     @default([])
+  validUntil   DateTime?    @db.Date
   deliveryDays Int? // prazo de entrega em dias úteis depois da aprovação
   paymentTerms String?
-  discount     Decimal     @default(0) @db.Decimal(14, 2)
+  discount     Decimal      @default(0) @db.Decimal(14, 2)
   notes        String? // aparece na proposta
   internalNote String? // só no sistema
   // Orçamento no jeito do app da MD (versões, ambientes, formas de pagamento). Os itens acima são a versão escolhida.
   doc          Json?
   createdById  String
-  createdBy    User        @relation("QuoteCreatedBy", fields: [createdById], references: [id])
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  createdBy    User         @relation("QuoteCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
   sentAt       DateTime?
   decidedAt    DateTime?
   decisionNote String?
@@ -1824,6 +1831,37 @@ model ProjectCost {
   amount      Decimal   @db.Decimal(14, 2)
   createdById String
   createdAt   DateTime  @default(now())
+
+  @@index([cardId])
+}
+
+// ---------- Portal do cliente ----------
+
+// Documento mandado ao cliente pelo portal (contrato, projeto executivo...). Com assinatura: o cliente assina pelo celular
+// (nome, CPF, desenho da assinatura); fica gravado o código (SHA-256) do PDF, data, IP e aparelho.
+model PortalDocument {
+  id             String    @id @default(uuid())
+  cardId         String
+  card           BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  title          String
+  kind           String // CONTRATO, PROJETO, OUTRO
+  needsSignature Boolean   @default(true)
+  fileName       String
+  mimeType       String
+  sizeBytes      Int
+  storagePath    String
+  sha256         String
+  quoteId        String?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  viewedAt       DateTime?
+  signedAt       DateTime?
+  signerName     String?
+  signerDoc      String?
+  signature      Bytes?
+  signerIp       String?
+  signerAgent    String?
+  cancelledAt    DateTime?
 
   @@index([cardId])
 }

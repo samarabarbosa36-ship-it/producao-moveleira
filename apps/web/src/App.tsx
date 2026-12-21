@@ -111,6 +111,8 @@ const Purchases = lazyPage(() => import('./purchases/Purchases'));
 const PurchaseOrderPage = lazyPage(() => import('./purchases/PurchaseOrder'));
 const Suppliers = lazyPage(() => import('./purchases/Suppliers'));
 const Payables = lazyPage(() => import('./payables/Payables'));
+const Commissions = lazyPage(() => import('./gestao/Commissions'));
+const CashFlow = lazyPage(() => import('./gestao/CashFlow'));
 const Results = lazyPage(() => import('./gestao/Results'));
 const Quotes = lazyPage(() => import('./quotes/Quotes'));
 const QuoteMd = lazyPage(() => import('./quotes/md/QuoteMd'));
@@ -127,7 +129,7 @@ const ROLE_LABEL: Record<string, string> = {
 
 // Visual fácil: ícone grande em cada item do menu e telas pouco usadas guardadas em "Mais opções".
 const NAV_ICON: Record<string, string> = {
-  '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/resultados': '⚖️',
+  '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/comissoes': '🤝', '/fluxo-caixa': '📈', '/resultados': '⚖️',
   '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
   '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
@@ -277,6 +279,8 @@ export default function App() {
   const modules: { key: string; label: string; icon: string; items: Item[]; tab: boolean }[] = [
     { key: 'gestao', label: 'Quadro de Gestão', icon: 'quadro', tab: true, items: [
       ['/gestao', 'Visão geral', true],
+      ['/fluxo-caixa', 'Fluxo de caixa', can('payables.view') && can('board.values')],
+      ['/comissoes', 'Comissões', can('commissions.view') || can('board.values')],
       ['/quadro', 'Quadro de projetos', can('board.view')],
       ['/quadro/avisos', 'Meus avisos', can('board.view')],
       ['/quadro/vendas', 'Painel de vendas', can('board.values')],
@@ -489,6 +493,8 @@ export default function App() {
           <Route path="/compras/:id" element={<PurchaseOrderPage />} />
           <Route path="/fornecedores" element={<Suppliers />} />
           <Route path="/contas-pagar" element={<Payables />} />
+          <Route path="/comissoes" element={<Commissions />} />
+          <Route path="/fluxo-caixa" element={<CashFlow />} />
           <Route path="/orcamentos" element={<CompanyGate><Quotes /></CompanyGate>} />
           <Route path="/orcamentos/:id" element={<CompanyGate><QuoteMd /></CompanyGate>} />
           <Route path="/quadro" element={<Board />} />

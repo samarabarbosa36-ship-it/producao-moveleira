@@ -202,8 +202,9 @@ export function nMod(tipo: ModTipo): Mod {
 // ---------- Peças ----------
 
 /** mat: 'int' = caixa, 'ext' = frentes/acabamento. fita = metros de borda da peça. */
-export type Peca = { mod: string; nome: string; mat: 'int' | 'ext' | 'fundo'; c: number; l: number; q: number; fita: number; esp?: number };
-export type Ferr = { k: PrecoKey; q: number };
+export type Peca = { mod: string; nome: string; mat: 'int' | 'ext' | 'fundo'; c: number; l: number; q: number; fita: number; esp?: number; matId?: string };
+/** prod = modelo escolhido na própria peça (editor peça por peça); vale antes do do módulo. */
+export type Ferr = { k: PrecoKey; q: number; prod?: string };
 
 const GAV_ALT = 180; // altura da frente de gaveta quando o módulo também tem portas
 const FOLGA = 4; // folga das frentes (mm)
@@ -248,12 +249,14 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
     for (const x of ge.partes) {
       if (x.tubo) continue;
       const { c, l } = corteDe(x);
-      const k = `${x.nome}|${x.mat}|${c}|${l}|${x.esp ?? ''}`;
+      const fita = x.fita.reduce((s2, v) => s2 + v, 0);
+      const k = `${x.nome}|${x.mat}|${c}|${l}|${x.esp ?? ''}|${x.matId ?? ''}|${fita}`;
       const i = grp.get(k);
       if (i != null) { p[i].q += 1; continue; }
       grp.set(k, p.length);
+      const n0 = p.length;
       add(x.nome, x.mat, c, l, 1, x.fita);
-      if (x.esp && p.length) p[p.length - 1].esp = x.esp;
+      if (p.length > n0) { if (x.esp) p[n0].esp = x.esp; if (x.matId) p[n0].matId = x.matId; }
     }
     ge.ferr.forEach((x) => f.push(x));
     extras();
@@ -376,7 +379,7 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
     const r = pecas(m, esp);
     r.p.forEach((x) => allP.push({ ...x, q: x.q * q }));
     r.f.forEach((x) => {
-      const pr = ferrDe(x.k, m, a, cfg, precos.products);
+      const pr = (x.prod ? precos.products.find((y) => y.id === x.prod) : undefined) ?? ferrDe(x.k, m, a, cfg, precos.products);
       const key = `${x.k}|${pr?.id ?? ''}`;
       const cur = ferr.get(key) ?? { k: x.k, pr, q: 0 };
       cur.q += x.q * q;
@@ -385,14 +388,14 @@ export function calcular(a: CalcAmb, cfg: CalcCfg, precos: Precos): Resultado {
   }
   // Chapas por material (caixa, frentes e fundo de cada espessura); mesmo material soma numa conta só.
   const grupos = new Map<string, { m?: MatPrice; area: number; fita: number; quem: Set<string>; esp?: number }>();
-  const porPeca = (x: Peca) => (x.mat === 'int' ? mi : x.mat === 'ext' ? me : matFundoDe(x.esp || FUNDO0, a, cfg, mats, mi));
+  const porPeca = (x: Peca) => (x.matId && mats.some((y) => y.id === x.matId) ? mats.find((y) => y.id === x.matId) : x.mat === 'int' ? mi : x.mat === 'ext' ? me : matFundoDe(x.esp || FUNDO0, a, cfg, mats, mi));
   for (const x of allP) {
     const m = porPeca(x);
     const key = m?.id ?? `sem-${x.mat}-${x.esp ?? ''}`;
     const g = grupos.get(key) ?? { m, area: 0, fita: 0, quem: new Set<string>(), esp: x.esp };
     g.area += (x.c * x.l * x.q) / 1e6;
     g.fita += x.fita * x.q;
-    g.quem.add(x.mat === 'int' ? 'caixa' : x.mat === 'ext' ? 'frentes' : `fundo ${x.esp ?? FUNDO0} mm`);
+    g.quem.add(x.matId ? 'peças escolhidas' : x.mat === 'int' ? 'caixa' : x.mat === 'ext' ? 'frentes' : `fundo ${x.esp ?? FUNDO0} mm`);
     grupos.set(key, g);
   }
   const sheetM2 = (m?: MatPrice) => (m ? (m.sheetLengthMm * m.sheetWidthMm) / 1e6 : 2.75 * 1.84);

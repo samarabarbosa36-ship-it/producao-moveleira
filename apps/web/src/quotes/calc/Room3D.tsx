@@ -5,7 +5,7 @@ import { CAIXA, CalcAmb, MatPrice, Mod, originOf, paraSala, PortaTipo, Pos, R, r
 import { PuxSel } from './PuxSel';
 import { biblioteca, grupos, Preset } from './library';
 import { FerrSel, FundoSel, RodapeSel } from './ModOpts';
-import { buildModule, buildRoom, disposeGroup, loadMats, lookPux, Mats, photo, place } from './build3d';
+import { buildModule, buildRoom, disposeGroup, loadMats, lookPux, Mats, photo, place, porKey } from './build3d';
 
 /**
  * "Montar em 3D": a sala em 3D com a biblioteca de módulos ao lado. Arrasta o módulo para a sala, arrasta para mudar
@@ -138,7 +138,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo, onEdit }:
     (async () => {
       const s0 = st.current;
       if (!s0) return;
-      const mtKey = `${a.matInt}|${a.matExt}|${mats.length}`;
+      const mtKey = `${a.matInt}|${a.matExt}|${mats.length}|${porKey(a)}`;
       if (mtKey !== s0.mtKey || !s0.mt) {
         const { m, esp } = await loadMats(a, mats);
         if (!alive || !st.current) return;

@@ -32,7 +32,9 @@ function tex(url: string | null) {
 /** pux: cor e comprimento do modelo de puxador escolhido no módulo (cadastro do Estoque). */
 export type Look = { cor?: string | null; comp?: number | null };
 /** aberto: módulos desenhados com portas e gavetas abertas (para ver por dentro). */
-export type Mats = { int: THREE.Material; ext: THREE.Material; extTex: THREE.Texture | null; intTex: THREE.Texture | null; pux?: (m: Mod) => Look | undefined; aberto?: (m: Mod) => boolean };
+export type Mats = { int: THREE.Material; ext: THREE.Material; extTex: THREE.Texture | null; intTex: THREE.Texture | null; pux?: (m: Mod) => Look | undefined; aberto?: (m: Mod) => boolean;
+  /** Materiais próprios de peças (editor peça por peça), pelo id do material. */
+  por?: Map<string, { m: THREE.Material; t: THREE.Texture | null }> };
 /** Aparência do puxador de cada módulo, pelo modelo escolhido (módulo, ambiente ou padrão). */
 export const lookPux = (a: CalcAmb, cfg?: CalcCfg, prods?: ProdPrice[]) => (m: Mod): Look | undefined => {
   if (!cfg || !prods?.length) return undefined;
@@ -41,15 +43,26 @@ export const lookPux = (a: CalcAmb, cfg?: CalcCfg, prods?: ProdPrice[]) => (m: M
 };
 const rodM = new THREE.MeshStandardMaterial({ color: '#8a5a35', roughness: 0.55 });
 /** Materiais (com a foto das chapas) da caixa e das frentes. */
+/** Chave dos materiais próprios de peças (para recarregar as texturas quando mudam). */
+export const porKey = (a: CalcAmb) => [...new Set(a.mods.flatMap((m) => Object.values(m.estr?.aj ?? {}).map((x) => x?.mat).filter(Boolean)))].sort().join(',');
 export async function loadMats(a: CalcAmb, mats: MatPrice[], cfg?: CalcCfg, prods?: ProdPrice[]): Promise<{ m: Mats; esp: number }> {
   const mi = mats.find((m) => m.id === a.matInt);
   const me = mats.find((m) => m.id === a.matExt) ?? mi;
   const [ti, te] = await Promise.all([mi ? photo(mi.id) : null, me ? photo(me.id) : null]);
   const intTex = tex(ti), extTex = tex(te);
+  // Materiais escolhidos em peças do editor peça por peça
+  const ids = new Set<string>();
+  for (const m of a.mods) for (const x of Object.values(m.estr?.aj ?? {})) if (x?.mat) ids.add(x.mat);
+  const por = new Map<string, { m: THREE.Material; t: THREE.Texture | null }>();
+  await Promise.all([...ids].map(async (id) => {
+    if (!mats.some((x) => x.id === id)) return;
+    const t = tex(await photo(id));
+    por.set(id, { t, m: new THREE.MeshStandardMaterial({ color: t ? '#ffffff' : '#c9b9a3', map: t ?? undefined, roughness: 0.7 }) });
+  }));
   return {
     esp: mi?.thicknessMm || 15,
     m: {
-      intTex, extTex, pux: lookPux(a, cfg, prods),
+      intTex, extTex, pux: lookPux(a, cfg, prods), por,
       int: new THREE.MeshStandardMaterial({ color: intTex ? '#ffffff' : '#ece7de', map: intTex ?? undefined, roughness: 0.75 }),
       ext: new THREE.MeshStandardMaterial({ color: extTex ? '#ffffff' : '#b9895a', map: extTex ?? undefined, roughness: 0.6 }),
     },
@@ -268,12 +281,17 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
     for (const p of ge.partes) {
       const n0 = g.children.length;
       const X = x + p.x * k, Y = y + p.y * k, Z = p.z * k, w = p.w * k, h = p.h * k, d = p.d * k;
+      const own = p.matId ? mt.por?.get(p.matId) : undefined;
       if (p.tubo) box(w, h, d, X, Y, Z, metal);
-      else if (p.mat === 'ext') {
+      else if (own) {
+        box(w, h, d, X, Y, Z, own.m, own.t, true);
+        if (p.mat === 'ext' && p.puxLado) puxa(X, Y, w, h, Z, p.puxLado, p.abre === 'e' || p.abre === 'd' || p.nome === 'Porta de correr', p.abre === 'b' ? 'baixo' : p.abre === 'g' ? 'cima' : alto ? 'baixo' : 'cima');
+      } else if (p.mat === 'ext') {
         ext(w, h, d, X, Y, Z);
         const porta = p.abre === 'e' || p.abre === 'd' || p.nome === 'Porta de correr';
         if (p.puxLado) puxa(X, Y, w, h, Z, p.puxLado, porta, p.abre === 'b' ? 'baixo' : p.abre === 'g' ? 'cima' : alto ? 'baixo' : 'cima');
       } else int(w, h, d, X, Y, Z, p.mat !== 'fundo' || !!p.grupo);
+      for (const o of g.children.slice(n0)) o.userData.parte = p.k;
       if (!open || !p.grupo) continue;
       const gr = grupos.get(p.grupo) ?? { objs: [], X, Y, Z, w, h, dz: 0 };
       if (p.mat === 'ext' && p.abre) Object.assign(gr, { abre: p.abre, X, Y, Z, w, h });

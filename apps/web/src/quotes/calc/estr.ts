@@ -20,10 +20,14 @@ export const FRENTES: [Frente | '', string][] = [
 ];
 /** div: 'h' = dividido na altura (prateleiras), 'v' = na largura (divisórias); sep false = sem peça entre os vãos (gavetas). tam = medida fixa (mm) do vão dentro do pai. */
 export type Vao = { id: string; tam?: number | null; div?: 'h' | 'v'; sep?: boolean; filhos?: Vao[]; frente?: Frente; cab?: boolean };
-export type Estr = { topo: 'inteiro' | 'travessas' | 'sem'; base?: boolean; vao: Vao };
+/** Ajuste de uma peça: material próprio, bordas com fita, recuo da frente (prateleira/divisão), tirar a peça, ferragem própria. */
+export type Ajuste = { nome?: string; mat?: string; fita?: [boolean, boolean, boolean, boolean]; recuo?: number; sem?: boolean; ferr?: Partial<Record<PrecoKey, string>> };
+export type Estr = { topo: 'inteiro' | 'travessas' | 'sem'; base?: boolean; vao: Vao; aj?: Record<string, Ajuste> };
 
 /** Uma peça com lugar no módulo. abre: como a frente abre no 3D (e/d = dobradiça, b = basculante, g = gaveta, c = correr). */
 export type Parte = {
+  /** k = id da peça (fica igual enquanto a estrutura não muda; os ajustes usam ele). matId = material próprio. */
+  k: string; matId?: string;
   nome: string; mat: 'int' | 'ext' | 'fundo'; x: number; y: number; z: number; w: number; h: number; d: number;
   fita: number[]; esp?: number; abre?: 'e' | 'd' | 'b' | 'g' | 'c'; grupo?: string; puxLado?: 'dir' | 'esq' | 'meio'; tubo?: boolean;
 };
@@ -65,33 +69,43 @@ export function estrDe(m: Mod): Estr {
   return { topo, base: true, vao };
 }
 
-/** Peças, ferragens e vãos do módulo montado (T = espessura da caixa). */
+/** Peças, ferragens e vãos do módulo montado (T = espessura da caixa). Os ajustes de cada peça (estr.aj) valem aqui. */
 export function geoEstr(m: Mod, T: number): { partes: Parte[]; ferr: Ferr[]; vaos: VaoRect[] } {
   const e = m.estr!;
+  const aj = e.aj ?? {};
   const L = Math.max(0, m.l), A = Math.max(0, m.a), P = Math.max(0, m.p);
   const rod = rodapeAlt(m), y0 = rod, Hc = Math.max(0, A - rod);
   const fe = m.fundo ? m.fundoEsp || FUNDO0 : 0;
   const partes: Parte[] = [];
   const ferr: Ferr[] = [];
   const vaos: VaoRect[] = [];
-  const fer = (k: PrecoKey, q: number) => { if (q > 0) ferr.push({ k, q }); };
+  /** Ferragem da peça k (o modelo escolhido na peça vale antes do do módulo). */
+  const fer = (k: PrecoKey, q: number, pk?: string) => { if (q > 0) ferr.push({ k, q, ...(pk && aj[pk]?.ferr?.[k] ? { prod: aj[pk]!.ferr![k] } : {}) }); };
   const semPux = (m.pux?.tipo ?? 'normal') !== 'normal';
-  const pux = (q: number) => { if (!semPux) fer('puxador', q); };
-  const P_ = (p: Parte) => { if (p.w > 0 && p.h > 0 && p.d > 0) partes.push(p); };
+  const pux = (q: number, pk?: string) => { if (!semPux) fer('puxador', q, pk); };
+  const P_ = (p: Parte) => {
+    if (!(p.w > 0 && p.h > 0 && p.d > 0)) return;
+    const a = aj[p.k];
+    if (a?.sem && !p.abre && p.nome !== 'Porta de correr') return;
+    const b = a?.fita ?? bordasDe(p);
+    const { c, l } = corteDe(p);
+    partes.push({ ...p, fita: [b[0] ? c : 0, b[1] ? c : 0, b[2] ? l : 0, b[3] ? l : 0].filter(Boolean), ...(a?.mat ? { matId: a.mat } : {}) });
+  };
+  const recuo = (k: string) => (aj[k]?.recuo != null ? Math.max(0, aj[k]!.recuo!) : RECUO_PRAT);
 
   // Caixa
-  P_({ nome: 'Lateral', mat: 'int', x: 0, y: y0, z: 0, w: T, h: Hc, d: P, fita: [Hc] });
-  P_({ nome: 'Lateral', mat: 'int', x: L - T, y: y0, z: 0, w: T, h: Hc, d: P, fita: [Hc] });
+  P_({ k: 'lat-e', nome: 'Lateral', mat: 'int', x: 0, y: y0, z: 0, w: T, h: Hc, d: P, fita: [Hc] });
+  P_({ k: 'lat-d', nome: 'Lateral', mat: 'int', x: L - T, y: y0, z: 0, w: T, h: Hc, d: P, fita: [Hc] });
   const vao = L - 2 * T;
   const base = e.base !== false;
-  if (base) P_({ nome: 'Base', mat: 'int', x: T, y: y0, z: 0, w: vao, h: T, d: P, fita: [vao] });
-  if (e.topo === 'inteiro') P_({ nome: 'Topo', mat: 'int', x: T, y: A - T, z: 0, w: vao, h: T, d: P, fita: [vao] });
+  if (base) P_({ k: 'base', nome: 'Base', mat: 'int', x: T, y: y0, z: 0, w: vao, h: T, d: P, fita: [vao] });
+  if (e.topo === 'inteiro') P_({ k: 'topo', nome: 'Topo', mat: 'int', x: T, y: A - T, z: 0, w: vao, h: T, d: P, fita: [vao] });
   else if (e.topo === 'travessas') {
     const tv = Math.min(100, P / 2);
-    P_({ nome: 'Travessa', mat: 'int', x: T, y: A - T, z: P - tv, w: vao, h: T, d: tv, fita: [] });
-    P_({ nome: 'Travessa', mat: 'int', x: T, y: A - T, z: 0, w: vao, h: T, d: tv, fita: [] });
+    P_({ k: 'trav-f', nome: 'Travessa', mat: 'int', x: T, y: A - T, z: P - tv, w: vao, h: T, d: tv, fita: [] });
+    P_({ k: 'trav-t', nome: 'Travessa', mat: 'int', x: T, y: A - T, z: 0, w: vao, h: T, d: tv, fita: [] });
   }
-  if (fe) P_({ nome: 'Fundo', mat: 'fundo', x: 0, y: y0, z: 0, w: L, h: Hc, d: fe, fita: [], esp: fe });
+  if (fe) P_({ k: 'fundo', nome: 'Fundo', mat: 'fundo', x: 0, y: y0, z: 0, w: L, h: Hc, d: fe, fita: [], esp: fe });
 
   const zi0 = fe, zi1 = P;
   // Quanto a frente passa do vão em cada lado: borda de fora cobre a chapa (menos a folga), peça de dentro cobre metade.
@@ -105,37 +119,38 @@ export function geoEstr(m: Mod, T: number): { partes: Parte[]; ferr: Ferr[]; vao
     const w = fx1 - fx0, h = fy1 - fy0, z = P;
     if (w <= 0 || h <= 0) return;
     const fr = v.frente!;
+    const k = `fr-${v.id}`;
     if (fr === 'porta-e' || fr === 'porta-d') {
-      P_({ nome: 'Porta', mat: 'ext', x: fx0, y: fy0, z, w, h, d: FRENTE_ESP, fita: [w, w, h, h], abre: fr === 'porta-e' ? 'e' : 'd', puxLado: fr === 'porta-e' ? 'dir' : 'esq', grupo: `${v.id}` });
-      fer('dobradica', dobradicas(h)); pux(1);
+      P_({ k, nome: 'Porta', mat: 'ext', x: fx0, y: fy0, z, w, h, d: FRENTE_ESP, fita: [w, w, h, h], abre: fr === 'porta-e' ? 'e' : 'd', puxLado: fr === 'porta-e' ? 'dir' : 'esq', grupo: k });
+      fer('dobradica', dobradicas(h), k); pux(1, k);
     } else if (fr === 'porta-2') {
       const pw = (w - FOLGA) / 2;
-      P_({ nome: 'Porta', mat: 'ext', x: fx0, y: fy0, z, w: pw, h, d: FRENTE_ESP, fita: [pw, pw, h, h], abre: 'e', puxLado: 'dir', grupo: `${v.id}a` });
-      P_({ nome: 'Porta', mat: 'ext', x: fx0 + pw + FOLGA, y: fy0, z, w: pw, h, d: FRENTE_ESP, fita: [pw, pw, h, h], abre: 'd', puxLado: 'esq', grupo: `${v.id}b` });
-      fer('dobradica', 2 * dobradicas(h)); pux(2);
+      P_({ k: `${k}a`, nome: 'Porta', mat: 'ext', x: fx0, y: fy0, z, w: pw, h, d: FRENTE_ESP, fita: [pw, pw, h, h], abre: 'e', puxLado: 'dir', grupo: `${k}a` });
+      P_({ k: `${k}b`, nome: 'Porta', mat: 'ext', x: fx0 + pw + FOLGA, y: fy0, z, w: pw, h, d: FRENTE_ESP, fita: [pw, pw, h, h], abre: 'd', puxLado: 'esq', grupo: `${k}b` });
+      fer('dobradica', dobradicas(h), `${k}a`); fer('dobradica', dobradicas(h), `${k}b`); pux(1, `${k}a`); pux(1, `${k}b`);
     } else if (fr === 'basc') {
-      P_({ nome: 'Porta basculante', mat: 'ext', x: fx0, y: fy0, z, w, h, d: FRENTE_ESP, fita: [w, w, h, h], abre: 'b', puxLado: 'meio', grupo: v.id });
-      fer('dobradica', 2); fer('pistao', 1); pux(1);
+      P_({ k, nome: 'Porta basculante', mat: 'ext', x: fx0, y: fy0, z, w, h, d: FRENTE_ESP, fita: [w, w, h, h], abre: 'b', puxLado: 'meio', grupo: k });
+      fer('dobradica', 2, k); fer('pistao', 1, k); pux(1, k);
     } else if (fr === 'correr') {
       const pw = w / 2 + 15;
-      P_({ nome: 'Porta de correr', mat: 'ext', x: fx0, y: fy0, z, w: pw, h, d: FRENTE_ESP, fita: [pw, pw, h, h], abre: 'c', puxLado: 'dir', grupo: `${v.id}a` });
-      P_({ nome: 'Porta de correr', mat: 'ext', x: fx1 - pw, y: fy0, z: z + FRENTE_ESP + 4, w: pw, h, d: FRENTE_ESP, fita: [pw, pw, h, h], puxLado: 'esq', grupo: `${v.id}b` });
-      fer('kitCorrer', 1); pux(2);
+      P_({ k: `${k}a`, nome: 'Porta de correr', mat: 'ext', x: fx0, y: fy0, z, w: pw, h, d: FRENTE_ESP, fita: [pw, pw, h, h], abre: 'c', puxLado: 'dir', grupo: `${k}a` });
+      P_({ k: `${k}b`, nome: 'Porta de correr', mat: 'ext', x: fx1 - pw, y: fy0, z: z + FRENTE_ESP + 4, w: pw, h, d: FRENTE_ESP, fita: [pw, pw, h, h], puxLado: 'esq', grupo: `${k}b` });
+      fer('kitCorrer', 1, `${k}a`); pux(1, `${k}a`); pux(1, `${k}b`);
     } else if (fr === 'gaveta') {
-      P_({ nome: 'Frente de gaveta', mat: 'ext', x: fx0, y: fy0, z, w, h, d: FRENTE_ESP, fita: [w, w, h, h], abre: 'g', puxLado: 'meio', grupo: v.id });
+      P_({ k, nome: 'Frente de gaveta', mat: 'ext', x: fx0, y: fy0, z, w, h, d: FRENTE_ESP, fita: [w, w, h, h], abre: 'g', puxLado: 'meio', grupo: v.id });
       // Caixa da gaveta (corrediça de 13 mm de cada lado)
       const vh = r.y1 - r.y0, gw = r.x1 - r.x0 - 26;
       const hc = Math.max(60, Math.min(200, vh - 40));
       const pc = Math.max(250, Math.floor((zi1 - zi0 - 30) / 50) * 50);
       const gx = r.x0 + 13, gy = r.y0 + 15, gz = P - pc;
       if (gw > 2 * T) {
-        P_({ nome: 'Lateral de gaveta', mat: 'int', x: gx, y: gy, z: gz, w: T, h: hc, d: pc, fita: [pc], grupo: v.id });
-        P_({ nome: 'Lateral de gaveta', mat: 'int', x: gx + gw - T, y: gy, z: gz, w: T, h: hc, d: pc, fita: [pc], grupo: v.id });
-        P_({ nome: 'Frente/traseira de gaveta', mat: 'int', x: gx + T, y: gy, z: gz, w: gw - 2 * T, h: hc, d: T, fita: [gw - 2 * T], grupo: v.id });
-        P_({ nome: 'Frente/traseira de gaveta', mat: 'int', x: gx + T, y: gy, z: P - T, w: gw - 2 * T, h: hc, d: T, fita: [gw - 2 * T], grupo: v.id });
-        P_({ nome: 'Fundo de gaveta', mat: 'fundo', x: gx + T, y: gy, z: gz + T, w: gw - 2 * T, h: fe || FUNDO0, d: pc - 2 * T, fita: [], esp: fe || FUNDO0, grupo: v.id });
+        P_({ k: `gl1-${v.id}`, nome: 'Lateral de gaveta', mat: 'int', x: gx, y: gy, z: gz, w: T, h: hc, d: pc, fita: [pc], grupo: v.id });
+        P_({ k: `gl2-${v.id}`, nome: 'Lateral de gaveta', mat: 'int', x: gx + gw - T, y: gy, z: gz, w: T, h: hc, d: pc, fita: [pc], grupo: v.id });
+        P_({ k: `gt-${v.id}`, nome: 'Frente/traseira de gaveta', mat: 'int', x: gx + T, y: gy, z: gz, w: gw - 2 * T, h: hc, d: T, fita: [gw - 2 * T], grupo: v.id });
+        P_({ k: `gf-${v.id}`, nome: 'Frente/traseira de gaveta', mat: 'int', x: gx + T, y: gy, z: P - T, w: gw - 2 * T, h: hc, d: T, fita: [gw - 2 * T], grupo: v.id });
+        P_({ k: `gb-${v.id}`, nome: 'Fundo de gaveta', mat: 'fundo', x: gx + T, y: gy, z: gz + T, w: gw - 2 * T, h: fe || FUNDO0, d: pc - 2 * T, fita: [], esp: fe || FUNDO0, grupo: v.id });
       }
-      fer('corredica', 1); pux(1);
+      fer('corredica', 1, k); pux(1, k);
     }
   };
 
@@ -145,7 +160,7 @@ export function geoEstr(m: Mod, T: number): { partes: Parte[]; ferr: Ferr[]; vao
     if (v.frente) frente(v, r, ex);
     if (v.cab) {
       fer('cabideiro', (r.x1 - r.x0) / 1000);
-      partes.push({ nome: 'Tubo cabideiro', mat: 'int', x: r.x0, y: r.y1 - 70, z: (zi0 + zi1) / 2 - 12, w: r.x1 - r.x0, h: 25, d: 25, fita: [], tubo: true });
+      partes.push({ k: `cab-${v.id}`, nome: 'Tubo cabideiro', mat: 'int', x: r.x0, y: r.y1 - 70, z: (zi0 + zi1) / 2 - 12, w: r.x1 - r.x0, h: 25, d: 25, fita: [], tubo: true });
     }
     if (folha) return;
     const n = v.filhos!.length, sep = v.sep !== false, sT = sep ? T : 0;
@@ -159,21 +174,37 @@ export function geoEstr(m: Mod, T: number): { partes: Parte[]; ferr: Ferr[]; vao
       const s = f.tam && f.tam > 0 ? f.tam : cada;
       const lado = sep ? meio : junto;
       const rr = h ? { x0: r.x0, x1: r.x1, y0: pos, y1: pos + s } : { x0: pos, x1: pos + s, y0: r.y0, y1: r.y1 };
-      // Frente de dentro de um vão que já tem frente própria não passa para fora dele.
       const exF: Ex = h ? { e: ex.e, d: ex.d, b: i === 0 ? ex.b : lado, c: i === n - 1 ? ex.c : lado } : { e: i === 0 ? ex.e : lado, d: i === n - 1 ? ex.d : lado, b: ex.b, c: ex.c };
       desce(f, rr, exF);
       pos += s;
       if (i < n - 1 && sep) {
+        // A peça entre o vão f e o próximo leva o id do vão de baixo/da esquerda.
+        const k = `${h ? 'pr' : 'dv'}-${f.id}`;
+        const rc = recuo(k);
         if (h) {
-          P_({ nome: 'Prateleira', mat: 'int', x: r.x0, y: pos, z: zi0, w: r.x1 - r.x0, h: T, d: zi1 - zi0 - RECUO_PRAT, fita: [r.x1 - r.x0] });
-          fer('suporte', 4);
-        } else P_({ nome: 'Divisão', mat: 'int', x: pos, y: r.y0, z: zi0, w: T, h: r.y1 - r.y0, d: zi1 - zi0 - RECUO_PRAT, fita: [r.y1 - r.y0] });
+          const n0 = partes.length;
+          P_({ k, nome: 'Prateleira', mat: 'int', x: r.x0, y: pos, z: zi0, w: r.x1 - r.x0, h: T, d: zi1 - zi0 - rc, fita: [r.x1 - r.x0] });
+          if (partes.length > n0) fer('suporte', 4, k);
+        } else P_({ k, nome: 'Divisão', mat: 'int', x: pos, y: r.y0, z: zi0, w: T, h: r.y1 - r.y0, d: zi1 - zi0 - rc, fita: [r.y1 - r.y0] });
         pos += sT;
       }
     });
   };
   desce(e.vao, { x0: T, x1: L - T, y0: base ? y0 + T : y0, y1: e.topo === 'sem' ? A : A - T }, ex0);
   return { partes, ferr, vaos };
+}
+
+/** Bordas com fita de uma peça: [comprimento 1, comprimento 2, largura 1, largura 2], pelo padrão da peça. */
+export function bordasDe(p: Parte): [boolean, boolean, boolean, boolean] {
+  const { c, l } = corteDe(p);
+  const b: [boolean, boolean, boolean, boolean] = [false, false, false, false];
+  for (const len of p.fita) {
+    if (Math.abs(len - c) < 1 && !b[0]) b[0] = true;
+    else if (Math.abs(len - c) < 1 && !b[1]) b[1] = true;
+    else if (Math.abs(len - l) < 1 && !b[2]) b[2] = true;
+    else if (Math.abs(len - l) < 1 && !b[3]) b[3] = true;
+  }
+  return b;
 }
 
 /** Medidas de corte (comprimento × largura, a espessura fica de fora). */

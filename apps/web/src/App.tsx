@@ -111,10 +111,15 @@ const Purchases = lazyPage(() => import('./purchases/Purchases'));
 const PurchaseOrderPage = lazyPage(() => import('./purchases/PurchaseOrder'));
 const Suppliers = lazyPage(() => import('./purchases/Suppliers'));
 const Payables = lazyPage(() => import('./payables/Payables'));
+const Productivity = lazyPage(() => import('./production/Productivity'));
+const Maintenance = lazyPage(() => import('./production/Maintenance'));
+const Commissions = lazyPage(() => import('./gestao/Commissions'));
+const CashFlow = lazyPage(() => import('./gestao/CashFlow'));
 const Results = lazyPage(() => import('./gestao/Results'));
 const Quotes = lazyPage(() => import('./quotes/Quotes'));
 const QuoteMd = lazyPage(() => import('./quotes/md/QuoteMd'));
 const TvPanel = lazyPage(() => import('./tv/TvPanel'));
+const Portal = lazyPage(() => import('./portal/Portal'));
 const TvSettings = lazyPage(() => import('./tv/TvSettings'));
 const BackupStatusPage = lazyPage(() => import('./backup/BackupStatus'));
 const MobileApp = lazyPage(() => import('./mobile/MobileApp'));
@@ -126,13 +131,13 @@ const ROLE_LABEL: Record<string, string> = {
 
 // Visual fácil: ícone grande em cada item do menu e telas pouco usadas guardadas em "Mais opções".
 const NAV_ICON: Record<string, string> = {
-  '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/resultados': '⚖️',
+  '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/comissoes': '🤝', '/fluxo-caixa': '📈', '/resultados': '⚖️',
   '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
   '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
   '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
   '/': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
-  '/avarias': '⚠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
+  '/avarias': '⚠️', '/produtividade': '⏱️', '/manutencao': '🛠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
   '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/backup': '💾', '/configuracoes/empresas': '🏢',
   '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂',
 };
@@ -175,7 +180,7 @@ export default function App() {
   const [openMod, setOpenMod] = useState<string | null>(null);
   useEffect(() => { setDrawer(false); setOpenMod(null); }, [loc.pathname]);
   useEffect(() => { document.body.classList.toggle('drawer-open', drawer); }, [drawer]);
-  useEffect(() => { if (me && loc.pathname !== '/tv') prefetchPages(); }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (me && loc.pathname !== '/tv' && !loc.pathname.startsWith('/portal/')) prefetchPages(); }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
@@ -261,6 +266,8 @@ export default function App() {
   }, [me, loc.pathname]);
   // Painel da TV: tela cheia, sem menu; com ?chave= abre sem login.
   if (loc.pathname === '/tv') return <Suspense fallback={<PageLoading />}><TvPanel /></Suspense>;
+  // Portal do cliente: link sem login mandado pelo WhatsApp.
+  if (loc.pathname.startsWith('/portal/')) return <Suspense fallback={<PageLoading />}><Portal /></Suspense>;
   if (loading) return <p className="muted" style={{ padding: 24 }}>Carregando…</p>;
   if (!me) return <Login />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
@@ -274,6 +281,8 @@ export default function App() {
   const modules: { key: string; label: string; icon: string; items: Item[]; tab: boolean }[] = [
     { key: 'gestao', label: 'Quadro de Gestão', icon: 'quadro', tab: true, items: [
       ['/gestao', 'Visão geral', true],
+      ['/fluxo-caixa', 'Fluxo de caixa', can('payables.view') && can('board.values')],
+      ['/comissoes', 'Comissões', can('commissions.view') || can('board.values')],
       ['/quadro', 'Quadro de projetos', can('board.view')],
       ['/quadro/avisos', 'Meus avisos', can('board.view')],
       ['/quadro/vendas', 'Painel de vendas', can('board.values')],
@@ -321,6 +330,8 @@ export default function App() {
       ['/embalagem', 'Embalagem e carregamento', can('lots.view')],
       ['/outro-lado', 'Usinar outro lado', can('lots.view')],
       ['/avarias', 'Avarias', can('lots.view')],
+      ['/produtividade', 'Produtividade', can('lots.view')],
+      ['/manutencao', 'Manutenção das máquinas', can('lots.view')],
       ['/usinagens-padrao', 'Usinagens padrão', can('lots.view')],
       ['/modelos-desenho', 'Modelos de desenho', can('lots.view')],
       ['/importar', 'Importar CSV do Speedy', can('imports.manage')],
@@ -485,7 +496,11 @@ export default function App() {
           <Route path="/compras" element={<Purchases />} />
           <Route path="/compras/:id" element={<PurchaseOrderPage />} />
           <Route path="/fornecedores" element={<Suppliers />} />
+          <Route path="/produtividade" element={<Productivity />} />
+          <Route path="/manutencao" element={<Maintenance />} />
           <Route path="/contas-pagar" element={<Payables />} />
+          <Route path="/comissoes" element={<Commissions />} />
+          <Route path="/fluxo-caixa" element={<CashFlow />} />
           <Route path="/orcamentos" element={<CompanyGate><Quotes /></CompanyGate>} />
           <Route path="/orcamentos/:id" element={<CompanyGate><QuoteMd /></CompanyGate>} />
           <Route path="/quadro" element={<Board />} />

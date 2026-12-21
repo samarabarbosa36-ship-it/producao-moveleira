@@ -9,6 +9,7 @@ import { CardAgenda } from '../agenda/CardAgenda';
 import { Timeline, TimelineBar, TimelineDetails } from './Timeline';
 import StageApprove from './StageApprove';
 import { ServiceBox } from '../service/CardService';
+import { CardPortal } from './CardPortal';
 import { DinaboxPreview } from './DinaboxPreview';
 import { CANCEL_PENDING, FinanceBox, FinanceData, FinanceMissing } from './Finance';
 import { CancelledBanner, CancelProjectButton, CancelRequestBanner } from '../projects/CancelProject';
@@ -320,6 +321,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                   {c.dinaboxCode ? <DinaboxPreview cardId={c.id} code={c.dinaboxCode} /> : <p className="muted">Preencha o nº do Dinabox em "Dados do projeto" para ver aqui os módulos e materiais.</p>}
                   {can('agenda.view') && !c.sourceCardId && <CardAgenda key={c.cancelledAt ?? 'ativo'} card={c} reloadCard={reload} />}
                   {can('service.view') && !c.sourceCardId && <ServiceBox cardId={c.id} label={`#${c.number} ${c.title}`} />}
+                  {!c.sourceCardId && <CardPortal cardId={c.id} />}
                 </div>
                 <aside className="cm-side">
                   {!c.sourceCardId && <ApprovalBox c={c} manage={manage} dirty={dirty} act={act} />}

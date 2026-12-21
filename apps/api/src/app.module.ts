@@ -55,8 +55,14 @@ import { ReportsService } from './gestao/reports.service';
 import { PurchasesController } from './purchases/purchases.controller';
 import { PurchasesService } from './purchases/purchases.service';
 import { PayablesController } from './payables/payables.controller';
+import { ProductivityController } from './production/productivity.controller';
+import { ProductivityService } from './production/productivity.service';
+import { CaixaController } from './caixa/caixa.controller';
+import { CaixaService } from './caixa/caixa.service';
 import { ResultsController } from './results/results.controller';
 import { ResultsService } from './results/results.service';
+import { PortalController } from './portal/portal.controller';
+import { PortalService } from './portal/portal.service';
 import { PayablesService } from './payables/payables.service';
 import { QuotesController } from './quotes/quotes.controller';
 import { QuotesService } from './quotes/quotes.service';
@@ -92,8 +98,8 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
     AuthController, UploadsController, PushController, UsersController, MaterialsController, ProjectsController, LotsController,
     ImportsController, ImportTemplatesController, DashboardController, TvController, CutPlansController,
     OffcutsController, LabelsController, MachinesController, CamController, AspireController, DamagesController, TicketsController, OtherSideController,
-    CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, CompaniesController, AgendaController, ProjectCancelController, ServiceCaseController, ManualLotController, OverviewController, ReportsController, PurchasesController, PayablesController, ResultsController, QuotesController,
+    CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, CompaniesController, AgendaController, ProjectCancelController, ServiceCaseController, ManualLotController, OverviewController, ReportsController, PurchasesController, PayablesController, ResultsController, PortalController, CaixaController, ProductivityController, QuotesController,
   ],
-  providers: [PrismaService, AuditService, PushService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, BoardTimelineService, BoardStageApprovalService, ManualLotService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, CompaniesService, AgendaService, ProjectCancelService, ServiceCaseService, OverviewService, ReportsService, PurchasesService, PayablesService, ResultsService, QuotesService, QuoteImagesService, TvService, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_INTERCEPTOR, useClass: UploadCleanupInterceptor }],
+  providers: [PrismaService, AuditService, PushService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, BoardTimelineService, BoardStageApprovalService, ManualLotService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, CompaniesService, AgendaService, ProjectCancelService, ServiceCaseService, OverviewService, ReportsService, PurchasesService, PayablesService, ResultsService, PortalService, CaixaService, ProductivityService, QuotesService, QuoteImagesService, TvService, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_INTERCEPTOR, useClass: UploadCleanupInterceptor }],
 })
 export class AppModule {}

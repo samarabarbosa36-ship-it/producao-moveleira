@@ -1,0 +1,1889 @@
+// Fase 1: estrutura, usuários, materiais, projetos, importação CSV e lotes.
+// Medidas em milímetros, guardadas como Decimal exato (sem erro de arredondamento).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  PROJETISTA
+  OPERADOR_CNC
+  ALMOXARIFE
+  GESTOR
+  VENDEDOR
+  MONTADOR // montador / motorista: só a agenda dele no celular
+}
+
+model User {
+  id                 String   @id @default(uuid())
+  name               String
+  email              String   @unique
+  passwordHash       String
+  role               Role
+  // Permissões extras concedidas individualmente, além das do perfil.
+  extraPermissions   String[] @default([])
+  // Permissões retiradas individualmente do perfil.
+  revokedPermissions String[] @default([])
+  active             Boolean  @default(true)
+  // WhatsApp (só dígitos, com DDI 55 e DDD), para avisos como "projeto aguardando aprovação".
+  phone              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  auditLogs          AuditLog[]
+  imports            Import[]
+  lotEvents          LotEvent[]
+  cutPlansCreated    CutPlan[]              @relation("CutPlanCreatedBy")
+  cutPlansApproved   CutPlan[]              @relation("CutPlanApprovedBy")
+  offcutsCreated     Offcut[]               @relation("OffcutCreatedBy")
+  damagesReported    Damage[]
+  ticketsRequested   Ticket[]               @relation("TicketRequestedBy")
+  ticketsAssigned    Ticket[]               @relation("TicketAssignee")
+  ticketFiles        TicketAttachment[]
+  boardComments      BoardComment[]
+  boardFiles         BoardAttachment[]
+  teamMember         TeamMember?
+  clientInteractions ClientInteraction[]    @relation("ClientInteractionUser")
+  ticketComments     TicketComment[]
+  secondSidesSent    SecondSide[]           @relation("SecondSideCreatedBy")
+  secondSidesDone    SecondSide[]           @relation("SecondSideDoneBy")
+  dinaboxImports     DinaboxImport[]
+  stockMovements     StockMovement[]
+  pieceScans         PieceScan[]
+  volumesCreated     PackVolume[]           @relation("VolumeCreatedBy")
+  volumesClosed      PackVolume[]           @relation("VolumeClosedBy")
+  volumesShipped     PackVolume[]           @relation("VolumeShippedBy")
+  packItems          PackItem[]
+  approvalsRequested ProjectApproval[]      @relation("ApprovalRequestedBy")
+  approvalsDecided   ProjectApproval[]      @relation("ApprovalDecidedBy")
+  cutSheets          CutPlanSheet[]         @relation("CutSheetBy")
+  cancelRequested    ProjectCancelRequest[] @relation("CancelRequestedBy")
+  cancelDecided      ProjectCancelRequest[] @relation("CancelDecidedBy")
+  purchaseOrders     PurchaseOrder[]        @relation("PurchaseCreatedBy")
+  payablesCreated    Payable[]              @relation("PayableCreatedBy")
+  payablesPaid       Payable[]              @relation("PayablePaidBy")
+  quotesCreated      Quote[]                @relation("QuoteCreatedBy")
+  scheduleFiles      ScheduleFile[]         @relation("ScheduleFileBy")
+  companyAccess      CompanyAccess[]
+  pushSubscriptions  PushSubscription[]
+}
+
+model AuditLog {
+  id       BigInt   @id @default(autoincrement())
+  at       DateTime @default(now())
+  userId   String?
+  user     User?    @relation(fields: [userId], references: [id])
+  action   String
+  entity   String
+  entityId String?
+  details  Json?
+
+  @@index([entity, entityId])
+  @@index([at])
+}
+
+enum GrainDirection {
+  NONE // sem veio: rotação livre
+  LENGTH // veio no sentido do comprimento da chapa
+  WIDTH // veio no sentido da largura da chapa
+}
+
+model Material {
+  id             String         @id @default(uuid())
+  code           String         @unique
+  name           String
+  manufacturer   String?
+  // Linha / coleção do fabricante (no Dinabox: material_collection).
+  line           String?
+  // Id do material no Dinabox: liga a foto e o fabricante que vêm dos projetos.
+  dinaboxId      String?
+  // Quando a foto da chapa mudou (null = sem foto). A foto fica em MaterialImage: GET /materials/:id/image.
+  imageAt        DateTime?
+  supplier       String?
+  color          String?
+  pattern        String?
+  thicknessMm    Decimal        @db.Decimal(8, 3)
+  unit           String         @default("chapa")
+  costPerSheet   Decimal?       @db.Decimal(12, 2)
+  // Preço para orçamento (calculadora por módulos): { modo m2|chapa, valor, margem %, perda %, fita, fitaUn m|rolo, rolo, margemFita % }.
+  pricing        Json?
+  grain          GrainDirection @default(NONE)
+  marginMm       Decimal        @default(0) @db.Decimal(8, 3)
+  kerfMm         Decimal        @default(0) @db.Decimal(8, 3)
+  stockSheets    Int            @default(0)
+  minStockSheets Int            @default(0)
+  notes          String?
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  sheetFormats  SheetFormat[]
+  aliases       MaterialAlias[]
+  pieces        Piece[]
+  cutPlanSheets CutPlanSheet[]
+  offcuts       Offcut[]
+  image         MaterialImage?
+}
+
+// Foto da chapa: enviada no cadastro ou baixada do Dinabox (material_thumbnail). Separada para não pesar nas listas.
+model MaterialImage {
+  materialId String   @id
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  mimeType   String
+  content    Bytes
+  // "dinabox" ou "enviada": a foto enviada à mão nunca é trocada pela do Dinabox.
+  source     String
+  sourceUrl  String?
+  updatedAt  DateTime @updatedAt
+}
+
+// Dimensões comerciais de chapa disponíveis para um material.
+model SheetFormat {
+  id         String   @id @default(uuid())
+  materialId String
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  lengthMm   Decimal  @db.Decimal(10, 3)
+  widthMm    Decimal  @db.Decimal(10, 3)
+  active     Boolean  @default(true)
+
+  @@unique([materialId, lengthMm, widthMm])
+}
+
+// Nome do material como aparece no CSV/Speedy (ex.: "Poente 15mm") ligado ao cadastro.
+model MaterialAlias {
+  id         String   @id @default(uuid())
+  alias      String   @unique
+  materialId String
+  material   Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+  source     String   @default("speedy")
+}
+
+model Project {
+  id            String    @id @default(uuid())
+  // Código único do projeto, respeitando o identificador original (Dinabox/Speedy).
+  code          String    @unique
+  name          String
+  client        String?
+  notes         String?
+  // Projeto cancelado (cliente desistiu): não pede aprovação nem cria lote até ser reativado.
+  cancelledAt   DateTime?
+  cancelReason  String?
+  cancelledById String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  lots           Lot[]
+  lotLinks       LotProject[]
+  dinaboxImports DinaboxImport[]
+  approvals      ProjectApproval[]
+  cancelRequests ProjectCancelRequest[]
+  volumes        PackVolume[]
+  schedules      ScheduleEvent[]
+  serviceCases   ServiceCase[]
+}
+
+// Modelo de importação reutilizável: campo do sistema -> nomes de coluna aceitos.
+model ImportTemplate {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  delimiter String   @default(";")
+  encoding  String? // null = detectar automaticamente
+  mapping   Json
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  imports Import[]
+}
+
+// Arquivo original, guardado byte a byte para auditoria.
+model ImportFile {
+  id         String   @id @default(uuid())
+  fileName   String
+  sizeBytes  Int
+  sha256     String
+  content    Bytes
+  uploadedAt DateTime @default(now())
+
+  imports Import[]
+}
+
+enum ImportStatus {
+  PREVIEW
+  CONFIRMED
+  CANCELLED
+}
+
+model Import {
+  id          String          @id @default(uuid())
+  status      ImportStatus    @default(PREVIEW)
+  fileId      String
+  file        ImportFile      @relation(fields: [fileId], references: [id])
+  templateId  String?
+  template    ImportTemplate? @relation(fields: [templateId], references: [id])
+  delimiter   String
+  encoding    String
+  headers     String[]
+  mapping     Json
+  createdById String
+  createdBy   User            @relation(fields: [createdById], references: [id])
+  createdAt   DateTime        @default(now())
+  confirmedAt DateTime?
+  // De onde veio a lista: null = CSV enviado, DINABOX = gerado do Dinabox, MANUAL = lote manual (peças digitadas).
+  origin      String?
+  // Dados do lote escolhidos na tela "Criar lote" (nome, previsão de entrega, observações, retalhos reservados).
+  // Copiados para o lote quando a conferência é confirmada.
+  lotMeta     Json?
+
+  rows ImportRow[]
+  lot  Lot?
+}
+
+model ImportRow {
+  id        String  @id @default(uuid())
+  importId  String
+  import    Import  @relation(fields: [importId], references: [id], onDelete: Cascade)
+  rowNumber Int // linha no arquivo (1 = cabeçalho)
+  // Linha original exatamente como veio no arquivo: {coluna: valor}.
+  original  Json
+  // Correções feitas pelo usuário antes de confirmar: {campo: valor}.
+  overrides Json    @default("{}")
+  excluded  Boolean @default(false)
+
+  piece Piece?
+
+  @@unique([importId, rowNumber])
+}
+
+enum LotStatus {
+  AGUARDANDO_IMPORTACAO
+  IMPORTADO
+  EM_CONFERENCIA
+  AGUARDANDO_PLANO
+  PLANO_GERADO
+  AGUARDANDO_LIBERACAO
+  LIBERADO
+  EM_PRODUCAO
+  FINALIZADO
+  COM_PENDENCIAS
+  CANCELADO
+}
+
+model Lot {
+  id        String       @id @default(uuid())
+  code      String // número do lote no Speedy
+  projectId String
+  project   Project      @relation(fields: [projectId], references: [id])
+  // Todos os projetos do lote (um lote pode juntar vários; o "project" acima é o principal e também está aqui).
+  projects  LotProject[]
+  client    String?
+  status    LotStatus    @default(IMPORTADO)
+  importId  String       @unique
+  import    Import       @relation(fields: [importId], references: [id])
+  // Copiado da importação: MANUAL = lote criado à mão (Lotes › Criar lote manual), DINABOX, ou null (CSV).
+  origin    String?
+  // Nome, previsão de entrega e observações (tela Criar lote, como no Dinabox).
+  name      String?
+  dueDate   DateTime?
+  notes     String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  // Retalhos escolhidos para este lote: o plano de corte usa estes primeiro.
+  reservedOffcuts Offcut[]    @relation("OffcutReservedLot")
+  pieces          Piece[]
+  events          LotEvent[]
+  scans           PieceScan[]
+  cutPlans        CutPlan[]
+
+  // Lote de reposição: criado a partir de avarias de outro lote.
+  sourceLotId  String?
+  sourceLot    Lot?         @relation("LotReplacement", fields: [sourceLotId], references: [id])
+  replacements Lot[]        @relation("LotReplacement")
+  damages      Damage[]     @relation("DamageLot")
+  replacing    Damage[]     @relation("DamageReplacementLot")
+  secondSides  SecondSide[]
+
+  @@index([code])
+}
+
+model LotEvent {
+  id         BigInt     @id @default(autoincrement())
+  lotId      String
+  lot        Lot        @relation(fields: [lotId], references: [id])
+  at         DateTime   @default(now())
+  userId     String?
+  user       User?      @relation(fields: [userId], references: [id])
+  type       String
+  fromStatus LotStatus?
+  toStatus   LotStatus?
+  note       String?
+}
+
+model Piece {
+  id          String    @id @default(uuid())
+  lotId       String
+  lot         Lot       @relation(fields: [lotId], references: [id])
+  importRowId String    @unique
+  importRow   ImportRow @relation(fields: [importRowId], references: [id])
+
+  // Identificadores originais (nunca reescritos).
+  externalId      String // "Nome do Ficheiro"
+  pieceCode       String? // "IdPeca" (P1, P2...)
+  moduleCode      String? // "ID Modulo"
+  furnitureNumber String? // "Numero do Movel"
+  groupCode       String? // "ID grupo projeto"
+  qrcode          String?
+
+  name          String
+  lengthMm      Decimal   @db.Decimal(10, 3)
+  widthMm       Decimal   @db.Decimal(10, 3)
+  thicknessMm   Decimal   @db.Decimal(8, 3)
+  quantity      Int
+  materialId    String?
+  material      Material? @relation(fields: [materialId], references: [id])
+  materialRaw   String
+  rotation90    Boolean?
+  rotationFlag  Boolean?
+  furnitureName String?
+  environment   String?
+  client        String?
+  notes         String?
+  edgeTop       String?
+  edgeLeft      String?
+  edgeRight     String?
+  edgeBottom    String?
+  drillingB     String?
+  // Usinagens exatamente como vieram (JSON do Speedy), sem interpretação.
+  machining     Json?
+  manufacturer  String?
+  productLine   String?
+  createdAt     DateTime  @default(now())
+
+  placements  CutPlanPlacement[]
+  damages     Damage[]
+  secondSides SecondSide[]
+  scans       PieceScan[]
+  packItem    PackItem?
+  nc          PieceNc?
+
+  @@unique([lotId, externalId])
+  @@index([externalId])
+}
+
+// ---------- Fase 2: plano de corte ----------
+
+enum CutPlanStatus {
+  RASCUNHO // gerado, ainda não aprovado
+  APROVADO // plano válido do lote (no máximo um por lote)
+  SUBSTITUIDO // versão anterior, mantida para histórico
+}
+
+// Cada geração cria uma nova versão; versões antigas nunca são apagadas.
+model CutPlan {
+  id           String        @id @default(uuid())
+  lotId        String
+  lot          Lot           @relation(fields: [lotId], references: [id])
+  version      Int
+  status       CutPlanStatus @default(RASCUNHO)
+  // Parâmetros usados (cópia do cadastro de materiais no momento da geração).
+  params       Json
+  // Peças que ficaram fora do plano, com o motivo.
+  unplaced     Json
+  // Conferência das peças dos dois lados: { send: [{ pieceId, notes? }], reviewedAt, reviewedById, reviewedByName }.
+  // Vazio = ninguém conferiu; na aprovação vão sozinhas as peças com usinagem nas faces A e B.
+  otherSide    Json?
+  notes        String?
+  createdById  String
+  createdBy    User          @relation("CutPlanCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime      @default(now())
+  approvedById String?
+  approvedBy   User?         @relation("CutPlanApprovedBy", fields: [approvedById], references: [id])
+  approvedAt   DateTime?
+
+  sheets  CutPlanSheet[]
+  offcuts Offcut[]
+
+  @@unique([lotId, version])
+}
+
+model CutPlanSheet {
+  id          String    @id @default(uuid())
+  planId      String
+  plan        CutPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  index       Int // 1, 2, 3... dentro do plano
+  materialId  String
+  material    Material  @relation(fields: [materialId], references: [id])
+  lengthMm    Decimal   @db.Decimal(10, 3)
+  widthMm     Decimal   @db.Decimal(10, 3)
+  marginMm    Decimal   @db.Decimal(8, 3)
+  kerfMm      Decimal   @db.Decimal(8, 3)
+  usedAreaMm2 Decimal   @db.Decimal(16, 3)
+  // Quando a "chapa" é um retalho do estoque (opção "Usar retalhos do estoque"). Vira USADO ao aprovar o plano.
+  offcutId    String?
+  offcut      Offcut?   @relation("OffcutCutFrom", fields: [offcutId], references: [id])
+  // Sobras retangulares aproveitáveis: [{x, y, lengthMm, widthMm}]
+  offcuts     Json
+  // Chapa marcada como cortada na tela de Corte (dá o Corte em todas as peças dela, sem bipar uma por uma).
+  cutAt       DateTime?
+  cutById     String?
+  cutBy       User?     @relation("CutSheetBy", fields: [cutById], references: [id])
+
+  placements CutPlanPlacement[]
+
+  @@unique([planId, index])
+}
+
+// Posição de uma peça na chapa. x ao longo do comprimento da chapa, y ao longo da largura, origem no canto (0,0).
+model CutPlanPlacement {
+  id       String       @id @default(uuid())
+  sheetId  String
+  sheet    CutPlanSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  pieceId  String
+  piece    Piece        @relation(fields: [pieceId], references: [id])
+  copy     Int          @default(1) // para peças com quantidade > 1
+  xMm      Decimal      @db.Decimal(10, 3)
+  yMm      Decimal      @db.Decimal(10, 3)
+  // Dimensões ocupadas na chapa (já considerando a rotação).
+  lengthMm Decimal      @db.Decimal(10, 3)
+  widthMm  Decimal      @db.Decimal(10, 3)
+  rotated  Boolean
+  // Girada 180° (peças com formato real, ex.: duas peças em L encaixadas). Com rotated = 270°.
+  turned   Boolean      @default(false)
+
+  @@index([pieceId])
+}
+
+// ---------- Sobras (retalhos) ----------
+
+enum OffcutStatus {
+  DISPONIVEL
+  RESERVADO
+  USADO
+  DESCARTADO
+}
+
+// Retalho físico em estoque. Entra ao aprovar um plano (sobras acima do mínimo) ou cadastrado à mão.
+model Offcut {
+  id            String         @id @default(uuid())
+  code          String         @unique // R-000001
+  materialId    String
+  material      Material       @relation(fields: [materialId], references: [id])
+  lengthMm      Decimal        @db.Decimal(10, 3)
+  widthMm       Decimal        @db.Decimal(10, 3)
+  status        OffcutStatus   @default(DISPONIVEL)
+  location      String? // colmeia / prateleira
+  notes         String?
+  // Origem (quando veio de um plano de corte).
+  sourcePlanId  String?
+  sourcePlan    CutPlan?       @relation(fields: [sourcePlanId], references: [id])
+  sourceSheet   Int?
+  sourceLotCode String?
+  usedNote      String?
+  // Reservado para um lote (escolhido ao criar o lote ou ao gerar o plano). Outros lotes não usam sozinhos.
+  reservedLotId String?
+  reservedLot   Lot?           @relation("OffcutReservedLot", fields: [reservedLotId], references: [id], onDelete: SetNull)
+  usedInSheets  CutPlanSheet[] @relation("OffcutCutFrom")
+  createdById   String
+  createdBy     User           @relation("OffcutCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([materialId, status])
+  @@index([reservedLotId])
+}
+
+// ---------- Etiquetas ----------
+
+enum LabelType {
+  PECA
+  RETALHO
+  VOLUME
+  MODULO
+}
+
+// Modelo de etiqueta: tamanho em mm e elementos posicionados (texto com variáveis, código de barras, QR...).
+model LabelTemplate {
+  id        String    @id @default(uuid())
+  name      String
+  type      LabelType
+  widthMm   Decimal   @db.Decimal(8, 2)
+  heightMm  Decimal   @db.Decimal(8, 2)
+  elements  Json
+  isDefault Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([name, type])
+}
+
+// ---------- Máquina e ferramentas ----------
+
+enum OriginCorner {
+  INFERIOR_ESQUERDO
+  INFERIOR_DIREITO
+  SUPERIOR_ESQUERDO
+  SUPERIOR_DIREITO
+}
+
+enum ToolAlignment {
+  INTERNO
+  CENTRO
+  EXTERNO
+}
+
+enum ToolType {
+  FURO
+  BROCA
+  RASGO
+  CORTE
+  CONTORNO
+}
+
+// Máquina CNC e os parâmetros padrão de corte. Materiais novos copiam chapa, refilo e fresa daqui.
+model Machine {
+  id                String       @id @default(uuid())
+  name              String       @unique
+  // Tipo (Michael 18/12: a fábrica tem várias máquinas): NESTING_CNC, SECCIONADORA, GUILHOTINA, COLADEIRA, FURADEIRA, OUTRA.
+  // A máquina padrão é a usada no plano de corte e no G-code.
+  kind              String       @default("NESTING_CNC")
+  manufacturer      String?
+  model             String?
+  axisXMm           Decimal?     @db.Decimal(10, 3)
+  axisYMm           Decimal?     @db.Decimal(10, 3)
+  axisZMm           Decimal?     @db.Decimal(10, 3)
+  notes             String?
+  isDefault         Boolean      @default(false)
+  // Otimização (padrões da fábrica)
+  sheetLengthMm     Decimal      @db.Decimal(10, 3)
+  sheetWidthMm      Decimal      @db.Decimal(10, 3)
+  marginMm          Decimal      @db.Decimal(8, 3)
+  kerfMm            Decimal      @db.Decimal(8, 3)
+  useOffcuts        Boolean      @default(true)
+  minOffcutLengthMm Decimal      @default(500) @db.Decimal(10, 3)
+  minOffcutWidthMm  Decimal      @default(500) @db.Decimal(10, 3)
+  originCorner      OriginCorner @default(INFERIOR_ESQUERDO)
+  // Configurações de usinagem guardadas para a futura exportação para a CNC (ainda não usadas pelo sistema).
+  machining         Json         @default("{}")
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  tools Tool[]
+}
+
+model Tool {
+  id                String        @id @default(uuid())
+  machineId         String
+  machine           Machine       @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  name              String
+  type              ToolType
+  // Formato da ponta, como no Dinabox: RETA, ESFERICA, V_BIT, CHANFRO, PERFIL, BROCA, RASGO, INVERTIDA, T_SLOT, ARREDONDAMENTO.
+  // V-Bit e Chanfro nunca podem ser o padrão de Corte, Contorno ou Rasgo (09/12: Bit V como padrão de Contorno cortou a caixa de tomada).
+  shape             String?
+  // Posição no magazine (#1, #9...). Várias ferramentas podem usar a mesma posição.
+  position          Int?
+  diameterMm        Decimal       @db.Decimal(8, 3)
+  code              String? // código da ferramenta na máquina
+  rpm               Int? // velocidade de rotação
+  rapid             Int? // velocidade de deslocamento (mm/min), movimento rápido sem corte
+  plunge            Int? // velocidade de mergulho (mm/min)
+  feed              Int? // velocidade de ataque / avanço (mm/min), corte durante a usinagem
+  alignment         ToolAlignment @default(CENTRO)
+  alignmentOffsetMm Decimal       @default(0) @db.Decimal(8, 3) // negativo = para dentro
+  passes            Int           @default(1) // etapas até a profundidade total
+  zEndMm            Decimal       @default(0) @db.Decimal(8, 3) // término do eixo Z
+  condition         String? // condição de ativação (ex.: di == 10), guardada como texto
+  // Ferramenta padrão para um tipo de operação (furo, rasgo, corte, contorno): no máximo uma por tipo.
+  defaultFor        ToolType?
+  notes             String?
+  active            Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@unique([machineId, defaultFor])
+  @@index([machineId])
+}
+
+// ---------- Avarias ----------
+
+enum DamageStatus {
+  ABERTA // registrada, aguardando reposição
+  EM_REPOSICAO // já entrou num lote de reposição
+}
+
+// Peça avariada na produção. Avarias abertas de um mesmo lote viram um lote de reposição.
+model Damage {
+  id               String       @id @default(uuid())
+  lotId            String
+  lot              Lot          @relation("DamageLot", fields: [lotId], references: [id])
+  pieceId          String
+  piece            Piece        @relation(fields: [pieceId], references: [id])
+  quantity         Int          @default(1)
+  reason           String
+  notes            String?
+  status           DamageStatus @default(ABERTA)
+  replacementLotId String?
+  replacementLot   Lot?         @relation("DamageReplacementLot", fields: [replacementLotId], references: [id])
+  reportedById     String
+  reportedBy       User         @relation(fields: [reportedById], references: [id])
+  // Peça pedida por um chamado de assistência (pós-venda).
+  serviceCaseId    String?
+  serviceCase      ServiceCase? @relation(fields: [serviceCaseId], references: [id], onDelete: SetNull)
+  createdAt        DateTime     @default(now())
+
+  @@index([status, lotId])
+}
+
+// ---------- Chamados para projetistas ----------
+
+enum TicketStatus {
+  ABERTO // aguardando o projetista começar
+  EM_ANDAMENTO
+  CONCLUIDO
+  CANCELADO
+}
+
+enum TicketPriority {
+  NORMAL
+  URGENTE
+}
+
+// Pedido de peça/desenho para um projetista (ex.: peça orgânica no Aspire), com fotos e áudios.
+model Ticket {
+  id            String         @id @default(uuid())
+  number        Int            @unique @default(autoincrement()) // #1, #2... mostrado na tela
+  clientName    String
+  projectName   String
+  material      String
+  thicknessMm   Decimal        @db.Decimal(8, 3)
+  description   String?
+  quantity      Int?
+  dueDate       DateTime?      @db.Date
+  priority      TicketPriority @default(NORMAL)
+  status        TicketStatus   @default(ABERTO)
+  requestedById String
+  requestedBy   User           @relation("TicketRequestedBy", fields: [requestedById], references: [id])
+  assigneeId    String
+  assignee      User           @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  attachments TicketAttachment[]
+  comments    TicketComment[]
+
+  @@index([assigneeId, status])
+  @@index([status])
+}
+
+enum TicketAttachmentKind {
+  FOTO
+  AUDIO
+  ARQUIVO
+}
+
+// Arquivo do chamado, guardado no banco (entra no backup junto com o resto).
+model TicketAttachment {
+  id          String               @id @default(uuid())
+  ticketId    String
+  ticket      Ticket               @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  kind        TicketAttachmentKind
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  content     Bytes?
+  // Caminho na pasta de arquivos do servidor (arquivos novos). Antigos ficam em content.
+  storagePath String?
+  createdById String
+  createdBy   User                 @relation(fields: [createdById], references: [id])
+  createdAt   DateTime             @default(now())
+
+  @@index([ticketId])
+}
+
+// Conversa do chamado. Mudanças de status também entram aqui (type = "status").
+model TicketComment {
+  id        String   @id @default(uuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  type      String   @default("comentario")
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([ticketId])
+}
+
+// ---------- Peças que precisam usinar do outro lado ----------
+
+enum SecondSideStatus {
+  PENDENTE // a face A sai no plano; falta a outra face
+  FEITO
+  CANCELADO
+}
+
+// Peça com usinagem nas duas faces (ou enviada à mão): o plano faz a face A e a outra face é feita depois,
+// com a peça virada no zero da máquina. Os gestores de produção são avisados.
+model SecondSide {
+  id          String           @id @default(uuid())
+  lotId       String
+  lot         Lot              @relation(fields: [lotId], references: [id])
+  pieceId     String
+  piece       Piece            @relation(fields: [pieceId], references: [id])
+  face        String           @default("B") // face que falta usinar
+  origin      String // "automatico" (aprovação do plano) ou "manual"
+  status      SecondSideStatus @default(PENDENTE)
+  notes       String?
+  createdById String?
+  createdBy   User?            @relation("SecondSideCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime         @default(now())
+  doneById    String?
+  doneBy      User?            @relation("SecondSideDoneBy", fields: [doneById], references: [id])
+  doneAt      DateTime?
+
+  @@unique([pieceId, face])
+  @@index([status])
+}
+
+// ---------- Cadastro de produtos e roteiro (vindos do Speedy) ----------
+
+// Etapa / lista da fábrica (Corte, Duplagem, Almoxarifado, Chapas e Fitas de borda...). Cada item do projeto vai para uma.
+model Operation {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  sequence  Int?
+  sector    String?
+  notes     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+enum ProductKind {
+  FABRICADO
+  COMPRADO
+}
+
+// Produto do cadastro, identificado pela referência que vem do Dinabox (CH15_BRANCO TX, PAR40X45...).
+// No Speedy a mesma referência às vezes aparece em mais de um produto: por isso não é única aqui.
+model Product {
+  id            String          @id @default(uuid())
+  code          String // referência
+  name          String
+  kind          ProductKind
+  family        String?
+  unit          String          @default("un")
+  location      String? // endereço no almoxarifado (H3, G3...)
+  // Saldo atual. Só muda por StockMovement (entrada, saída, ajuste, reserva), que guarda o histórico.
+  stock         Decimal         @default(0) @db.Decimal(14, 4)
+  reserved      Decimal         @default(0) @db.Decimal(14, 4)
+  reorderPoint  Decimal?        @db.Decimal(14, 4) // estoque mínimo: abaixo disso aparece em "Repor"
+  category      String? // grupo no estoque (Chapas, Fitas de borda, Corrediças...). Vazio = sugerido pela referência
+  cost          Decimal?        @db.Decimal(14, 4) // custo unitário da última entrada
+  // Preço para orçamento (calculadora): { valor: custo usado no orçamento (vazio = custo do estoque), margem: % de lucro }
+  pricing       Json?
+  movements     StockMovement[]
+  active        Boolean         @default(true)
+  speedyCod     Int?            @unique // código do produto no Speedy (para reimportar sem duplicar)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  routes        ProductRoute[]
+  purchaseItems PurchaseItem[]
+
+  @@index([code])
+}
+
+// Roteiro do produto ("estrutura" do Speedy): para qual etapa vai, com que nome.
+model ProductRoute {
+  id                 String  @id @default(uuid())
+  productId          String
+  product            Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name               String
+  operation          String // nome da etapa (Operation.name)
+  packaging          Boolean @default(false) // vai para a embalagem
+  // Speedy "bloqueia_premontado": continua indo para a embalagem mesmo com o módulo pré-montado (ex.: bucha, parafuso 6x60).
+  packWhenPremounted Boolean @default(false)
+  notes              String?
+  sort               Int     @default(0)
+
+  @@index([productId])
+}
+
+enum RuleField {
+  REFERENCIA
+  DESCRICAO
+  ACABAMENTO
+  PRIMEIRA_MEDIDA
+}
+
+enum RuleMatch {
+  IGUAL
+  COMECA
+  CONTEM
+}
+
+// Regra aplicada ao importar um projeto do Dinabox ("alterar parâmetros de importação" do Speedy):
+// troca a referência, bloqueia o item, muda a descrição ou a etapa.
+model ImportRule {
+  id           String       @id @default(uuid())
+  sort         Int
+  description  String?
+  field        RuleField
+  match        RuleMatch
+  value        String
+  field2       RuleField?
+  match2       RuleMatch?
+  value2       String?
+  block        Boolean      @default(false)
+  newReference String?
+  newKind      ProductKind?
+  descFrom     String?
+  descTo       String?
+  newOperation String?
+  active       Boolean      @default(true)
+  speedyCd     Int?         @unique
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([sort])
+}
+
+// ---------- Dinabox ----------
+
+// Login do Dinabox usado para buscar os projetos (uma linha só). A senha fica cifrada com a chave do servidor.
+model DinaboxSettings {
+  id          Int      @id @default(1)
+  username    String
+  passwordEnc String
+  // Etapas para itens sem cadastro (no Speedy: Conferir FABRICADO / Conferir COMPRADO).
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+// Chave e token da API do Trello, colados pelo administrador no sistema, para baixar os anexos dos cartões. Token criptografado.
+model TrelloSettings {
+  id          Int       @id @default(1)
+  apiKey      String
+  tokenEnc    String
+  memberName  String?
+  // Sincronização: o sistema busca as novidades deste quadro do Trello de tempos em tempos (enquanto a equipe ainda usa o Trello).
+  boardId     String?
+  boardName   String?
+  syncEnabled Boolean   @default(false)
+  syncMinutes Int       @default(5)
+  lastSyncAt  DateTime?
+  lastSync    Json?
+  updatedById String?
+  updatedAt   DateTime  @updatedAt
+}
+
+// Cada vez que um projeto é buscado no Dinabox (ou enviado como pedido.json) guardamos o JSON inteiro, sem mexer.
+model DinaboxImport {
+  id          String            @id @default(uuid())
+  projectId   String
+  project     Project           @relation(fields: [projectId], references: [id])
+  dinaboxId   String
+  version     Int?
+  source      String // "api" ou "arquivo"
+  raw         Json
+  createdById String
+  createdBy   User              @relation(fields: [createdById], references: [id])
+  createdAt   DateTime          @default(now())
+  approvals   ProjectApproval[]
+
+  @@index([projectId, createdAt])
+}
+
+enum StockMoveType {
+  SALDO_INICIAL // saldo trazido do Speedy
+  ENTRADA // compra / nota
+  SAIDA // consumo, perda, devolução
+  AJUSTE // contagem (inventário): o saldo passa a ser o que foi contado
+  RESERVA // separado para um projeto
+  LIBERA_RESERVA // reserva desfeita
+}
+
+// Histórico do estoque: cada linha muda o saldo e/ou a reserva de um produto.
+model StockMovement {
+  id            String        @id @default(uuid())
+  productId     String
+  product       Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type          StockMoveType
+  quantity      Decimal       @db.Decimal(14, 4) // variação do saldo (+ entra, - sai)
+  reservedDelta Decimal       @default(0) @db.Decimal(14, 4) // variação da reserva
+  stockAfter    Decimal       @db.Decimal(14, 4)
+  reservedAfter Decimal       @db.Decimal(14, 4)
+  unitCost      Decimal?      @db.Decimal(14, 4)
+  document      String? // nota fiscal, pedido, projeto
+  supplier      String?
+  note          String?
+  userId        String
+  user          User          @relation(fields: [userId], references: [id])
+  createdAt     DateTime      @default(now())
+
+  @@index([productId, createdAt])
+  @@index([createdAt])
+}
+
+enum ApprovalStatus {
+  PENDENTE // aguardando os chefes
+  APROVADO // pode produzir; deu baixa no estoque do que havia
+  RECUSADO
+  ESTORNADO // aprovação desfeita: o que foi baixado voltou ao estoque
+}
+
+// Aprovação do projeto pelos chefes (valor + pode produzir). Ao aprovar dá baixa no estoque dos itens comprados
+// (chapas, fitas, ferragens); o que não havia fica como falta (em vermelho), não vira compra.
+model ProjectApproval {
+  id              String         @id @default(uuid())
+  projectId       String
+  project         Project        @relation(fields: [projectId], references: [id])
+  dinaboxImportId String? // versão do projeto (busca no Dinabox) que foi para aprovação
+  dinaboxImport   DinaboxImport? @relation(fields: [dinaboxImportId], references: [id])
+  status          ApprovalStatus @default(PENDENTE)
+  price           Decimal?       @db.Decimal(14, 2) // preço de fábrica informado
+  materialCost    Decimal        @default(0) @db.Decimal(14, 2) // custo estimado dos itens comprados (custo do cadastro)
+  deliveryDate    DateTime?      @db.Date
+  note            String?
+  // Itens comprados: [{productId, reference, description, unit, quantity, unitCost, availableAtRequest, taken, missing}]
+  items           Json
+  requestedById   String
+  requestedBy     User           @relation("ApprovalRequestedBy", fields: [requestedById], references: [id])
+  requestedAt     DateTime       @default(now())
+  decidedById     String?
+  decidedBy       User?          @relation("ApprovalDecidedBy", fields: [decidedById], references: [id])
+  decidedAt       DateTime?
+  decisionNote    String?
+
+  @@index([status, requestedAt])
+  @@index([projectId])
+}
+
+// Apontamento (bipagem): a peça passou pela etapa (Corte, Duplagem, Fitagem...). Uma vez por peça e etapa.
+model PieceScan {
+  id        String   @id @default(uuid())
+  pieceId   String
+  piece     Piece    @relation(fields: [pieceId], references: [id])
+  lotId     String
+  lot       Lot      @relation(fields: [lotId], references: [id])
+  stage     String // nome da etapa
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([pieceId, stage])
+  @@index([lotId, stage])
+  @@index([createdAt])
+}
+
+// ---------- Embalagem (volumes) e carregamento ----------
+enum VolumeStatus {
+  ABERTO // embalando: dá para pôr e tirar itens
+  FECHADO // embalado, etiqueta impressa, esperando o caminhão
+  EXPEDIDO // conferido no carregamento
+}
+
+// Volume (caixa, pacote, módulo embalado) de um projeto. Código de barras = code (V + número).
+model PackVolume {
+  id          String       @id @default(uuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id])
+  number      Int // 1, 2, 3... dentro do projeto
+  code        String       @unique
+  status      VolumeStatus @default(ABERTO)
+  description String?
+  createdById String
+  createdBy   User         @relation("VolumeCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime     @default(now())
+  closedAt    DateTime?
+  closedById  String?
+  closedBy    User?        @relation("VolumeClosedBy", fields: [closedById], references: [id])
+  shippedAt   DateTime?
+  shippedById String?
+  shippedBy   User?        @relation("VolumeShippedBy", fields: [shippedById], references: [id])
+  items       PackItem[]
+
+  @@unique([projectId, number])
+  @@index([status])
+}
+
+// O que vai no volume: peça bipada, módulo da Pré Montagem, ferragem/comprado ou item escrito à mão.
+model PackItem {
+  id          String     @id @default(uuid())
+  volumeId    String
+  volume      PackVolume @relation(fields: [volumeId], references: [id], onDelete: Cascade)
+  kind        String // PECA, MODULO, ITEM, AVULSO
+  pieceId     String?    @unique
+  piece       Piece?     @relation(fields: [pieceId], references: [id])
+  // Chave do que era esperado (M:<módulo>, I:<referência>) para descontar do "falta embalar".
+  itemKey     String?
+  reference   String?
+  description String
+  quantity    Decimal    @default(1) @db.Decimal(12, 3)
+  unit        String     @default("un")
+  userId      String
+  user        User       @relation(fields: [userId], references: [id])
+  createdAt   DateTime   @default(now())
+
+  @@index([volumeId])
+  @@index([itemKey])
+}
+
+// ---------- Quadro de projetos (comercial / projetistas; substitui o Trello) ----------
+
+// Pessoa da equipe (nem todos têm login: montadores, marketing...). Uma pessoa pode ter várias funções.
+model TeamMember {
+  id            String   @id @default(uuid())
+  name          String   @unique
+  // CHEFE, VENDEDOR, PROJETISTA, GERENTE_PRODUCAO, CHEFE_PRODUCAO, CNC, LAMINACAO, ALMOXARIFADO, MARKETING, MONTADOR, ELETRICISTA, PINTOR
+  functions     String[] @default([])
+  active        Boolean  @default(true)
+  // WhatsApp (só dígitos, com 55 e DDD) para os avisos do quadro.
+  phone         String?
+  // Login no sistema (quando a pessoa usa o sistema): recebe os avisos no sino.
+  userId        String?  @unique
+  user          User?    @relation(fields: [userId], references: [id])
+  trelloId      String?  @unique
+  // Comissão do vendedor: % sobre o que o cliente pagou (o cartão pode ter % próprio).
+  commissionPct Decimal? @db.Decimal(5, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  notifications BoardNotification[]
+  commissions   CommissionClose[]
+  cardsSold     BoardCard[]         @relation("CardSeller")
+  cardsDesigned BoardCard[]         @relation("CardDesigner")
+  clients       Client[]            @relation("ClientSeller")
+  serviceCases  ServiceCase[]       @relation("ServiceResponsible")
+  quotes        Quote[]             @relation("QuoteSeller")
+  deals         Deal[]              @relation("DealSeller")
+}
+
+model BoardColumn {
+  id         String   @id @default(uuid())
+  name       String
+  position   Float
+  // Pessoas responsáveis pela etapa (ids de TeamMember).
+  ownerIds   String[] @default([])
+  color      String?
+  // Coluna de concluídos: o cartão que entra nela ganha a data de conclusão.
+  done       Boolean  @default(false)
+  // Eventos da produção que trazem o cartão para esta coluna sozinho (APROVACAO, APROVADO, RECUSADO, LOTE, CORTE, EMBALAGEM, CARREGADO).
+  autoStages String[] @default([])
+  // Campos que o cartão precisa ter para entrar nesta coluna (clientName, sellerId, designerId, saleValue, dueDate, dinaboxCode...).
+  required   String[] @default([])
+  // Dias que o cartão pode ficar nesta coluna antes de aparecer "parado há X dias" (vazio = sem limite).
+  maxDays    Int?
+  // Entrar nesta coluna (ou em qualquer uma depois dela) = venda fechada: o cartão ganha a data da venda.
+  sale       Boolean  @default(false)
+  // Coluna de perdidos/declinados: não conta como negociação nem venda.
+  lost       Boolean  @default(false)
+  // Fila separada (ex.: Caderno de montagem): recebe uma CÓPIA do cartão nos eventos marcados em autoStages;
+  // o cartão original segue o fluxo. A cópia não anda para os lados: quando fica pronta vai para os "Prontos" da fila.
+  queue      Boolean  @default(false)
+  archived   Boolean  @default(false)
+  trelloId   String?  @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  cards BoardCard[]
+}
+
+enum CardPriority {
+  BAIXA
+  NORMAL
+  ALTA
+  URGENTE
+}
+
+model BoardCard {
+  id            String       @id @default(uuid())
+  number        Int          @unique @default(autoincrement())
+  columnId      String
+  column        BoardColumn  @relation(fields: [columnId], references: [id])
+  position      Float
+  title         String
+  clientName    String?
+  phone         String?
+  city          String?
+  environments  String[]     @default([])
+  sellerId      String?
+  seller        TeamMember?  @relation("CardSeller", fields: [sellerId], references: [id])
+  designerId    String?
+  designer      TeamMember?  @relation("CardDesigner", fields: [designerId], references: [id])
+  // Outras pessoas no cartão (ids de TeamMember).
+  memberIds     String[]     @default([])
+  materials     String?
+  handles       String?
+  hardware      String?
+  description   String?
+  dinaboxCode   String?
+  // Valor e pagamento: só chefes e vendedores veem (permissão board.values).
+  saleValue     Decimal?     @db.Decimal(14, 2)
+  // Quanto do valor do contrato já foi recebido (o resto aparece em "a receber" no painel de vendas).
+  paidValue     Decimal?     @db.Decimal(14, 2)
+  // Quanto o cliente disse que quer investir (informado na medição; guia o projetista).
+  budgetValue   Decimal?     @db.Decimal(14, 2)
+  // Data em que a venda fechou (entrou na coluna de venda ou foi informada no cartão).
+  soldAt        DateTime?
+  paymentTerms  String?
+  dueDate       DateTime?    @db.Date
+  priority      CardPriority @default(NORMAL)
+  labels        String[]     @default([])
+  completedAt   DateTime?
+  // Quando entrou na coluna atual (para "parado há X dias").
+  enteredAt     DateTime     @default(now())
+  // Cópia numa fila separada: cartão do projeto de onde veio, e quando a tarefa da fila ficou pronta.
+  sourceCardId  String?
+  sourceCard    BoardCard?   @relation("CardQueueCopy", fields: [sourceCardId], references: [id], onDelete: Cascade)
+  queueCopies   BoardCard[]  @relation("CardQueueCopy")
+  queueDoneAt   DateTime?
+  archived      Boolean      @default(false)
+  // Arquivado sozinho depois de 30 dias nos concluídos (ou à mão): continua no banco, na tela "Projetos arquivados".
+  archivedAt    DateTime?
+  trelloId      String?      @unique
+  trelloUrl     String?
+  // Lista do Trello e campos do cartão na última sincronização: só o que mudar no Trello depois disso é trazido.
+  trelloListId  String?
+  trelloSnap    Json?
+  // Cliente do CRM e atendimento que virou este projeto.
+  clientId      String?
+  client        Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  dealId        String?      @unique
+  deal          Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  // Projeto cancelado pelo cliente (vai para a coluna de perdidos).
+  cancelledAt   DateTime?
+  cancelReason  String?
+  // % de comissão só deste projeto (vazio = o % do vendedor).
+  commissionPct Decimal?     @db.Decimal(5, 2)
+  // Portal do cliente: link sem login (/portal/<token>) e o que o cliente vê ({ fotos, pagamentos }).
+  portalToken   String?      @unique
+  portalAt      DateTime?
+  portalOpts    Json?
+  // Última vez que o cliente abriu o portal.
+  portalSeenAt  DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  checklists     BoardChecklist[]
+  comments       BoardComment[]
+  attachments    BoardAttachment[]
+  notifications  BoardNotification[]
+  schedules      ScheduleEvent[]
+  serviceCases   ServiceCase[]
+  payments       CardPayment[]
+  quotes         Quote[]
+  cancelRequests ProjectCancelRequest[]
+  portalDocs     PortalDocument[]
+  costs          ProjectCost[]
+
+  @@index([columnId, position])
+  @@index([completedAt])
+  @@index([soldAt])
+}
+
+model BoardChecklist {
+  id       String               @id @default(uuid())
+  cardId   String
+  card     BoardCard            @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  name     String
+  position Float
+  items    BoardChecklistItem[]
+
+  @@index([cardId])
+}
+
+model BoardChecklistItem {
+  id          String         @id @default(uuid())
+  checklistId String
+  checklist   BoardChecklist @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  text        String
+  done        Boolean        @default(false)
+  position    Float
+
+  @@index([checklistId])
+}
+
+// Comentários e histórico (type = "comentario" | "movido" | "trello").
+model BoardComment {
+  id         String    @id @default(uuid())
+  cardId     String
+  card       BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id])
+  authorName String?
+  type       String    @default("comentario")
+  text       String
+  createdAt  DateTime  @default(now())
+
+  @@index([cardId])
+}
+
+// Anexo: arquivo guardado no banco ou link (anexos trazidos do Trello ficam como link).
+model BoardAttachment {
+  id          String    @id @default(uuid())
+  cardId      String
+  card        BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  fileName    String
+  mimeType    String?
+  sizeBytes   Int?
+  content     Bytes?
+  // Caminho na pasta de arquivos do servidor (arquivos novos). Antigos ficam em content.
+  storagePath String?
+  url         String?
+  // De onde o arquivo foi baixado (anexo do Trello trazido para o sistema).
+  sourceUrl   String?
+  // Último erro ao tentar baixar do Trello (o anexo continua como link).
+  fetchError  String?
+  createdById String?
+  createdBy   User?     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+
+  @@index([cardId])
+}
+
+// Aviso do quadro para uma pessoa da equipe (cartão movido, comentado, atribuído...). Aparece no sino de quem tem login.
+model BoardNotification {
+  id        String     @id @default(uuid())
+  memberId  String
+  member    TeamMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  cardId    String
+  card      BoardCard  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  kind      String // movido | comentario | atribuido | entrega | anexo | producao
+  text      String
+  actorName String?
+  readAt    DateTime?
+  createdAt DateTime   @default(now())
+
+  @@index([memberId, readAt])
+}
+
+// ---------- CRM ----------
+
+// Cliente (pessoa ou empresa). Um cliente pode ter vários atendimentos e vários projetos no quadro.
+// Empresa do grupo (Paracatu Madeiras, MD Ambientes, PHP Ambientes Planejados...). Cada uma tem o seu CRM:
+// clientes, atendimentos, retornos e orçamentos separados; só entra quem tem acesso (CompanyAccess) ou é admin.
+model Company {
+  id           String          @id @default(uuid())
+  name         String          @unique
+  active       Boolean         @default(true)
+  // Dados do cabeçalho do orçamento desta empresa (nome, CNPJ, telefone...). Vazio = usa os dados gerais.
+  quoteInfo    Json?
+  // Orçamento no jeito do app da MD: listas cadastradas, cor do cabeçalho, logo.
+  quoteOptions Json?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  clients      Client[]
+  quotes       Quote[]
+  access       CompanyAccess[]
+}
+
+model CompanyAccess {
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, companyId])
+}
+
+model Client {
+  id          String      @id @default(uuid())
+  number      Int         @unique @default(autoincrement())
+  companyId   String
+  company     Company     @relation(fields: [companyId], references: [id])
+  name        String
+  kind        String      @default("PF") // PF ou PJ
+  phone       String? // só dígitos com 55 (WhatsApp)
+  phone2      String?
+  email       String?
+  document    String? // CPF/CNPJ
+  city        String?
+  address     String?
+  source      String? // de onde veio: Instagram, Indicação, Loja, Arquiteto...
+  sellerId    String?
+  seller      TeamMember? @relation("ClientSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  tags        String[]    @default([])
+  notes       String?
+  birthday    DateTime?   @db.Date
+  archived    Boolean     @default(false)
+  createdById String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  deals        Deal[]
+  quotes       Quote[]
+  interactions ClientInteraction[]
+  cards        BoardCard[]
+  schedules    ScheduleEvent[]
+  serviceCases ServiceCase[]
+
+  @@index([name])
+  @@index([phone])
+  @@index([companyId])
+}
+
+// Atendimento (oportunidade): do primeiro contato até virar projeto (ganho) ou ser perdido.
+model Deal {
+  id          String      @id @default(uuid())
+  number      Int         @unique @default(autoincrement())
+  clientId    String
+  client      Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  title       String // ambientes / o que o cliente quer
+  stage       String      @default("NOVO") // NOVO, CONTATO, VISITA, PROJETO, PROPOSTA, NEGOCIACAO, GANHO, PERDIDO
+  position    Float       @default(0)
+  value       Decimal?    @db.Decimal(14, 2)
+  sellerId    String?
+  seller      TeamMember? @relation("DealSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  source      String?
+  nextAt      DateTime? // próximo retorno combinado
+  nextText    String?
+  lostReason  String?
+  closedAt    DateTime?
+  stageAt     DateTime    @default(now())
+  createdById String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  card         BoardCard?
+  quotes       Quote[]
+  interactions ClientInteraction[]
+
+  @@index([stage])
+  @@index([nextAt])
+}
+
+// Histórico de contatos com o cliente: ligação, WhatsApp, visita, e-mail, anotação, e o que o sistema registra (etapa mudou, virou projeto).
+model ClientInteraction {
+  id       String   @id @default(uuid())
+  clientId String
+  client   Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  dealId   String?
+  deal     Deal?    @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  type     String // LIGACAO, WHATSAPP, VISITA, EMAIL, ANOTACAO, SISTEMA
+  text     String
+  userId   String?
+  user     User?    @relation("ClientInteractionUser", fields: [userId], references: [id], onDelete: SetNull)
+  at       DateTime @default(now())
+
+  @@index([clientId, at])
+}
+
+// ---------- Agenda de entregas e montagens ----------
+
+// Compromisso da agenda: entrega, montagem, assistência ou medição na casa do cliente.
+model ScheduleEvent {
+  id            String         @id @default(uuid())
+  number        Int            @unique @default(autoincrement())
+  kind          String // ENTREGA, MONTAGEM, ASSISTENCIA, MEDICAO
+  status        String         @default("AGENDADO") // AGENDADO, EM_ANDAMENTO, CONCLUIDO, PENDENCIA, CANCELADO
+  date          DateTime       @db.Date
+  // Último dia, quando a montagem leva mais de um dia.
+  endDate       DateTime?      @db.Date
+  time          String? // "08:00"
+  title         String
+  cardId        String?
+  card          BoardCard?     @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  projectId     String?
+  project       Project?       @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  clientId      String?
+  client        Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientName    String?
+  phone         String?
+  address       String?
+  city          String?
+  // Montadores / motorista (ids de TeamMember).
+  memberIds     String[]       @default([])
+  vehicle       String?
+  notes         String?
+  // O que foi feito / o que ficou pendente, escrito ao concluir.
+  doneNote      String?
+  startedAt     DateTime?
+  doneAt        DateTime?
+  // Visita de um chamado de assistência.
+  serviceCaseId String?
+  serviceCase   ServiceCase?   @relation(fields: [serviceCaseId], references: [id], onDelete: SetNull)
+  files         ScheduleFile[]
+  createdById   String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([date])
+  @@index([cardId])
+  @@index([status])
+}
+
+// ---------- Pós-venda e assistência ----------
+
+// Chamado do cliente depois da entrega: ajuste, peça faltando ou danificada, defeito, ou a visita de pós-venda.
+model ServiceCase {
+  id            String      @id @default(uuid())
+  number        Int         @unique @default(autoincrement())
+  type          String // AJUSTE, PECA_FALTANDO, PECA_DANIFICADA, DEFEITO, POS_VENDA, OUTRO
+  status        String      @default("ABERTO") // ABERTO, AGENDADO, AGUARDANDO_PECA, RESOLVIDO, CANCELADO
+  priority      String      @default("NORMAL") // NORMAL, URGENTE
+  title         String
+  description   String?
+  // Em garantia: o serviço não é cobrado.
+  warranty      Boolean     @default(false)
+  source        String? // como chegou: WhatsApp, ligação, montador, visita...
+  cardId        String?
+  card          BoardCard?  @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  projectId     String?
+  project       Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  clientId      String?
+  client        Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clientName    String?
+  phone         String?
+  address       String?
+  city          String?
+  responsibleId String?
+  responsible   TeamMember? @relation("ServiceResponsible", fields: [responsibleId], references: [id], onDelete: SetNull)
+  resolution    String?
+  resolvedAt    DateTime?
+  createdById   String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  notes   ServiceNote[]
+  files   ServiceFile[]
+  events  ScheduleEvent[]
+  damages Damage[]
+
+  @@index([status])
+  @@index([cardId])
+  @@index([clientId])
+}
+
+// Histórico do chamado: comentários e o que o sistema registra (status, visita, peça).
+model ServiceNote {
+  id         String      @id @default(uuid())
+  caseId     String
+  case       ServiceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  userId     String?
+  authorName String?
+  type       String      @default("comentario") // comentario, status, sistema
+  text       String
+  createdAt  DateTime    @default(now())
+
+  @@index([caseId])
+}
+
+// Foto, áudio ou arquivo do chamado (o cliente manda pelo WhatsApp), guardado no banco.
+model ServiceFile {
+  id          String      @id @default(uuid())
+  caseId      String
+  case        ServiceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  kind        String // FOTO, AUDIO, ARQUIVO
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  content     Bytes?
+  // Caminho na pasta de arquivos do servidor (arquivos novos). Antigos ficam em content.
+  storagePath String?
+  createdById String
+  createdAt   DateTime    @default(now())
+
+  @@index([caseId])
+}
+
+/**
+ * Pagamento do projeto (aba Financeiro do cartão). Previsto até alguém marcar como recebido.
+ */
+model CardPayment {
+  id          String    @id @default(uuid())
+  cardId      String
+  card        BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  description String
+  amount      Decimal   @db.Decimal(14, 2)
+  date        DateTime  @db.Date
+  // Só quando alguém marcou que o dinheiro entrou (nunca é presumido).
+  receivedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([cardId, date])
+}
+
+/**
+ * Pedido de cancelamento de projeto: só vale depois que um chefe aprova.
+ */
+model ProjectCancelRequest {
+  id            String     @id @default(uuid())
+  cardId        String?
+  card          BoardCard? @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  projectId     String?
+  project       Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  reason        String
+  returnStock   Boolean    @default(true)
+  // PENDENTE, APROVADO, REJEITADO, RETIRADO (quem pediu desistiu)
+  status        String     @default("PENDENTE")
+  requestedById String
+  requestedBy   User       @relation("CancelRequestedBy", fields: [requestedById], references: [id])
+  requestedAt   DateTime   @default(now())
+  decidedById   String?
+  decidedBy     User?      @relation("CancelDecidedBy", fields: [decidedById], references: [id])
+  decidedAt     DateTime?
+  decisionNote  String?
+  // O que o cancelamento desfez (lotes, agenda, estoque...), gravado na aprovação.
+  result        String[]   @default([])
+
+  @@index([status])
+  @@index([cardId])
+}
+
+/**
+ * Ajustes gerais do sistema (chave -> valor).
+ */
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/**
+ * Usinagem padrão (biblioteca): ex. "Porta com 3 dobradiças". As medidas são da empresa (preenchidas por quem
+ * configura); enquanto faltar alguma, não pode ser aplicada.
+ */
+model MachiningPreset {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  // DOBRADICA (por enquanto o único tipo)
+  kind        String   @default("DOBRADICA")
+  params      Json
+  notes       String?
+  active      Boolean  @default(true)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ---------- Compras e fornecedores ----------
+
+model Supplier {
+  id        String          @id @default(uuid())
+  name      String
+  document  String? // CNPJ/CPF
+  contact   String? // pessoa de contato
+  phone     String? // WhatsApp (só para o botão wa.me)
+  email     String?
+  city      String?
+  notes     String?
+  active    Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  orders    PurchaseOrder[]
+  payables  Payable[]
+
+  @@index([name])
+}
+
+enum PurchaseStatus {
+  RASCUNHO // montando o pedido
+  ENVIADO // pedido feito ao fornecedor, esperando chegar
+  PARCIAL // chegou uma parte
+  RECEBIDO // chegou tudo (deu entrada no estoque)
+  CANCELADO
+}
+
+// Pedido de compra: ao receber, cada item dá ENTRADA no estoque (StockMovement com o número do pedido).
+model PurchaseOrder {
+  id           String         @id @default(uuid())
+  number       Int            @unique @default(autoincrement())
+  supplierId   String
+  supplier     Supplier       @relation(fields: [supplierId], references: [id])
+  status       PurchaseStatus @default(RASCUNHO)
+  expectedDate DateTime?      @db.Date // previsão de chegada
+  note         String?
+  createdById  String
+  createdBy    User           @relation("PurchaseCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime       @default(now())
+  sentAt       DateTime?
+  receivedAt   DateTime?
+  cancelledAt  DateTime?
+  items        PurchaseItem[]
+  payables     Payable[]
+
+  @@index([status])
+}
+
+model PurchaseItem {
+  id        String        @id @default(uuid())
+  orderId   String
+  order     PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product       @relation(fields: [productId], references: [id])
+  quantity  Decimal       @db.Decimal(14, 4)
+  unitCost  Decimal?      @db.Decimal(14, 4)
+  received  Decimal       @default(0) @db.Decimal(14, 4)
+  // Projetos aprovados que estavam esperando este item quando ele entrou no pedido (só para mostrar): ["225", ...]
+  projects  String[]      @default([])
+
+  @@index([productId])
+}
+
+// ---------- Contas a pagar ----------
+
+// Uma conta (ou uma parcela). Parcelas e contas repetidas do mesmo lançamento têm o mesmo groupId.
+model Payable {
+  id              String         @id @default(uuid())
+  number          Int            @unique @default(autoincrement())
+  description     String
+  category        String // Matéria-prima, Ferragens, Aluguel, Energia... (texto livre com sugestões)
+  supplierId      String?
+  supplier        Supplier?      @relation(fields: [supplierId], references: [id])
+  payee           String? // a quem paga, quando não é fornecedor cadastrado
+  purchaseOrderId String?
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  document        String? // NF, boleto
+  amount          Decimal        @db.Decimal(14, 2)
+  dueDate         DateTime       @db.Date
+  installment     Int? // 1, 2, 3... dentro do grupo
+  installments    Int? // total de parcelas do grupo
+  groupId         String?
+  // Pago só quando alguém marca. paidAmount pode diferir (juros/desconto).
+  paidAt          DateTime?      @db.Date
+  paidAmount      Decimal?       @db.Decimal(14, 2)
+  paidById        String?
+  paidBy          User?          @relation("PayablePaidBy", fields: [paidById], references: [id])
+  method          String? // PIX, boleto, transferência...
+  note            String?
+  cancelledAt     DateTime?
+  createdById     String
+  createdBy       User           @relation("PayableCreatedBy", fields: [createdById], references: [id])
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([dueDate])
+  @@index([paidAt])
+  @@index([groupId])
+}
+
+// ---------- Orçamentos (proposta para o cliente) ----------
+
+enum QuoteStatus {
+  RASCUNHO
+  ENVIADO // proposta mandada ao cliente
+  APROVADO // cliente fechou
+  RECUSADO
+}
+
+// Orçamento/proposta. Os valores são sempre digitados pelo vendedor (o preço das tabelas do Dinabox aparece só como referência).
+model Quote {
+  id           String       @id @default(uuid())
+  number       Int          @unique @default(autoincrement())
+  // Empresa do CRM em que o orçamento foi feito (cabeçalho com os dados dela).
+  companyId    String?
+  company      Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  status       QuoteStatus  @default(RASCUNHO)
+  clientId     String?
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  dealId       String?
+  deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  cardId       String?
+  card         BoardCard?   @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  clientName   String
+  phone        String?
+  email        String?
+  city         String?
+  address      String?
+  sellerId     String?
+  seller       TeamMember?  @relation("QuoteSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  dinaboxCodes String[]     @default([])
+  validUntil   DateTime?    @db.Date
+  deliveryDays Int? // prazo de entrega em dias úteis depois da aprovação
+  paymentTerms String?
+  discount     Decimal      @default(0) @db.Decimal(14, 2)
+  notes        String? // aparece na proposta
+  internalNote String? // só no sistema
+  // Orçamento no jeito do app da MD (versões, ambientes, formas de pagamento). Os itens acima são a versão escolhida.
+  doc          Json?
+  createdById  String
+  createdBy    User         @relation("QuoteCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  sentAt       DateTime?
+  decidedAt    DateTime?
+  decisionNote String?
+  items        QuoteItem[]
+  images       QuoteImage[]
+
+  @@index([status])
+  @@index([clientId])
+}
+
+// Imagens dos ambientes do orçamento: vista 3D dos módulos da calculadora e foto realista feita pela IA.
+model QuoteImage {
+  id          String   @id @default(uuid())
+  quoteId     String
+  quote       Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  kind        String // "3d" ou "ia"
+  mimeType    String
+  content     Bytes
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([quoteId])
+}
+
+model QuoteItem {
+  id          String  @id @default(uuid())
+  quoteId     String
+  quote       Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  position    Int
+  title       String // ambiente ou móvel (Cozinha, Guarda-roupa casal...)
+  description String? // módulos, materiais, acabamentos, ferragens
+  quantity    Decimal @default(1) @db.Decimal(10, 2)
+  unitPrice   Decimal @db.Decimal(14, 2)
+
+  @@index([quoteId])
+}
+
+// Fotos tiradas no celular pelo montador (antes/depois, problema na obra) ou arquivos do compromisso.
+model ScheduleFile {
+  id          String        @id @default(uuid())
+  eventId     String
+  event       ScheduleEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  fileName    String
+  mimeType    String
+  sizeBytes   Int
+  content     Bytes?
+  // Caminho na pasta de arquivos do servidor (arquivos novos). Antigos ficam em content.
+  storagePath String?
+  createdById String
+  createdBy   User          @relation("ScheduleFileBy", fields: [createdById], references: [id])
+  createdAt   DateTime      @default(now())
+
+  @@index([eventId])
+}
+
+// ---------- Desenho de usinagem (estilo Aspire) ----------
+
+// Modelo salvo (puxador, cava, chanfro...): vetores + percursos desenhados numa peça de refW × refL, aplicados em
+// outras peças pela âncora (esquerda/direita/centro/esticar; baixo/cima/centro/esticar). Ver cutting/cam.ts.
+model CamTemplate {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  design      Json
+  refWidthMm  Decimal  @db.Decimal(8, 2)
+  refLengthMm Decimal  @db.Decimal(8, 2)
+  anchorX     String   @default("esquerda")
+  anchorY     String   @default("baixo")
+  notes       String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Programa do Aspire da peça (.nc): desenhado no Aspire com o canto de baixo à esquerda da peça em X0 Y0, X = largura,
+// Y = comprimento, Z0 = mesa. O G-code da chapa leva cada movimento para a posição da peça. Ver cutting/aspire-nc.ts.
+model PieceNc {
+  id           String   @id @default(uuid())
+  pieceId      String   @unique
+  piece        Piece    @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+  fileName     String
+  content      String
+  uploadedById String?
+  createdAt    DateTime @default(now())
+}
+
+/// Projetos de um lote (Michael 15/12: lote com vários projetos). Inclui o projeto principal do lote.
+model LotProject {
+  lotId     String
+  lot       Lot     @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+
+  @@id([lotId, projectId])
+  @@index([projectId])
+}
+
+/**
+ * Celular/computador que aceitou receber notificações (Web Push). Um usuário pode ter vários aparelhos.
+ */
+model PushSubscription {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String    @unique
+  p256dh    String
+  auth      String
+  device    String?
+  createdAt DateTime  @default(now())
+  lastOkAt  DateTime?
+
+  @@index([userId])
+}
+
+// ---------- Custo real × orçado ----------
+
+// Custo do projeto lançado à mão (mão de obra, frete, montador terceirizado, comissão, outros). O material vem sozinho das baixas do estoque.
+model ProjectCost {
+  id          String    @id @default(uuid())
+  cardId      String
+  card        BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  date        DateTime  @db.Date
+  category    String // Mão de obra, Frete, Montagem terceirizada, Comissão, Material extra, Outros
+  description String
+  amount      Decimal   @db.Decimal(14, 2)
+  createdById String
+  createdAt   DateTime  @default(now())
+
+  @@index([cardId])
+}
+
+// ---------- Portal do cliente ----------
+
+// Documento mandado ao cliente pelo portal (contrato, projeto executivo...). Com assinatura: o cliente assina pelo celular
+// (nome, CPF, desenho da assinatura); fica gravado o código (SHA-256) do PDF, data, IP e aparelho.
+model PortalDocument {
+  id             String    @id @default(uuid())
+  cardId         String
+  card           BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  title          String
+  kind           String // CONTRATO, PROJETO, OUTRO
+  needsSignature Boolean   @default(true)
+  fileName       String
+  mimeType       String
+  sizeBytes      Int
+  storagePath    String
+  sha256         String
+  quoteId        String?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  viewedAt       DateTime?
+  signedAt       DateTime?
+  signerName     String?
+  signerDoc      String?
+  signature      Bytes?
+  signerIp       String?
+  signerAgent    String?
+  cancelledAt    DateTime?
+
+  @@index([cardId])
+}
+
+// ---------- Comissões ----------
+
+// Comissão do mês fechada para um vendedor: vira uma conta a pagar (categoria Comissão).
+model CommissionClose {
+  id          String     @id @default(uuid())
+  sellerId    String
+  seller      TeamMember @relation(fields: [sellerId], references: [id])
+  month       String // AAAA-MM
+  base        Decimal    @db.Decimal(14, 2) // recebido dos clientes no mês
+  amount      Decimal    @db.Decimal(14, 2) // comissão
+  payableId   String?
+  createdById String
+  createdAt   DateTime   @default(now())
+
+  @@unique([sellerId, month])
+}

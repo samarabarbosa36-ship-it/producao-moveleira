@@ -15,6 +15,7 @@ import { Head, Proposal } from './Proposal';
 import { Settings } from './Settings';
 import { Contract, CtPatch } from './Contract';
 import { Accessories } from './Accessories';
+import { AddDocModal } from '../../board/CardPortal';
 import type { Template } from './contratoModel';
 import { Calculator } from '../calc/Calculator';
 import { withCfg } from '../calc/calcModel';
@@ -59,6 +60,7 @@ export default function QuoteMd() {
   const [busy, setBusy] = useState('');
   const [armV, setArmV] = useState(false);
   const [ct, setCt] = useState<null | 'q' | 'tpl'>(null);
+  const [toPortal, setToPortal] = useState<{ blob: Blob; fileName: string } | null>(null);
   const [acc, setAcc] = useState(false);
   const [calcAt, setCalcAt] = useState<number | 'new' | null>(null);
   const ctTimer = useRef<number | undefined>(undefined);
@@ -302,7 +304,10 @@ export default function QuoteMd() {
       {acc && <Accessories d={d} cliente={cliente} proj={d.proj} say={say} onClose={() => setAcc(false)} />}
       {ct && <Contract mode={ct} d={d} cliente={cliente} o={o} head={head} say={say} save={saveCt}
         openTpl={ct === 'q' ? () => setCt('tpl') : undefined}
-        saveTpl={(t: Template) => saveOptions({ ...o, ct: t })} onClose={() => setCt(null)} />}
+        saveTpl={(t: Template) => saveOptions({ ...o, ct: t })} onClose={() => setCt(null)}
+        toPortal={ct === 'q' && q.card ? (blob, fileName) => { setCt(null); setToPortal({ blob, fileName }); } : undefined} />}
+      {toPortal && q.card && <AddDocModal cardId={q.card.id} preset={{ title: 'Contrato', kind: 'CONTRATO', quoteId: q.id, ...toPortal }} onClose={() => setToPortal(null)}
+        onDone={(a) => { setToPortal(null); say(a.token ? 'Contrato mandado ao portal do cliente. Mande o link pelo cartão do projeto.' : 'Contrato mandado. Crie o link do portal no cartão do projeto para o cliente abrir.'); }} />}
       {calcAt !== null && (() => {
         const cur = calcAt === 'new' ? undefined : v.items[calcAt];
         return <Calculator quoteId={q.id} amb={cur?.amb ?? ''} start={cur?.calc} startImgs={cur?.imgs} readOnly={!editable} cfg={withCfg(o.calc)} onCfg={(c) => saveOptions({ ...o, calc: c })} onClose={() => setCalcAt(null)}

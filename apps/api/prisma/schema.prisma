@@ -574,7 +574,8 @@ model Machine {
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
-  tools Tool[]
+  tools        Tool[]
+  maintenances MaintenancePlan[]
 }
 
 model Tool {
@@ -1040,21 +1041,24 @@ model PackItem {
 
 // Pessoa da equipe (nem todos têm login: montadores, marketing...). Uma pessoa pode ter várias funções.
 model TeamMember {
-  id        String   @id @default(uuid())
-  name      String   @unique
+  id            String   @id @default(uuid())
+  name          String   @unique
   // CHEFE, VENDEDOR, PROJETISTA, GERENTE_PRODUCAO, CHEFE_PRODUCAO, CNC, LAMINACAO, ALMOXARIFADO, MARKETING, MONTADOR, ELETRICISTA, PINTOR
-  functions String[] @default([])
-  active    Boolean  @default(true)
+  functions     String[] @default([])
+  active        Boolean  @default(true)
   // WhatsApp (só dígitos, com 55 e DDD) para os avisos do quadro.
-  phone     String?
+  phone         String?
   // Login no sistema (quando a pessoa usa o sistema): recebe os avisos no sino.
-  userId    String?  @unique
-  user      User?    @relation(fields: [userId], references: [id])
-  trelloId  String?  @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  userId        String?  @unique
+  user          User?    @relation(fields: [userId], references: [id])
+  trelloId      String?  @unique
+  // Comissão do vendedor: % sobre o que o cliente pagou (o cartão pode ter % próprio).
+  commissionPct Decimal? @db.Decimal(5, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   notifications BoardNotification[]
+  commissions   CommissionClose[]
   cardsSold     BoardCard[]         @relation("CardSeller")
   cardsDesigned BoardCard[]         @relation("CardDesigner")
   clients       Client[]            @relation("ClientSeller")
@@ -1101,70 +1105,78 @@ enum CardPriority {
 }
 
 model BoardCard {
-  id           String       @id @default(uuid())
-  number       Int          @unique @default(autoincrement())
-  columnId     String
-  column       BoardColumn  @relation(fields: [columnId], references: [id])
-  position     Float
-  title        String
-  clientName   String?
-  phone        String?
-  city         String?
-  environments String[]     @default([])
-  sellerId     String?
-  seller       TeamMember?  @relation("CardSeller", fields: [sellerId], references: [id])
-  designerId   String?
-  designer     TeamMember?  @relation("CardDesigner", fields: [designerId], references: [id])
+  id            String       @id @default(uuid())
+  number        Int          @unique @default(autoincrement())
+  columnId      String
+  column        BoardColumn  @relation(fields: [columnId], references: [id])
+  position      Float
+  title         String
+  clientName    String?
+  phone         String?
+  city          String?
+  environments  String[]     @default([])
+  sellerId      String?
+  seller        TeamMember?  @relation("CardSeller", fields: [sellerId], references: [id])
+  designerId    String?
+  designer      TeamMember?  @relation("CardDesigner", fields: [designerId], references: [id])
   // Outras pessoas no cartão (ids de TeamMember).
-  memberIds    String[]     @default([])
-  materials    String?
-  handles      String?
-  hardware     String?
-  description  String?
-  dinaboxCode  String?
+  memberIds     String[]     @default([])
+  materials     String?
+  handles       String?
+  hardware      String?
+  description   String?
+  dinaboxCode   String?
   // Valor e pagamento: só chefes e vendedores veem (permissão board.values).
-  saleValue    Decimal?     @db.Decimal(14, 2)
+  saleValue     Decimal?     @db.Decimal(14, 2)
   // Quanto do valor do contrato já foi recebido (o resto aparece em "a receber" no painel de vendas).
-  paidValue    Decimal?     @db.Decimal(14, 2)
+  paidValue     Decimal?     @db.Decimal(14, 2)
   // Quanto o cliente disse que quer investir (informado na medição; guia o projetista).
-  budgetValue  Decimal?     @db.Decimal(14, 2)
+  budgetValue   Decimal?     @db.Decimal(14, 2)
   // Data em que a venda fechou (entrou na coluna de venda ou foi informada no cartão).
-  soldAt       DateTime?
-  paymentTerms String?
-  dueDate      DateTime?    @db.Date
-  priority     CardPriority @default(NORMAL)
-  labels       String[]     @default([])
-  completedAt  DateTime?
+  soldAt        DateTime?
+  paymentTerms  String?
+  dueDate       DateTime?    @db.Date
+  priority      CardPriority @default(NORMAL)
+  labels        String[]     @default([])
+  completedAt   DateTime?
   // Quando entrou na coluna atual (para "parado há X dias").
-  enteredAt    DateTime     @default(now())
+  enteredAt     DateTime     @default(now())
   // Cópia numa fila separada: cartão do projeto de onde veio, e quando a tarefa da fila ficou pronta.
-  sourceCardId String?
-  sourceCard   BoardCard?   @relation("CardQueueCopy", fields: [sourceCardId], references: [id], onDelete: Cascade)
-  queueCopies  BoardCard[]  @relation("CardQueueCopy")
-  queueDoneAt  DateTime?
-  archived     Boolean      @default(false)
+  sourceCardId  String?
+  sourceCard    BoardCard?   @relation("CardQueueCopy", fields: [sourceCardId], references: [id], onDelete: Cascade)
+  queueCopies   BoardCard[]  @relation("CardQueueCopy")
+  queueDoneAt   DateTime?
+  archived      Boolean      @default(false)
   // Arquivado sozinho depois de 30 dias nos concluídos (ou à mão): continua no banco, na tela "Projetos arquivados".
-  archivedAt   DateTime?
-  trelloId     String?      @unique
-  trelloUrl    String?
+  archivedAt    DateTime?
+  trelloId      String?      @unique
+  trelloUrl     String?
   // Lista do Trello e campos do cartão na última sincronização: só o que mudar no Trello depois disso é trazido.
-  trelloListId String?
-  trelloSnap   Json?
+  trelloListId  String?
+  trelloSnap    Json?
   // Cliente do CRM e atendimento que virou este projeto.
-  clientId     String?
-  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  dealId       String?      @unique
-  deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  clientId      String?
+  client        Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  dealId        String?      @unique
+  deal          Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
   // Projeto cancelado pelo cliente (vai para a coluna de perdidos).
-  cancelledAt  DateTime?
-  cancelReason String?
+  cancelledAt   DateTime?
+  cancelReason  String?
+  // % de comissão só deste projeto (vazio = o % do vendedor).
+  commissionPct Decimal?     @db.Decimal(5, 2)
+  // Portal do cliente: link sem login (/portal/<token>) e o que o cliente vê ({ fotos, pagamentos }).
+  portalToken   String?      @unique
+  portalAt      DateTime?
+  portalOpts    Json?
+  // Última vez que o cliente abriu o portal.
+  portalSeenAt  DateTime?
   // Botão APROVAR (com a senha do quadro): libera o cartão para andar para frente a partir desta coluna.
   // Ao mudar de coluna a liberação acaba (a próxima etapa precisa ser aprovada de novo).
   stageApprovedColumnId String?
   stageApprovedAt       DateTime?
   stageApprovedBy       String?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   checklists     BoardChecklist[]
   comments       BoardComment[]
@@ -1175,6 +1187,7 @@ model BoardCard {
   payments       CardPayment[]
   quotes         Quote[]
   cancelRequests ProjectCancelRequest[]
+  portalDocs     PortalDocument[]
   costs          ProjectCost[]
 
   @@index([columnId, position])
@@ -1671,38 +1684,38 @@ enum QuoteStatus {
 
 // Orçamento/proposta. Os valores são sempre digitados pelo vendedor (o preço das tabelas do Dinabox aparece só como referência).
 model Quote {
-  id           String      @id @default(uuid())
-  number       Int         @unique @default(autoincrement())
+  id           String       @id @default(uuid())
+  number       Int          @unique @default(autoincrement())
   // Empresa do CRM em que o orçamento foi feito (cabeçalho com os dados dela).
   companyId    String?
-  company      Company?    @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  status       QuoteStatus @default(RASCUNHO)
+  company      Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  status       QuoteStatus  @default(RASCUNHO)
   clientId     String?
-  client       Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
   dealId       String?
-  deal         Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
   cardId       String?
-  card         BoardCard?  @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  card         BoardCard?   @relation(fields: [cardId], references: [id], onDelete: SetNull)
   clientName   String
   phone        String?
   email        String?
   city         String?
   address      String?
   sellerId     String?
-  seller       TeamMember? @relation("QuoteSeller", fields: [sellerId], references: [id], onDelete: SetNull)
-  dinaboxCodes String[]    @default([])
-  validUntil   DateTime?   @db.Date
+  seller       TeamMember?  @relation("QuoteSeller", fields: [sellerId], references: [id], onDelete: SetNull)
+  dinaboxCodes String[]     @default([])
+  validUntil   DateTime?    @db.Date
   deliveryDays Int? // prazo de entrega em dias úteis depois da aprovação
   paymentTerms String?
-  discount     Decimal     @default(0) @db.Decimal(14, 2)
+  discount     Decimal      @default(0) @db.Decimal(14, 2)
   notes        String? // aparece na proposta
   internalNote String? // só no sistema
   // Orçamento no jeito do app da MD (versões, ambientes, formas de pagamento). Os itens acima são a versão escolhida.
   doc          Json?
   createdById  String
-  createdBy    User        @relation("QuoteCreatedBy", fields: [createdById], references: [id])
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  createdBy    User         @relation("QuoteCreatedBy", fields: [createdById], references: [id])
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
   sentAt       DateTime?
   decidedAt    DateTime?
   decisionNote String?
@@ -1831,4 +1844,86 @@ model ProjectCost {
   createdAt   DateTime  @default(now())
 
   @@index([cardId])
+}
+
+// ---------- Portal do cliente ----------
+
+// Documento mandado ao cliente pelo portal (contrato, projeto executivo...). Com assinatura: o cliente assina pelo celular
+// (nome, CPF, desenho da assinatura); fica gravado o código (SHA-256) do PDF, data, IP e aparelho.
+model PortalDocument {
+  id             String    @id @default(uuid())
+  cardId         String
+  card           BoardCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  title          String
+  kind           String // CONTRATO, PROJETO, OUTRO
+  needsSignature Boolean   @default(true)
+  fileName       String
+  mimeType       String
+  sizeBytes      Int
+  storagePath    String
+  sha256         String
+  quoteId        String?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  viewedAt       DateTime?
+  signedAt       DateTime?
+  signerName     String?
+  signerDoc      String?
+  signature      Bytes?
+  signerIp       String?
+  signerAgent    String?
+  cancelledAt    DateTime?
+
+  @@index([cardId])
+}
+
+// ---------- Comissões ----------
+
+// Comissão do mês fechada para um vendedor: vira uma conta a pagar (categoria Comissão).
+model CommissionClose {
+  id          String     @id @default(uuid())
+  sellerId    String
+  seller      TeamMember @relation(fields: [sellerId], references: [id])
+  month       String // AAAA-MM
+  base        Decimal    @db.Decimal(14, 2) // recebido dos clientes no mês
+  amount      Decimal    @db.Decimal(14, 2) // comissão
+  payableId   String?
+  createdById String
+  createdAt   DateTime   @default(now())
+
+  @@unique([sellerId, month])
+}
+
+// ---------- Manutenção preventiva ----------
+
+// Tarefa de manutenção de uma máquina (CNC, coladeira...): a cada N dias, N chapas cortadas ou N peças fitadas.
+model MaintenancePlan {
+  id         String           @id @default(uuid())
+  machineId  String?
+  machine    Machine?         @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  // Nome do equipamento (quando não é uma máquina cadastrada, ex.: compressor, coladeira).
+  equipment  String
+  task       String
+  every      Int
+  unit       String // DIAS, CHAPAS, PECAS_FITAGEM
+  lastDoneAt DateTime?
+  notes      String?
+  active     Boolean          @default(true)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+  logs       MaintenanceLog[]
+}
+
+model MaintenanceLog {
+  id        String          @id @default(uuid())
+  planId    String
+  plan      MaintenancePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  doneAt    DateTime
+  userId    String
+  userName  String
+  note      String?
+  cost      Decimal?        @db.Decimal(12, 2)
+  createdAt DateTime        @default(now())
+
+  @@index([planId, doneAt])
 }

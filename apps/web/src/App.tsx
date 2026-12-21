@@ -137,7 +137,7 @@ const NAV_ICON: Record<string, string> = {
   '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/crm/conversas': '💬', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
   '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
-  '/': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
+  '/producao': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
   '/avarias': '⚠️', '/produtividade': '⏱️', '/manutencao': '🛠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
   '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/backup': '💾', '/configuracoes/empresas': '🏢',
   '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂',
@@ -281,10 +281,11 @@ export default function App() {
   type Item = [string, string, boolean];
   const modules: { key: string; label: string; icon: string; items: Item[]; tab: boolean }[] = [
     { key: 'gestao', label: 'Quadro de Gestão', icon: 'quadro', tab: true, items: [
+      // Quadro de projetos primeiro: é a tela que abre quando entra no sistema (pedido do Michael).
+      ['/quadro', 'Quadro de projetos', can('board.view')],
       ['/gestao', 'Visão geral', true],
       ['/fluxo-caixa', 'Fluxo de caixa', can('payables.view') && can('board.values')],
       ['/comissoes', 'Comissões', can('commissions.view') || can('board.values')],
-      ['/quadro', 'Quadro de projetos', can('board.view')],
       ['/quadro/avisos', 'Meus avisos', can('board.view')],
       ['/quadro/vendas', 'Painel de vendas', can('board.values')],
       ['/contas-pagar', 'Contas a pagar', can('payables.view')],
@@ -324,7 +325,7 @@ export default function App() {
       ['/documentos', 'Documentos dos projetos', seeDocs],
     ] },
     { key: 'lotes', label: 'Lotes', icon: 'lotes', tab: true, items: [
-      ['/', 'Painel da produção', can('lots.view')],
+      ['/producao', 'Painel da produção', can('lots.view')],
       ['/lotes/novo', 'Criar lote', can('imports.manage')],
       ['/lotes', 'Lotes', can('lots.view')],
       ['/lotes/manual', 'Criar lote manual', can('lots.manual')],
@@ -455,7 +456,9 @@ export default function App() {
         )}
         <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}>
         <Routes>
-          <Route path="/" element={!can('lots.view') && can('board.view') ? <Navigate to="/gestao" replace /> : <Dashboard />} />
+          {/* Ao entrar no sistema: Quadro de projetos para quem pode ver; senão Painel da produção ou Visão geral. */}
+          <Route path="/" element={can('board.view') ? <Navigate to="/quadro" replace /> : can('lots.view') ? <Dashboard /> : <Navigate to="/gestao" replace />} />
+          <Route path="/producao" element={<Dashboard />} />
           <Route path="/importar" element={<ImportNew />} />
           <Route path="/importacoes" element={<Imports />} />
           <Route path="/importacoes/:id" element={<ImportPreview />} />

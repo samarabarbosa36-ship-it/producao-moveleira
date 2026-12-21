@@ -30,6 +30,20 @@ describe('Formato real da peça', () => {
     expect(pieceShape(959, 992, 15, { A: [{ ...BASE_CANTO.A[0], z: 0.8 }] })).toBeNull();
   });
 
+  it('contorno fechado que encosta na borda (canto que sai, como no print da peça 1.1): recorta o canto', () => {
+    // 2006 × 1406: sai o canto da largura 650..1406 × comprimento 476..2006, contorno fechado passando 3 mm para fora.
+    const ring = [[140.9, 47.6], [65, 47.6], [65, 200.9], [140.9, 200.9], [140.9, 47.6]].map(([x, y]) => ({ x, y }));
+    const s = pieceShape(2006, 1406, 18, { A: [{ t: 'C1', z: 1.8, d: 0.6, steps: ring }] })!;
+    expect(s).not.toBeNull();
+    expect(s.removedArea).toBeCloseTo(756 * 1530, 0);
+    expect(s.ops).toEqual([0]);
+    // O mesmo recorte por dentro da peça (furo) e um entalhe pequeno de muxarabi na borda não mudam nada.
+    const hole = [[30, 30], [60, 30], [60, 60], [30, 60], [30, 30]].map(([x, y]) => ({ x, y }));
+    expect(pieceShape(2006, 1406, 18, { A: [{ t: 'C1', z: 1.8, steps: hole }] })).toBeNull();
+    const notch = [[1.7, 11.7], [-1.7, 11.7], [-1.7, 8.3], [1.7, 8.3], [1.7, 11.7]].map(([x, y]) => ({ x, y }));
+    expect(pieceShape(1870, 100, 15, { B: [{ t: 'C2', z: 1.5, steps: notch }] })).toBeNull();
+  });
+
   it('peça virada (usinagem só na face B): o formato espelha a largura e o comprimento (face B no sistema dela)', () => {
     const a = pieceShape(1000, 600, 15, corner(1000, 600, 300, 500, 'A'))!;
     const b = pieceShape(1000, 600, 15, corner(1000, 600, 300, 500, 'B'))!;

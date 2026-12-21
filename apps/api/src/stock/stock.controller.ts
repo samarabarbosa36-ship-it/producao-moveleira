@@ -6,7 +6,7 @@ import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators'
 import { num, str } from '../common/http';
 import { StockService } from './stock.service';
 
-/** { valor, margem } do preço para orçamento; tudo vazio = sem preço próprio (usa o custo do estoque e o fator). */
+/** { valor, margem, cor?, comp? } do preço para orçamento; tudo vazio = sem preço próprio (usa o custo do estoque, sem margem). */
 export function prodPricing(v: any): Prisma.InputJsonObject | null {
   if (!v || typeof v !== 'object') return null;
   const n = (x: any, max: number) => {
@@ -16,7 +16,11 @@ export function prodPricing(v: any): Prisma.InputJsonObject | null {
     return Math.round(k * 10000) / 10000;
   };
   const valor = n(v.valor, 1e7), margem = n(v.margem, 10000);
-  return valor == null && margem == null ? null : { valor, margem };
+  // Modelo de puxador: cor (#rrggbb) e comprimento (mm) para o 3D do orçamento.
+  const cor = typeof v.cor === 'string' && /^#[0-9a-f]{6}$/i.test(v.cor) ? v.cor.toLowerCase() : null;
+  const comp = n(v.comp, 5000);
+  if (valor == null && margem == null && cor == null && comp == null) return null;
+  return { valor, margem, ...(cor ? { cor } : {}), ...(comp != null ? { comp } : {}) };
 }
 
 @Controller('stock')

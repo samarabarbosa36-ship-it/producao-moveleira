@@ -37,7 +37,8 @@ export const fitaPorPreco = (m: MatPrice | undefined, larg: number, esp: FitaEsp
 export type FitaEsp = '' | '0.45' | '1.0';
 const pct = (v: number | null | undefined) => (v == null ? null : 1 + Math.max(0, v) / 100);
 /** margem = % de lucro do produto (Estoque › Preços para orçamento); vazio = fator de venda. */
-export type ProdPrice = { id: string; code: string; name: string; unit: string; category: string | null; cost: number; margem?: number | null };
+/** cor/comp: aparência do modelo de puxador no 3D (cor #rrggbb e comprimento em mm). */
+export type ProdPrice = { id: string; code: string; name: string; unit: string; category: string | null; cost: number; margem?: number | null; cor?: string | null; comp?: number | null };
 export type Precos = { materials: MatPrice[]; products: ProdPrice[]; dinabox: { projects: number; lastCode: string; lastAt: string } | null };
 
 export type ModTipo = 'balcao' | 'aereo' | 'torre' | 'roupeiro' | 'gaveteiro' | 'nicho' | 'painel' | 'prateleira' | 'tampo';
@@ -57,7 +58,15 @@ export type Mod = {
   fundoEsp?: number;
   /** Modelo de cada ferragem neste módulo (produto do estoque). Vazio = a padrão. */
   ferr?: Partial<Record<PrecoKey, string>>;
+  /** Rodapé de madeira maciça fitada (módulos de chão, no lugar de pés): altura (mm), sem = não leva; e/d = rodapé também na lateral. */
+  rodape?: Rodape;
 };
+export type Rodape = { sem?: boolean; alt?: number; e?: boolean; d?: boolean };
+export const RODAPE0 = 100;
+export const RODAPE_ALT = [50, 70, 80, 100, 120, 150];
+/** Altura do rodapé do módulo (0 = não leva). A caixa fica em cima dele, dentro da altura total do módulo. */
+export const rodapeAlt = (m: Mod) => (COM_PE.includes(m.tipo) && !m.rodape?.sem ? Math.max(0, m.rodape?.alt || RODAPE0) : 0);
+export const temRodape = (m: Mod) => COM_PE.includes(m.tipo);
 export const FUNDO_ESP = [3, 6, 9, 12, 15, 18];
 export const FUNDO0 = 6;
 export type Pux = { tipo?: 'normal' | 'cava' | 'sem'; pos?: 'auto' | 'cima' | 'meio' | 'baixo'; ori?: 'auto' | 'v' | 'h' };
@@ -75,7 +84,7 @@ export type Pos = { x: number; z: number; rot: 0 | 90 | 180 | 270 };
 
 /** Preço de um item de ferragem ou serviço: valor digitado ou ligado a um produto do estoque (usa o custo dele). */
 export type Preco = { v: number; prod?: string };
-export const PRECO_KEYS = ['fita', 'fundo', 'dobradica', 'corredica', 'puxador', 'pe', 'suporte', 'pistao', 'kitCorrer', 'cabideiro', 'maoObra'] as const;
+export const PRECO_KEYS = ['fita', 'fundo', 'dobradica', 'corredica', 'puxador', 'pe', 'suporte', 'pistao', 'kitCorrer', 'cabideiro', 'maoObra', 'rodape'] as const;
 export type PrecoKey = (typeof PRECO_KEYS)[number];
 export const PRECO_LABEL: Record<PrecoKey, [string, string]> = {
   fita: ['Fita de borda', 'por metro'],
@@ -89,6 +98,7 @@ export const PRECO_LABEL: Record<PrecoKey, [string, string]> = {
   kitCorrer: ['Kit porta de correr', 'por módulo'],
   cabideiro: ['Tubo cabideiro', 'por metro'],
   maoObra: ['Mão de obra', 'por chapa usada'],
+  rodape: ['Rodapé de madeira maciça', 'por metro'],
 };
 
 /** Faixas de espessura do MDF e larguras de fita da tabela de preços (como na tela de precificação do Dinabox). */
@@ -158,7 +168,7 @@ export type CalcAmb = {
   acess?: { prod: string; q: number }[];
 };
 /** Ferragens que o ambiente pode trocar (as outras chaves de preço são serviço/fundo/fita). */
-export const FERR_KEYS: PrecoKey[] = ['dobradica', 'corredica', 'puxador', 'pistao', 'kitCorrer', 'suporte', 'pe', 'cabideiro'];
+export const FERR_KEYS: PrecoKey[] = ['dobradica', 'corredica', 'puxador', 'pistao', 'kitCorrer', 'suporte', 'rodape', 'cabideiro'];
 
 export const TIPOS: Record<ModTipo, { nome: string; l: number; a: number; p: number; portas: number; porta: PortaTipo; gavetas: number; prateleiras: number; fundo: boolean }> = {
   balcao: { nome: 'Balcão', l: 800, a: 720, p: 550, portas: 2, porta: 'giro', gavetas: 0, prateleiras: 1, fundo: true },
@@ -173,7 +183,7 @@ export const TIPOS: Record<ModTipo, { nome: string; l: number; a: number; p: num
 };
 /** Tipos que são caixa (laterais, base, topo, fundo). */
 export const CAIXA: ModTipo[] = ['balcao', 'aereo', 'torre', 'roupeiro', 'gaveteiro', 'nicho'];
-const COM_PE: ModTipo[] = ['balcao', 'torre', 'roupeiro', 'gaveteiro'];
+export const COM_PE: ModTipo[] = ['balcao', 'torre', 'roupeiro', 'gaveteiro'];
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 export function nMod(tipo: ModTipo): Mod {
@@ -195,7 +205,9 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   const p: Peca[] = [];
   const f: Ferr[] = [];
   let fundoM2 = 0;
-  const L = Math.max(0, m.l), A = Math.max(0, m.a), P = Math.max(0, m.p), T = esp;
+  const L = Math.max(0, m.l), A0 = Math.max(0, m.a), P = Math.max(0, m.p), T = esp;
+  // Módulo de chão: a caixa fica em cima do rodapé (A = altura da caixa).
+  const rod = rodapeAlt(m), A = Math.max(0, A0 - rod);
   const add = (nome: string, mat: 'int' | 'ext' | 'fundo', c: number, l: number, q: number, fitaLados: number[]) => {
     if (q <= 0 || c <= 0 || l <= 0) return;
     p.push({ mod: m.id, nome, mat, c: Math.round(c), l: Math.round(l), q, fita: fitaLados.reduce((s, x) => s + x, 0) / 1000, ...(mat === 'fundo' ? { esp: m.fundoEsp || FUNDO0 } : {}) });
@@ -203,7 +215,7 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   const semPux = (m.pux?.tipo ?? 'normal') !== 'normal';
   const fer = (k: PrecoKey, q: number) => { if (q > 0 && !(k === 'puxador' && semPux)) f.push({ k, q }); };
 
-  if (m.tipo === 'painel') { add('Painel', 'ext', A, L, 1, [L, L, A, A]); return { p, f, fundoM2 }; }
+  if (m.tipo === 'painel') { add('Painel', 'ext', A0, L, 1, [L, L, A0, A0]); return { p, f, fundoM2 }; }
   if (m.tipo === 'prateleira') { add('Prateleira', 'ext', L, P, 1, [L]); fer('suporte', 4); return { p, f, fundoM2 }; }
   if (m.tipo === 'tampo') { add('Tampo', 'ext', L, P, 1, [L, P, P]); return { p, f, fundoM2 }; }
 
@@ -217,7 +229,8 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   add('Prateleira', 'int', vao, P - 20, m.prateleiras, [vao]);
   fer('suporte', 4 * m.prateleiras);
   add('Divisão', 'int', A - 2 * T, P - 20, m.divisoes, [A - 2 * T]);
-  if (COM_PE.includes(m.tipo)) fer('pe', L > 1000 ? 6 : 4);
+  // Rodapé de madeira maciça fitada na frente (e nas laterais marcadas), em metros
+  if (rod) fer('rodape', (L + tampW(m) + ((m.rodape?.e ? 1 : 0) + (m.rodape?.d ? 1 : 0)) * P) / 1000);
   if (m.tipo === 'roupeiro') f.push({ k: 'cabideiro', q: vao / 1000 });
 
   // Tamponamento: chapa do acabamento por fora, cobrindo também a frente (fundo + 18 mm)
@@ -225,7 +238,7 @@ export function pecas(m: Mod, esp: number): { p: Peca[]; f: Ferr[]; fundoM2: num
   if (tp) {
     const pf = P + 18, tw = L + tampW(m);
     const nl = (tp.e ? 1 : 0) + (tp.d ? 1 : 0);
-    add('Tamponamento lateral', 'ext', A, pf, nl, [A, A, pf, pf]);
+    add('Tamponamento lateral', 'ext', A0, pf, nl, [A0, A0, pf, pf]);
     add('Tamponamento superior', 'ext', tw, pf, tp.c ? 1 : 0, [tw, tw, pf, pf]);
     add('Tamponamento inferior', 'ext', tw, pf, tp.b && tampBaixoOk(m) ? 1 : 0, [tw, tw, pf, pf]);
   }
@@ -294,6 +307,7 @@ export type Resultado = {
 export const FERR_BUSCA: Record<string, RegExp> = {
   dobradica: /dobradi/i, corredica: /corredi/i, puxador: /puxador/i, pistao: /pist[aã]o|articulador|\bg[aá]s\b/i,
   kitCorrer: /porta de correr|kit correr|trilho|roldana/i, suporte: /suporte|pino de prat/i, pe: /\bp[eé]s?\b|sapata|regulador/i, cabideiro: /cabide/i,
+  rodape: /rodap/i,
 };
 /** Produtos do estoque (e do Dinabox) que servem para a ferragem k, estoque primeiro. */
 export function opcoesFerr(k: PrecoKey, prods: ProdPrice[]) {

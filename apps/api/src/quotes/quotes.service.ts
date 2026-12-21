@@ -106,8 +106,8 @@ export class QuotesService {
       }), ...dbx.materials],
       products: [...prods.map((p) => {
         // Preço para orçamento do produto (Estoque › Preços para orçamento) vale antes do custo da última entrada.
-        const pr = (p.pricing ?? null) as { valor?: number | null; margem?: number | null } | null;
-        return { id: p.id, code: p.code, name: p.name, unit: p.unit, category: p.category, cost: pr?.valor ?? Number(p.cost ?? 0), margem: pr?.margem ?? null };
+        const pr = (p.pricing ?? null) as { valor?: number | null; margem?: number | null; cor?: string; comp?: number } | null;
+        return { id: p.id, code: p.code, name: p.name, unit: p.unit, category: p.category, cost: pr?.valor ?? Number(p.cost ?? 0), margem: pr?.margem ?? null, cor: pr?.cor ?? null, comp: pr?.comp ?? null };
       }).filter((p) => p.cost > 0), ...dbx.products],
     };
   }

@@ -2470,3 +2470,9 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .queue-review { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 .queue-wait { background: var(--warn-soft); color: var(--warn); font-size: calc(11.5px * var(--fs)); font-weight: 700; padding: 4px 8px; border-radius: 6px; }
 .queue-review .tile-approve { margin-top: 0; }
+.calc-rod-l > span { display: flex; gap: 8px; }
+.calc-rod-l .calc-ck { display: inline-flex; gap: 3px; align-items: center; font-weight: 400; padding-bottom: 0; }
+.calc-pux-t input[type="color"] { width: 40px; height: 30px; padding: 2px; }
+.calc-pux-t td { vertical-align: middle; }
+.calc-pux-t td input:not([type="color"]) { width: 100%; }
+.calc-pux-t td.num { white-space: nowrap; }

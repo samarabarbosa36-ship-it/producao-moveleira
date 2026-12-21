@@ -92,6 +92,8 @@ describe('Lote manual e usinagens padrão (banco real)', () => {
       .send({ code: 'BTX15', name: 'Branco TX 15mm', thicknessMm: 15, grain: 'NONE', sheetFormats: [{ lengthMm: 2750, widthMm: 1840 }], marginMm: 10, kerfMm: 6, aliases: ['Branco TX 15mm'] }).expect(201)).body.id;
     const opts = (await api().get('/api/lotes-manuais/opcoes').set(as('ges')).expect(200)).body;
     expect(opts.materials.map((m: any) => m.id)).toContain(materialId);
+    // Michael 21/12: número do lote automático e em sequência (o digitado é ignorado).
+    expect(opts.nextCode).toBe('M001');
     await api().get('/api/lotes-manuais/opcoes').set(as('op')).expect(403);
 
     const body = {
@@ -106,20 +108,22 @@ describe('Lote manual e usinagens padrão (banco real)', () => {
     await api().post('/api/lotes-manuais').set(as('ges')).send({ ...body, pieces: [{ ...body.pieces[0], quantity: 0 }] }).expect(400);
     await api().post('/api/lotes-manuais').set(as('ges')).send({ ...body, pieces: [] }).expect(400);
     const r = (await api().post('/api/lotes-manuais').set(as('ges')).send(body).expect(201)).body;
-    expect(r.pieces).toBe(14);
+    expect(r).toMatchObject({ pieces: 14, code: 'M001' });
+    // Com a conferência ainda aberta, o próximo já é o seguinte.
+    expect((await api().get('/api/lotes-manuais/opcoes').set(as('ges')).expect(200)).body.nextCode).toBe('M002');
     // Conferência normal da importação, depois o lote.
     const prev = (await api().get(`/api/imports/${r.importId}`).set(as('ges')).expect(200)).body;
     expect(prev.summary.errorRows).toBe(0);
     const c = (await api().post(`/api/imports/${r.importId}/confirm`).set(as('ges')).send({ newProject: { code: 'MAN-M1', name: 'Portas cozinha' } }).expect(201)).body;
     const lot = await prisma.lot.findUniqueOrThrow({ where: { id: c.lotId }, include: { pieces: true } });
-    expect(lot).toMatchObject({ code: 'M1', origin: 'MANUAL' });
+    expect(lot).toMatchObject({ code: 'M001', origin: 'MANUAL' });
     expect(lot.pieces).toHaveLength(14);
     expect(lot.pieces.every((p) => p.materialId === materialId)).toBe(true);
     expect(new Set(lot.pieces.map((p) => p.externalId)).size).toBe(14);
     const porta = lot.pieces.find((p) => p.name === 'Porta')!;
     expect((porta.machining as any).B).toHaveLength(9);
     expect(lot.pieces.find((p) => p.name === 'Lateral')!.edgeLeft).toBe('0.45 Branco TX');
-    expect((await api().get('/api/lots?tipo=manual').set(as('op')).expect(200)).body.map((l: any) => [l.code, l.origin])).toEqual([['M1', 'MANUAL']]);
+    expect((await api().get('/api/lots?tipo=manual').set(as('op')).expect(200)).body.map((l: any) => [l.code, l.origin])).toEqual([['M001', 'MANUAL']]);
 
     // Plano de corte e G-code com o mesmo motor.
     const plan = (await api().post(`/api/lots/${lot.id}/cut-plans`).set(as('ges')).send({}).expect(201)).body;
@@ -134,10 +138,14 @@ describe('Lote manual e usinagens padrão (banco real)', () => {
   it('lote com vários projetos ou sem projeto (Michael 15/12)', async () => {
     const pa = await prisma.project.create({ data: { code: 'VP-A', name: 'Cozinha A' } });
     const pb = await prisma.project.create({ data: { code: 'VP-B', name: 'Quarto B' } });
-    const mk = async (code: string) => (await api().post('/api/lotes-manuais').set(as('ges'))
-      .send({ code, name: code, pieces: [{ name: 'Peça', materialId, length: 500, width: 300, quantity: 1 }] }).expect(201)).body.importId;
+    const mk = async (code: string) => {
+      const r = (await api().post('/api/lotes-manuais').set(as('ges'))
+        .send({ code: 'qualquer', name: code, pieces: [{ name: 'Peça', materialId, length: 500, width: 300, quantity: 1 }] }).expect(201)).body;
+      expect(r.code).toBe(code);
+      return r.importId;
+    };
     // Sem escolha nenhuma: recusa (não cria lote sem dizer).
-    const i1 = await mk('VP1');
+    const i1 = await mk('M002');
     await api().post(`/api/imports/${i1}/confirm`).set(as('ges')).send({}).expect(400);
     const c1 = (await api().post(`/api/imports/${i1}/confirm`).set(as('ges')).send({ projectIds: [pb.id, pa.id] }).expect(201)).body;
     let lot = (await api().get(`/api/lots/${c1.lotId}`).set(as('op')).expect(200)).body;
@@ -146,10 +154,10 @@ describe('Lote manual e usinagens padrão (banco real)', () => {
     // O lote aparece nos dois projetos.
     for (const p of [pa, pb]) {
       const pr = (await api().get(`/api/projects/${p.id}`).set(as('adm')).expect(200)).body;
-      expect(pr.lots.map((l: any) => l.code)).toContain('VP1');
+      expect(pr.lots.map((l: any) => l.code)).toContain('M002');
     }
     // Sem projeto.
-    const i2 = await mk('VP2');
+    const i2 = await mk('M003');
     const c2 = (await api().post(`/api/imports/${i2}/confirm`).set(as('ges')).send({ noProject: true }).expect(201)).body;
     lot = (await api().get(`/api/lots/${c2.lotId}`).set(as('op')).expect(200)).body;
     expect(lot.project.code).toBe('SEM-PROJETO');

@@ -7,7 +7,7 @@ import { MachiningShapes } from '../MachiningView';
 
 type Material = { id: string; name: string; thicknessMm: number; manufacturer: string | null };
 type Preset = { id: string; name: string; missing: string[] };
-type Options = { materials: Material[]; presets: Preset[]; edges: string[] };
+type Options = { nextCode: string; materials: Material[]; presets: Preset[]; edges: string[] };
 type Row = {
   key: number; name: string; materialId: string; length: string; width: string; quantity: string; note: string; presetId: string;
   tape: string; sides: { left: boolean; right: boolean; top: boolean; bottom: boolean };
@@ -25,7 +25,6 @@ const emptyRow = (key: number, materialId = ''): Row => ({
 export default function ManualLot() {
   const nav = useNavigate();
   const opts = useLoad<Options>(() => api.get('/lotes-manuais/opcoes'), []);
-  const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [client, setClient] = useState('');
@@ -60,7 +59,8 @@ export default function ManualLot() {
     e.area += ((n(r.length) || 0) * (n(r.width) || 0) * (n(r.quantity) || 0)) / 1e6;
     byMaterial.set(r.materialId, e);
   }
-  const headOk = /^[\w-]{1,30}$/.test(code.trim()) && !!name.trim();
+  const code = opts.data?.nextCode ?? '';
+  const headOk = !!name.trim();
   const rowsOk = filled.length > 0 && filled.every((r) => problems(r).length === 0);
 
   async function submit() {
@@ -68,7 +68,7 @@ export default function ManualLot() {
     setBusy(true);
     try {
       const r = await api.post<{ importId: string }>('/lotes-manuais', {
-        code: code.trim(), name, description, client,
+        name, description, client,
         pieces: filled.map((r) => ({
           name: r.name, materialId: r.materialId, length: n(r.length), width: n(r.width), quantity: n(r.quantity), note: r.note,
           presetId: r.presetId || null,
@@ -97,12 +97,11 @@ export default function ManualLot() {
           <section className="panel">
             <h2><span className="sec-n">1</span> Dados do lote</h2>
             <div className="form-grid">
-              <label className="f">Número do lote *<input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Ex.: M120" /></label>
+              <label className="f">Número do lote<input value={code} readOnly title="O sistema dá o próximo número sozinho (M001, M002...)" className="readonly" /><span className="muted small">automático, em sequência</span></label>
               <label className="f">Nome do lote *<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Portas da cozinha da loja" /></label>
               <label className="f">Cliente / obra<input value={client} onChange={(e) => setClient(e.target.value)} placeholder="Opcional" /></label>
               <label className="f span2">Descrição<input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Opcional: para que é o lote" /></label>
             </div>
-            {code && !/^[\w-]{1,30}$/.test(code.trim()) && <p className="small danger-text">Número do lote: só letras, números, - ou _.</p>}
           </section>
 
           <section className="panel">
@@ -179,7 +178,7 @@ export default function ManualLot() {
               ))}
             </div>
             <ErrorBox error={err} />
-            {!headOk && <p className="small warn-text">Preencha o número e o nome do lote.</p>}
+            {!headOk && <p className="small warn-text">Preencha o nome do lote.</p>}
             {headOk && !rowsOk && <p className="small warn-text">Há linhas incompletas (em vermelho). Passe o mouse para ver o que falta.</p>}
             <div className="row">
               <button className="primary big" disabled={busy || !headOk || !rowsOk} onClick={submit}>{busy ? 'Gerando…' : 'Gerar lote'}</button>

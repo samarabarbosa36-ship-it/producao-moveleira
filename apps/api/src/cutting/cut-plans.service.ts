@@ -194,9 +194,20 @@ export class CutPlansService {
         };
       }),
     }));
+    // Chapas mexidas desde que o otimizador gerou (para o botão "Redefinir chapa").
+    const { original: origRaw, ...rest } = plan as typeof plan & { original?: unknown };
+    const orig = origRaw as OriginalLayout | null | undefined;
+    const origOf = new Map((orig?.placements ?? []).map((o) => [o.id, o]));
+    const same = (a: number, b: number) => Math.abs(a - b) < 0.05;
+    const changed = (sh: { id: string; placements: { id: string; xMm: unknown; yMm: unknown; rotated: boolean; turned: boolean }[] }) =>
+      sh.placements.some((p) => {
+        const o = origOf.get(p.id);
+        return !o || o.sheetId !== sh.id || !same(o.x, Number(p.xMm)) || !same(o.y, Number(p.yMm)) || o.rotated !== p.rotated || o.turned !== p.turned;
+      }) || (orig?.placements ?? []).some((o) => o.sheetId === sh.id && !sh.placements.some((p) => p.id === o.id));
     return {
-      ...plan,
-      sheets,
+      ...rest,
+      hasOriginal: !!orig?.placements?.length,
+      sheets: sheets.map((sh) => ({ ...sh, changed: orig ? changed(sh) : false })),
       utilization: utilization(plan.sheets),
       unplaced: unplaced.map((u) => ({ ...u, piece: byId.get(u.pieceId) ?? null })),
     };
@@ -429,6 +440,9 @@ export class CutPlansService {
         });
         // Cria chapa por chapa (com as posições aninhadas) para manter a ordem dos índices.
         for (const s of sheets) await tx.cutPlanSheet.create({ data: { ...s, plan: { connect: { id: plan.id } } } });
+        // Guarda o plano como saiu do otimizador, para "Redefinir chapa" depois de mover peças.
+        const made = await tx.cutPlanSheet.findMany({ where: { planId: plan.id }, orderBy: { index: 'asc' }, include: { placements: true } });
+        await tx.cutPlan.update({ where: { id: plan.id }, data: { original: snapshotOf(made) as unknown as Prisma.InputJsonValue } });
 
         if (lot.status !== 'PLANO_GERADO') {
           await tx.lot.update({ where: { id: lotId }, data: { status: 'PLANO_GERADO' } });
@@ -841,6 +855,136 @@ export class CutPlansService {
       { isolationLevel: 'Serializable' },
     );
   }
+
+  /**
+   * Volta peças para onde o otimizador tinha posto (Michael 21/12: "redefinir a chapa para a original").
+   * Com sheetId: as peças que eram dessa chapa voltam para ela, e as que vieram de outras chapas voltam para as delas.
+   * Sem sheetId: o plano todo. Chapas que ficaram vazias somem; chapas apagadas ao mover voltam.
+   */
+  async resetLayout(planId: string, body: any, me: AuthUser) {
+    const sheetId = typeof body?.sheetId === 'string' ? (body.sheetId as string) : null;
+    return this.prisma.$transaction(
+      async (tx) => {
+        const plan = await tx.cutPlan.findUnique({ where: { id: planId }, include: { lot: true } });
+        if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
+        if (plan.status !== 'RASCUNHO' || plan.lot.status !== 'PLANO_GERADO') {
+          throw new BadRequestException('Só é possível redefinir um plano aguardando aprovação, com o lote em "Plano de corte gerado".');
+        }
+        const orig = plan.original as unknown as OriginalLayout | null;
+        if (!orig?.placements?.length) {
+          throw new BadRequestException('Este plano foi gerado antes de existir "Redefinir". Gere o plano de novo para poder voltar ao original depois.');
+        }
+        const now = await tx.cutPlanSheet.findMany({
+          where: { planId }, orderBy: { index: 'asc' },
+          include: { placements: { include: { piece: { select: { lengthMm: true, widthMm: true } } } } },
+        });
+        const sheetNow = new Map(now.map((s) => [s.id, s]));
+        const where = new Map(now.flatMap((s) => s.placements.map((p) => [p.id, s.id] as const)));
+        const pieceOf = new Map(now.flatMap((s) => s.placements.map((p) => [p.id, p.piece] as const)));
+        if (sheetId && !sheetNow.has(sheetId)) throw new NotFoundException('Chapa não encontrada neste plano.');
+
+        // Peças a voltar.
+        const back = orig.placements.filter((o) => where.has(o.id) && (!sheetId || o.sheetId === sheetId || where.get(o.id) === sheetId));
+        if (!back.length) return { ok: true, sheetId, moved: 0 };
+
+        // Chapas originais que sumiram (ficaram vazias ao mover) voltam a existir.
+        const idMap = new Map<string, string>();
+        let next = Math.max(0, ...now.map((s) => s.index)) + 1;
+        for (const sid of new Set(back.map((o) => o.sheetId))) {
+          if (sheetNow.has(sid)) continue;
+          const o = orig.sheets.find((x) => x.id === sid);
+          if (!o) throw new BadRequestException('O plano original está incompleto. Gere o plano de novo.');
+          const made = await tx.cutPlanSheet.create({
+            data: {
+              planId, index: next++, materialId: o.materialId, lengthMm: o.lengthMm, widthMm: o.widthMm, marginMm: o.marginMm, kerfMm: o.kerfMm,
+              offcutId: o.offcutId, usedAreaMm2: 0, offcuts: [],
+            },
+          });
+          idMap.set(sid, made.id);
+        }
+
+        const touched = new Set<string>();
+        let moved = 0;
+        for (const o of back) {
+          const target = idMap.get(o.sheetId) ?? o.sheetId;
+          const from = where.get(o.id)!;
+          const pc = pieceOf.get(o.id)!;
+          const L = Number(pc.lengthMm), W = Number(pc.widthMm);
+          touched.add(from).add(target);
+          const cur = sheetNow.get(from)!.placements.find((p) => p.id === o.id)!;
+          const still = from === target && Math.abs(Number(cur.xMm) - o.x) < 0.0005 && Math.abs(Number(cur.yMm) - o.y) < 0.0005 && cur.rotated === o.rotated && cur.turned === o.turned;
+          if (still) continue;
+          moved++;
+          await tx.cutPlanPlacement.update({
+            where: { id: o.id },
+            data: { sheetId: target, xMm: o.x, yMm: o.y, rotated: o.rotated, turned: o.turned, lengthMm: o.rotated ? W : L, widthMm: o.rotated ? L : W },
+          });
+        }
+
+        // Confere e recalcula as chapas mexidas; apaga as que ficaram vazias.
+        const params = (plan.params ?? {}) as { minOffcutLengthMm?: number; minOffcutWidthMm?: number };
+        const opts = { minOffcutLength: params.minOffcutLengthMm || Infinity, minOffcutWidth: params.minOffcutWidthMm || Infinity };
+        for (const sid of touched) {
+          const sh = await tx.cutPlanSheet.findUnique({ where: { id: sid } });
+          if (!sh) continue;
+          const list = (await tx.cutPlanPlacement.findMany({ where: { sheetId: sid }, include: { piece: { select: SHAPE_PIECE } } })).map((o) => occupied(o, o.piece));
+          if (!list.length) {
+            await tx.cutPlanSheet.delete({ where: { id: sid } });
+            continue;
+          }
+          const dims = { length: Number(sh.lengthMm), width: Number(sh.widthMm), margin: Number(sh.marginMm), kerf: Number(sh.kerfMm) };
+          if (checkLayout(list, dims).length) {
+            throw new BadRequestException(
+              `Não dá para voltar só esta chapa: a chapa ${sh.index} também foi mexida e uma peça cairia em cima de outra. Use "Voltar o plano todo ao original".`,
+            );
+          }
+          await tx.cutPlanSheet.update({
+            where: { id: sid },
+            data: { usedAreaMm2: list.reduce((t, r) => t + rectArea(r), 0), offcuts: layoutOffcuts(list, dims, opts) as unknown as Prisma.InputJsonValue, checkedAt: null, checkedById: null },
+          });
+        }
+
+        // Numeração na ordem original (chapas novas, de "Nova chapa", depois), em duas etapas por causa do índice único.
+        const origIndex = new Map(orig.sheets.map((s) => [idMap.get(s.id) ?? s.id, s.index]));
+        const left = await tx.cutPlanSheet.findMany({ where: { planId }, orderBy: { index: 'asc' } });
+        const order = [...left].sort((a, b) => (origIndex.get(a.id) ?? 1e9 + a.index) - (origIndex.get(b.id) ?? 1e9 + b.index));
+        for (const s of left) await tx.cutPlanSheet.update({ where: { id: s.id }, data: { index: -s.index } });
+        for (const [i, s] of order.entries()) await tx.cutPlanSheet.update({ where: { id: s.id }, data: { index: i + 1 } });
+
+        if (idMap.size) {
+          const fixed: OriginalLayout = {
+            sheets: orig.sheets.map((s) => ({ ...s, id: idMap.get(s.id) ?? s.id })),
+            placements: orig.placements.map((p) => ({ ...p, sheetId: idMap.get(p.sheetId) ?? p.sheetId })),
+          };
+          await tx.cutPlan.update({ where: { id: planId }, data: { original: fixed as unknown as Prisma.InputJsonValue } });
+        }
+
+        const result = sheetId ? (idMap.get(sheetId) ?? (left.some((s) => s.id === sheetId) ? sheetId : null)) : null;
+        const idx = sheetId ? order.findIndex((s) => s.id === result) + 1 : null;
+        await this.audit.log(
+          { userId: me.id, action: 'redefinir_plano', entity: 'cut_plan', entityId: planId, details: { chapa: idx || 'todas', pecas: moved } },
+          tx,
+        );
+        return { ok: true, sheetId: result, moved };
+      },
+      { isolationLevel: 'Serializable', timeout: 60_000 },
+    );
+  }
+}
+
+interface OriginalLayout {
+  sheets: { id: string; index: number; materialId: string; lengthMm: number; widthMm: number; marginMm: number; kerfMm: number; offcutId: string | null }[];
+  placements: { id: string; sheetId: string; x: number; y: number; rotated: boolean; turned: boolean }[];
+}
+
+function snapshotOf(sheets: { id: string; index: number; materialId: string; lengthMm: unknown; widthMm: unknown; marginMm: unknown; kerfMm: unknown; offcutId: string | null; placements: { id: string; xMm: unknown; yMm: unknown; rotated: boolean; turned: boolean }[] }[]): OriginalLayout {
+  return {
+    sheets: sheets.map((s) => ({
+      id: s.id, index: s.index, materialId: s.materialId, lengthMm: Number(s.lengthMm), widthMm: Number(s.widthMm),
+      marginMm: Number(s.marginMm), kerfMm: Number(s.kerfMm), offcutId: s.offcutId,
+    })),
+    placements: sheets.flatMap((s) => s.placements.map((p) => ({ id: p.id, sheetId: s.id, x: Number(p.xMm), y: Number(p.yMm), rotated: p.rotated, turned: p.turned }))),
+  };
 }
 
 function utilization(sheets: { lengthMm: Prisma.Decimal; widthMm: Prisma.Decimal; marginMm: Prisma.Decimal; usedAreaMm2: Prisma.Decimal }[]) {

@@ -83,4 +83,11 @@ export class CutPlansController {
   move(@Param('planId') planId: string, @Param('placementId') placementId: string, @Body() body: any, @CurrentUser() me: AuthUser) {
     return this.plans.movePlacement(planId, placementId, body, me);
   }
+
+  /** Volta uma chapa (sheetId) ou o plano todo para como o otimizador deixou. */
+  @Post('cut-plans/:planId/reset')
+  @RequirePermissions('cutplans.manage')
+  reset(@Param('planId') planId: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.plans.resetLayout(planId, body, me);
+  }
 }

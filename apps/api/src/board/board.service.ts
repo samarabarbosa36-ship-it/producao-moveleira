@@ -426,6 +426,7 @@ export class BoardService {
     }
     const changed = card.columnId !== columnId;
     if (changed && card.sourceCardId) throw new BadRequestException(`Este cartão é da fila "${card.column.name}": ele não anda para outras colunas. Quando terminar, marque como pronto.`);
+    if (changed && card.column.queue) throw new BadRequestException(`"${card.column.name}" é uma fila separada: nada sai dela para outras colunas.`);
     if (changed && column.queue) throw new BadRequestException(`"${column.name}" é uma fila separada: o cartão entra nela sozinho (cópia) quando acontece o evento marcado. Abra o cartão e use "Mandar para a fila".`);
     if (changed) await this.stageApproval.checkMove(card, columnId);
     if (changed && column.required.length) {
@@ -667,7 +668,10 @@ export class BoardService {
       }
       data.archived = body.archived;
     }
-    return this.prisma.boardColumn.update({ where: { id }, data });
+    const saved = await this.prisma.boardColumn.update({ where: { id }, data });
+    // Fila ligada a uma coluna só tem cópias: tira de lá os cartões do projeto (vão para a próxima coluna).
+    if (saved.queue && saved.queueFromColumnId) await this.events.releaseOriginals();
+    return saved;
   }
 
   /** Nova ordem das colunas (lista de ids, da esquerda para a direita). */

@@ -515,5 +515,12 @@ describe('Quadro de projetos (banco real)', () => {
     const { BoardArchiveService } = await import('../src/board/archive.service');
     await app.get(BoardArchiveService).run();
     expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: copy.id } })).archived).toBe(true);
+    // Cartão do projeto que estava no Caderno (de antes): não sai arrastado; o sistema o leva adiante e deixa a cópia.
+    const velho = await prisma.boardCard.create({ data: { columnId: cad.id, position: 5, title: 'Antigo no caderno' } });
+    await api().post(`/api/board/cards/${velho.id}/move`).set(as('vend')).send({ columnId: antes.id }).expect(400);
+    const { BoardEventsService } = await import('../src/board/board-events.service');
+    expect(await app.get(BoardEventsService).releaseOriginals()).toBe(1);
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: velho.id } })).columnId).not.toBe(cad.id);
+    expect(await prisma.boardCard.count({ where: { sourceCardId: velho.id, columnId: cad.id } })).toBe(1);
   });
 });

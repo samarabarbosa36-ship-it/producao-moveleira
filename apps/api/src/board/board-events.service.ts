@@ -180,6 +180,32 @@ export class BoardEventsService {
     for (const q of queues) await this.copyToQueue(cardId, q.id, actor, `entrou em "${col?.name ?? 'outra coluna'}"`);
   }
 
+  /**
+   * Fila ligada a uma coluna (ex.: Caderno de montagem <- Fila de corte) só tem cópias: o cartão do projeto que estiver nela
+   * (veio do Trello ou de antes da mudança) vai para a próxima coluna do fluxo e deixa a cópia na fila.
+   */
+  async releaseOriginals() {
+    const queues = await this.prisma.boardColumn.findMany({ where: { archived: false, queue: true, queueFromColumnId: { not: null } } });
+    let n = 0;
+    for (const q of queues) {
+      const cards = await this.prisma.boardCard.findMany({ where: { columnId: q.id, sourceCardId: null, archived: false }, orderBy: { position: 'asc' } });
+      if (!cards.length) continue;
+      const next =
+        (await this.prisma.boardColumn.findFirst({ where: { archived: false, queue: false, lost: false, position: { gt: q.position } }, orderBy: { position: 'asc' } })) ??
+        (await this.prisma.boardColumn.findUnique({ where: { id: q.queueFromColumnId! } }));
+      if (!next || next.archived || next.queue) continue;
+      for (const c of cards) {
+        await this.placeCard(c.id, next.id, next.done);
+        await this.prisma.boardComment.create({
+          data: { cardId: c.id, userId: null, authorName: 'Sistema', type: 'movido', text: `Movido sozinho de "${q.name}" para "${next.name}": "${q.name}" agora só tem a cópia do cartão.` },
+        });
+        if (!c.cancelledAt) await this.copyToQueue(c.id, q.id, null, `o cartão do projeto estava em "${q.name}"`);
+        n++;
+      }
+    }
+    return n;
+  }
+
   /** Coloca o cartão no fim da coluna, marcando quando entrou (e a conclusão, se for coluna de concluídos). */
   async placeCard(cardId: string, columnId: string, done: boolean) {
     const last = await this.prisma.boardCard.findFirst({ where: { columnId, id: { not: cardId } }, orderBy: { position: 'desc' } });

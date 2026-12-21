@@ -70,9 +70,11 @@ function Garantia({ text, pers, set, reset }: { text: string; pers: boolean; set
  * Contrato do orçamento (mode "q") ou contrato padrão da empresa (mode "tpl"), com a prévia ao lado
  * e o espelho do orçamento como Anexo 1, igual ao app da MD.
  */
-export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, onClose, say }: {
+export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, onClose, say, toPortal }: {
   mode: 'q' | 'tpl'; d: Doc; cliente: string; o: Options; head: Head; openTpl?: () => void;
   save: (p: CtPatch) => void; saveTpl: (T: Template) => void; onClose: () => void; say: (m: string) => void;
+  /** Projeto ligado no quadro: o mesmo PDF vai para o portal do cliente assinar pelo celular. */
+  toPortal?: (blob: Blob, fileName: string) => void;
 }) {
   const T = useMemo(() => tplOf(o), [o]);
   const c = useMemo(() => ctOf(d), [d]);
@@ -92,11 +94,12 @@ export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, on
   const msg = ctMsg(d, c, cliente, head.name);
   const changed = c.gen && Math.abs(c.gen.t - total) > 0.009;
 
-  async function pdf() {
+  async function pdf(portal = false) {
     setBusy(true);
     say('Gerando contrato…');
     try {
       const blob = await sheetsToPdf(async (host) => [...(await ctSheets(host, blocks)), ...(await buildSheets(host, anexo.current!))]);
+      if (portal && toPortal) { setC({ gen: { d: tdy(), t: total } }); toPortal(blob, ctFileName(cliente, c) + '.pdf'); return; }
       if (await saveFile(ctFileName(cliente, c) + '.pdf', blob)) { setC({ gen: { d: tdy(), t: total } }); say('Contrato salvo'); }
     } catch (x) {
       say('Não foi possível gerar: ' + ((x as Error).message || 'tente de novo'));
@@ -138,7 +141,8 @@ export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, on
     <>
       <div className="mdq-ctbar"><b style={{ flex: 1 }}>Contrato · {cliente || 'sem cliente'}</b>
         {openTpl && <button onClick={openTpl}>Contrato padrão</button>}
-        <button className="primary" disabled={busy} onClick={pdf}>{busy ? 'Gerando…' : 'Baixar PDF'}</button><button onClick={onClose}>Fechar</button></div>
+        <button className="primary" disabled={busy} onClick={() => pdf()}>{busy ? 'Gerando…' : 'Baixar PDF'}</button>
+        {toPortal && <button disabled={busy} onClick={() => pdf(true)} title="O cliente assina pelo celular no portal do cliente">Mandar para assinar no portal</button>}<button onClick={onClose}>Fechar</button></div>
       {changed ? <p className="mdq-warn">O valor mudou desde o último PDF gerado ({fd(c.gen!.d)}: {R(c.gen!.t)}). Confira antes de reenviar.</p> : c.gen ? <p className="mdq-okm">Último PDF gerado em {fd(c.gen.d)}.</p> : null}
       {!T.emp.nome && <p className="mdq-warn">Os dados da empresa (razão social, CNPJ, representante, banco) ainda não foram preenchidos. {openTpl ? 'Abra "Contrato padrão" para preencher.' : 'Peça a quem gerencia o CRM para preencher em Contrato padrão.'}</p>}
       <section className="mdq-sec"><h2>Contratante</h2><div className="mdq-g">

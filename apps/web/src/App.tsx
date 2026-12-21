@@ -115,6 +115,7 @@ const Results = lazyPage(() => import('./gestao/Results'));
 const Quotes = lazyPage(() => import('./quotes/Quotes'));
 const QuoteMd = lazyPage(() => import('./quotes/md/QuoteMd'));
 const TvPanel = lazyPage(() => import('./tv/TvPanel'));
+const Portal = lazyPage(() => import('./portal/Portal'));
 const TvSettings = lazyPage(() => import('./tv/TvSettings'));
 const BackupStatusPage = lazyPage(() => import('./backup/BackupStatus'));
 const MobileApp = lazyPage(() => import('./mobile/MobileApp'));
@@ -175,7 +176,7 @@ export default function App() {
   const [openMod, setOpenMod] = useState<string | null>(null);
   useEffect(() => { setDrawer(false); setOpenMod(null); }, [loc.pathname]);
   useEffect(() => { document.body.classList.toggle('drawer-open', drawer); }, [drawer]);
-  useEffect(() => { if (me && loc.pathname !== '/tv') prefetchPages(); }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (me && loc.pathname !== '/tv' && !loc.pathname.startsWith('/portal/')) prefetchPages(); }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
@@ -261,6 +262,8 @@ export default function App() {
   }, [me, loc.pathname]);
   // Painel da TV: tela cheia, sem menu; com ?chave= abre sem login.
   if (loc.pathname === '/tv') return <Suspense fallback={<PageLoading />}><TvPanel /></Suspense>;
+  // Portal do cliente: link sem login mandado pelo WhatsApp.
+  if (loc.pathname.startsWith('/portal/')) return <Suspense fallback={<PageLoading />}><Portal /></Suspense>;
   if (loading) return <p className="muted" style={{ padding: 24 }}>Carregando…</p>;
   if (!me) return <Login />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.

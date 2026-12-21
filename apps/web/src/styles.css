@@ -2537,3 +2537,8 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .mde-vao[hidden] { display: none; }
 .mde-modo { display: inline-flex; }
 .mde-modo button { white-space: nowrap; }
+.mde-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.mde-grid3 .calc-f { width: auto; }
+.mde-grid3 small { color: var(--muted); }
+.calc-f.mde-err input { border-color: #dc2626; }
+.calc-f.mde-err small { color: #dc2626; }

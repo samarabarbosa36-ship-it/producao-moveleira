@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CalcAmb, CalcCfg, calcular, MatPrice, Mod, opcoesFerr, pecas, PRECO_LABEL, PrecoKey, Precos, R, r2, TIPOS } from './calcModel';
+import { CalcAmb, CalcCfg, calcular, MatPrice, Mod, opcoesFerr, uid, pecas, PRECO_LABEL, PrecoKey, Precos, R, r2, TIPOS } from './calcModel';
 import { buildModule, disposeGroup, loadMats, Mats, porKey } from './build3d';
-import { achaVao, Ajuste, bordasDe, corteDe, Estr, estrDe, FRENTES, Frente, geoEstr, novoVao, Parte, trocaVao, Vao, VaoRect } from './estr';
+import { achaVao, Ajuste, bordasDe, conta, corteDe, Estr, estrDe, FRENTES, Frente, geoEstr, Livre, LIVRES0, novoVao, Parte, trocaVao, Vao, VaoRect } from './estr';
 import { FerrSel, FundoSel, RodapeSel } from './ModOpts';
 import { PuxSel } from './PuxSel';
 import { fit } from './View3D';
@@ -36,6 +36,7 @@ export function ModEditor({ mod, a, cfg, precos, titulo, salvar, onSave, onClose
   const res = useMemo(() => calcular({ ...a, mods: [{ ...m, qtd: 1 }] }, cfg, precos), [a, m, cfg, precos]);
   const lista = useMemo(() => pecas(m, esp), [m, esp]);
   const parte = selP ? geo.partes.find((x) => x.k === selP) ?? null : null;
+  const lvSel = selP?.startsWith('lv-') ? (e.livres ?? []).find((x) => `lv-${x.id}` === selP) ?? null : null;
   /** Ajuste de uma peça (vazio some). */
   const setAj = (k: string, p: Partial<Ajuste>) => setM((x) => {
     const aj = { ...(x.estr!.aj ?? {}) };
@@ -99,7 +100,22 @@ export function ModEditor({ mod, a, cfg, precos, titulo, salvar, onSave, onClose
 
             <h3 className="mdq-h">Vãos</h3>
             <p className="muted small">Clique num vão aqui ou no 3D. Depois divida ou ponha a frente.</p>
-            <div className="mde-tree"><Arvore v={e.vao} sel={sel} setSel={setSel} vaos={geo.vaos} n={0} /></div>
+            <div className="mde-tree"><Arvore v={e.vao} sel={sel} setSel={(id) => { setSel(id); setModo('vao'); }} vaos={geo.vaos} n={0} /></div>
+
+            <h3 className="mdq-h">Peças livres</h3>
+            <p className="muted small">Peças com medida e lugar à mão (tampo, testeira, painel, reforço...). Aceitam conta com L, A, P e E.</p>
+            <div className="mde-tree">
+              {(e.livres ?? []).map((lv) => (
+                <button key={lv.id} className={`mde-node${modo === 'peca' && selP === `lv-${lv.id}` ? ' on' : ''}`} onClick={() => { setModo('peca'); setSelP(`lv-${lv.id}`); }}>
+                  <b>{lv.nome || 'Peça livre'}</b> <span className="muted small">{lv.w} × {lv.h} × {lv.d}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mde-div">
+              {LIVRES0.map((x) => (
+                <button key={x.nome} className="mini" onClick={() => { const id = uid(); setE({ livres: [...(e.livres ?? []), { ...x.l, id }] }); setModo('peca'); setSelP(`lv-${id}`); }}>+ {x.nome}</button>
+              ))}
+            </div>
           </aside>
 
           <div className="mde-mid">
@@ -116,9 +132,12 @@ export function ModEditor({ mod, a, cfg, precos, titulo, salvar, onSave, onClose
           </div>
 
           <aside className="mde-right">
+            {modo === 'peca' && lvSel && <LivreBox lv={lvSel} vv={{ L: m.l, A: m.a, P: m.p, E: esp }}
+              set={(x) => setE({ livres: (e.livres ?? []).map((y) => (y.id === lvSel.id ? { ...y, ...x } : y)) })}
+              del={() => { setE({ livres: (e.livres ?? []).filter((y) => y.id !== lvSel.id) }); setSelP(null); }} />}
             {modo === 'peca' && (parte
               ? <PecaBox p={parte} aj={e.aj?.[parte.k]} setAj={(x) => setAj(parte.k, x)} mats={mats} precos={precos} />
-              : <p className="muted small mde-vao">Clique numa peça no 3D ou na lista de peças abaixo para mudar material, fita, recuo ou ferragem só dela.</p>)}
+              : !lvSel && <p className="muted small mde-vao">Clique numa peça no 3D ou na lista de peças abaixo para mudar material, fita, recuo ou ferragem só dela.</p>)}
             <div className="mde-vao" hidden={modo === 'peca'}>
               <h3 className="mdq-h">Vão escolhido{rect ? ` · ${Math.round(rect.x1 - rect.x0)} × ${Math.round(rect.y1 - rect.y0)} mm` : ''}</h3>
               {pai && <button className="mini" onClick={() => setSel(pai.id)}>↑ Escolher o vão de fora</button>}
@@ -375,8 +394,38 @@ function PecaBox({ p, aj, setAj, mats, precos }: { p: Parte; aj?: Ajuste; setAj:
           </select>
         </label>
       ))}
-      {!frente && <label className="calc-ck"><input type="checkbox" checked={!!aj?.sem} onChange={(e) => setAj(e.target.checked ? { sem: true, nome: p.nome } : { sem: undefined, nome: undefined })} />Tirar esta peça do módulo</label>}
+      {!frente && !p.k.startsWith('lv-') && <label className="calc-ck"><input type="checkbox" checked={!!aj?.sem} onChange={(e) => setAj(e.target.checked ? { sem: true, nome: p.nome } : { sem: undefined, nome: undefined })} />Tirar esta peça do módulo</label>}
       {aj && <button className="mini" onClick={() => setAj({ nome: undefined, mat: undefined, fita: undefined, recuo: undefined, sem: undefined, ferr: undefined })}>Desfazer ajustes desta peça</button>}
+    </div>
+  );
+}
+
+/** Medidas e lugar de uma peça livre (mm ou conta com L, A, P, E). */
+function LivreBox({ lv, vv, set, del }: { lv: Livre; vv: { L: number; A: number; P: number; E: number }; set: (x: Partial<Livre>) => void; del: () => void }) {
+  const campo = (k: 'w' | 'h' | 'd' | 'x' | 'y' | 'z', label: string) => {
+    const v = conta(lv[k], vv);
+    return (
+      <label className={`calc-f${v == null ? ' mde-err' : ''}`}>{label}
+        <input value={lv[k]} onChange={(e) => set({ [k]: e.target.value } as Partial<Livre>)} />
+        <small>{v == null ? 'conta inválida' : `= ${Math.round(v)} mm`}</small>
+      </label>
+    );
+  };
+  return (
+    <div className="mde-vao">
+      <h3 className="mdq-h">Peça livre</h3>
+      <label className="calc-f mde-w">Nome<input value={lv.nome} onChange={(e) => set({ nome: e.target.value })} /></label>
+      <label className="calc-f mde-w">Tipo de chapa
+        <select value={lv.mat} onChange={(e) => set({ mat: e.target.value as Livre['mat'] })}>
+          <option value="int">Material da caixa</option><option value="ext">Material das frentes</option><option value="fundo">Chapa fina (fundo)</option>
+        </select>
+      </label>
+      <div className="mde-grid3">
+        {campo('w', 'Largura')}{campo('h', 'Altura')}{campo('d', 'Profund.')}
+        {campo('x', 'Da esquerda')}{campo('y', 'Do chão')}{campo('z', 'Do fundo')}
+      </div>
+      <p className="muted small">L = largura do módulo ({vv.L}), A = altura ({vv.A}), P = profundidade ({vv.P}), E = espessura da chapa ({vv.E}). Ex.: L-2*E.</p>
+      <button className="mini danger" onClick={del}>Apagar esta peça</button>
     </div>
   );
 }

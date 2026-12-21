@@ -22,7 +22,50 @@ export const FRENTES: [Frente | '', string][] = [
 export type Vao = { id: string; tam?: number | null; div?: 'h' | 'v'; sep?: boolean; filhos?: Vao[]; frente?: Frente; cab?: boolean };
 /** Ajuste de uma peça: material próprio, bordas com fita, recuo da frente (prateleira/divisão), tirar a peça, ferragem própria. */
 export type Ajuste = { nome?: string; mat?: string; fita?: [boolean, boolean, boolean, boolean]; recuo?: number; sem?: boolean; ferr?: Partial<Record<PrecoKey, string>> };
-export type Estr = { topo: 'inteiro' | 'travessas' | 'sem'; base?: boolean; vao: Vao; aj?: Record<string, Ajuste> };
+/**
+ * Peça livre: medidas e posição à mão, em mm ou com fórmula usando L (largura do módulo), A (altura), P (profundidade)
+ * e E (espessura da chapa), por exemplo "L-2*E" ou "A/2". w = largura (x), h = altura (y), d = profundidade (z);
+ * x, y, z = canto de trás, embaixo, à esquerda. fita = bordas [comprimento 1, comprimento 2, largura 1, largura 2].
+ */
+export type Livre = { id: string; nome: string; mat: 'int' | 'ext' | 'fundo'; w: string; h: string; d: string; x: string; y: string; z: string; fita?: [boolean, boolean, boolean, boolean] };
+export type Estr = { topo: 'inteiro' | 'travessas' | 'sem'; base?: boolean; vao: Vao; aj?: Record<string, Ajuste>; livres?: Livre[] };
+
+/** Peças livres prontas para começar. */
+export const LIVRES0: { nome: string; l: Omit<Livre, 'id'> }[] = [
+  { nome: 'Peça livre', l: { nome: 'Peça livre', mat: 'int', w: '300', h: '300', d: 'E', x: 'L/2-150', y: 'A/2-150', z: 'P', fita: [true, false, false, false] } },
+  { nome: 'Tampo', l: { nome: 'Tampo', mat: 'ext', w: 'L', h: 'E', d: 'P+20', x: '0', y: 'A', z: '0', fita: [true, false, true, true] } },
+  { nome: 'Prateleira solta', l: { nome: 'Prateleira', mat: 'int', w: 'L-2*E', h: 'E', d: 'P-40', x: 'E', y: 'A/2', z: '20', fita: [true, false, false, false] } },
+  { nome: 'Painel lateral', l: { nome: 'Painel lateral', mat: 'ext', w: 'E', h: 'A', d: 'P+18', x: 'L', y: '0', z: '0', fita: [true, true, true, true] } },
+  { nome: 'Testeira', l: { nome: 'Testeira', mat: 'ext', w: 'L', h: '100', d: 'E', x: '0', y: 'A', z: 'P', fita: [true, true, false, false] } },
+];
+
+/** Conta simples com L, A, P, E (+ - * / e parênteses). Erro ou vazio = null. */
+export function conta(expr: string, v: { L: number; A: number; P: number; E: number }): number | null {
+  const t = String(expr ?? '').replace(/,/g, '.').replace(/\s+/g, '').toUpperCase();
+  if (!t) return null;
+  let i = 0;
+  const num = (): number | null => {
+    if (t[i] === '(') { i++; const r = soma(); if (t[i] !== ')') return null; i++; return r; }
+    if (t[i] === '-') { i++; const r = num(); return r == null ? null : -r; }
+    if ('LAPE'.includes(t[i]) && t[i]) { const k = t[i] as 'L' | 'A' | 'P' | 'E'; i++; return v[k]; }
+    const m = /^\d+(\.\d+)?/.exec(t.slice(i));
+    if (!m) return null;
+    i += m[0].length;
+    return Number(m[0]);
+  };
+  const mult = (): number | null => {
+    let r = num();
+    while (r != null && (t[i] === '*' || t[i] === '/')) { const op = t[i++]; const b = num(); if (b == null) return null; r = op === '*' ? r * b : b === 0 ? null : r / b; }
+    return r;
+  };
+  const soma = (): number | null => {
+    let r = mult();
+    while (r != null && (t[i] === '+' || t[i] === '-')) { const op = t[i++]; const b = mult(); if (b == null) return null; r = op === '+' ? r + b : r - b; }
+    return r;
+  };
+  const r = soma();
+  return r != null && i === t.length && Number.isFinite(r) ? r : null;
+}
 
 /** Uma peça com lugar no módulo. abre: como a frente abre no 3D (e/d = dobradiça, b = basculante, g = gaveta, c = correr). */
 export type Parte = {
@@ -191,6 +234,17 @@ export function geoEstr(m: Mod, T: number): { partes: Parte[]; ferr: Ferr[]; vao
     });
   };
   desce(e.vao, { x0: T, x1: L - T, y0: base ? y0 + T : y0, y1: e.topo === 'sem' ? A : A - T }, ex0);
+  // Peças livres (medidas e posição à mão ou com fórmula)
+  const vv = { L, A, P, E: T };
+  for (const lv of e.livres ?? []) {
+    const n = (x: string, d = 0) => conta(x, vv) ?? d;
+    const w = n(lv.w), h = n(lv.h), d = n(lv.d);
+    const p: Parte = { k: `lv-${lv.id}`, nome: lv.nome || 'Peça livre', mat: lv.mat, x: n(lv.x), y: n(lv.y), z: n(lv.z), w, h, d, fita: [], ...(lv.mat === 'fundo' ? { esp: Math.min(w, h, d) } : {}) };
+    const { c, l } = corteDe(p);
+    const b = lv.fita ?? [false, false, false, false];
+    p.fita = [b[0] ? c : 0, b[1] ? c : 0, b[2] ? l : 0, b[3] ? l : 0].filter(Boolean);
+    P_(p);
+  }
   return { partes, ferr, vaos };
 }
 

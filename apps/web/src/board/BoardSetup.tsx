@@ -78,7 +78,7 @@ function ApprovePassword() {
   return (
     <div className="panel">
       <h2>Botão APROVAR dos cartões</h2>
-      <p className="small muted">Com a senha criada, cada cartão mostra o botão verde <strong>APROVAR</strong>. Quem sabe a senha aprova, e só então o cartão pode ir para a próxima etapa. O cartão só anda <strong>para a direita</strong> e <strong>não volta</strong> para a esquerda, nem com o administrador. Para corrigir um engano: desligue a senha, mova o cartão e crie a senha de novo. Sem senha, o quadro funciona como antes.</p>
+      <p className="small muted">Com a senha criada, os cartões das colunas marcadas com <strong>“precisa de APROVAR”</strong> (abra a coluna abaixo para marcar) mostram o botão verde <strong>APROVAR</strong>. Quem sabe a senha aprova, e só então o cartão pode ir para a próxima etapa. Nas outras colunas o cartão anda livre para a direita. O cartão só anda <strong>para a direita</strong> e <strong>não volta</strong> para a esquerda, nem com o administrador. Para corrigir um engano: desligue a senha, mova o cartão e crie a senha de novo. Sem senha, o quadro funciona como antes.</p>
       {err && <div className="alert err">{err}</div>}
       {msg && <div className="alert ok">{msg}</div>}
       {s && !edit && (
@@ -230,7 +230,7 @@ function Columns({ data, act }: { data: BoardData; act: Act }) {
                 <button className="link" disabled={i === data.columns.length - 1} onClick={() => moveCol(i, 1)} aria-label="Descer">▼</button>
               </td>
               <td className="clickable" onClick={() => setEdit(c)}>
-                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}{c.sale && <span className="badge ok">💰 venda fechada</span>}{c.lost && <span className="badge">perdidos</span>}{c.queue && <span className="badge ok">fila separada</span>}
+                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}{c.sale && <span className="badge ok">💰 venda fechada</span>}{c.lost && <span className="badge">perdidos</span>}{c.queue && <span className="badge ok">fila separada</span>}{c.approval && <span className="badge ok">✓ precisa de APROVAR</span>}
                 <div className="muted small">{c.ownerIds.map((id) => team.get(id)?.name).filter(Boolean).join(', ') || 'sem responsável'}</div>
                 {(c.autoStages.length > 0 || c.required.length > 0 || c.maxDays != null) && (
                   <div className="small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
@@ -257,13 +257,14 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
   const [done, setDone] = useState(col?.done ?? false);
   const [sale, setSale] = useState(col?.sale ?? false);
   const [lost, setLost] = useState(col?.lost ?? false);
+  const [approval, setApproval] = useState(col?.approval ?? false);
   const [queue, setQueue] = useState(col?.queue ?? false);
   const [auto, setAuto] = useState<string[]>(col?.autoStages ?? []);
   const [required, setRequired] = useState<string[]>(col?.required ?? []);
   const [maxDays, setMaxDays] = useState(col?.maxDays != null ? String(col.maxDays) : '');
   const toggle = (list: string[], set: (v: string[]) => void, k: string, on: boolean) => set(on ? [...list, k] : list.filter((x) => x !== k));
   const usedBy = (stage: string) => (queue ? undefined : data.columns.find((c) => c.id !== col?.id && !c.queue && c.autoStages.includes(stage))?.name);
-  const body = { name, ownerIds: owners, done: !queue && done, sale: !queue && sale, lost: !queue && lost, queue, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
+  const body = { name, ownerIds: owners, done: !queue && done, sale: !queue && sale, lost: !queue && lost, approval: !queue && approval, queue, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
   const save = () => act(() => (col ? api.patch(`/board/columns/${col.id}`, body) : api.post('/board/columns', body))).then(onClose);
   return (
     <Modal title={col ? `Coluna "${col.name}"` : 'Nova coluna'} onClose={onClose}
@@ -295,6 +296,9 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
       {sale && data.columns.some((c) => c.sale && c.id !== col?.id) && <p className="small muted" style={{ margin: '2px 0 0 22px' }}>Hoje é “{data.columns.find((c) => c.sale && c.id !== col?.id)!.name}”; marcar aqui tira de lá.</p>}
       <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 6 }}>
         <input type="checkbox" checked={lost} onChange={(e) => setLost(e.target.checked)} /> Perdidos/declinados: não conta como negociação nem venda
+      </label>
+      <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 6 }}>
+        <input type="checkbox" checked={approval} onChange={(e) => setApproval(e.target.checked)} /> Precisa de APROVAR (senha) para o cartão sair desta coluna para a direita
       </label>
       </>}
       <h3 style={{ margin: '16px 0 4px' }}>{queue ? '⚡ Criar a cópia nesta fila quando…' : '⚡ Mover sozinho para esta coluna quando…'}</h3>

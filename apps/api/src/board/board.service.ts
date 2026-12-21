@@ -567,7 +567,7 @@ export class BoardService {
     return this.prisma.boardColumn.create({
       data: {
         name: name.slice(0, 80), position: (last?.position ?? 0) + 1024, done: !!body?.done, ownerIds, color: body?.color || null, autoStages: auto, required, maxDays,
-        sale: !queue && body?.sale === true, lost: !queue && body?.lost === true, queue, ...(queue ? { done: false } : {}),
+        sale: !queue && body?.sale === true, lost: !queue && body?.lost === true, queue, approval: !queue && body?.approval === true, ...(queue ? { done: false } : {}),
       },
     });
   }
@@ -619,6 +619,7 @@ export class BoardService {
     if ('ownerIds' in (body ?? {})) data.ownerIds = await this.owners(body.ownerIds);
     if (typeof body?.done === 'boolean') data.done = body.done;
     if (typeof body?.lost === 'boolean') data.lost = body.lost;
+    if (typeof body?.approval === 'boolean') data.approval = body.approval;
     if (typeof body?.sale === 'boolean') {
       // Só uma coluna marca a venda.
       if (body.sale) await this.prisma.boardColumn.updateMany({ where: { sale: true, id: { not: id } }, data: { sale: false } });
@@ -627,7 +628,7 @@ export class BoardService {
     if ('color' in (body ?? {})) data.color = body.color || null;
     if (typeof body?.queue === 'boolean') {
       data.queue = body.queue;
-      if (body.queue) Object.assign(data, { done: false, sale: false, lost: false });
+      if (body.queue) Object.assign(data, { done: false, sale: false, lost: false, approval: false });
     }
     const auto = this.autoStages(body?.autoStages);
     if (auto !== undefined) {

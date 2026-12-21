@@ -688,9 +688,13 @@ a.step:hover { text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 /* ---------- Quadro de projetos ---------- */
 .board-page .page-head { margin-bottom: 10px; }
 .board-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
-.board-page { height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.board-page { height: var(--board-h, calc(100vh - 48px)); display: flex; flex-direction: column; }
 .board-page > .hscroll-wrap { flex: 1; min-height: 0; }
-.hscroll-wrap { position: relative; display: flex; }
+.hscroll-wrap { position: relative; display: flex; flex-direction: column; }
+.hscroll-wrap > .board, .hscroll-wrap > .people-grid { min-height: 0; }
+.hscroll-bar { flex-shrink: 0; margin-top: 4px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--dk-bg-e5e7eb, #e5e7eb); color: var(--muted); font-size: calc(12px * var(--fs)); cursor: grab; user-select: none; border: 1px dashed var(--dk-bd-c7ccd4, #c7ccd4); }
+.hscroll-bar:hover { background: var(--dk-bg-dde1e7, #dde1e7); color: var(--text); }
+.hscroll-bar.grabbing { cursor: grabbing; }
 .board, .people-grid { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; align-items: flex-start; padding-bottom: 10px; flex: 1; min-width: 0; cursor: grab; scrollbar-width: auto; scrollbar-color: #b8bec8 #e5e7eb; }
 .board.grabbing, .people-grid.grabbing { cursor: grabbing; user-select: none; }
 .board::-webkit-scrollbar, .people-grid::-webkit-scrollbar { height: 14px; }
@@ -701,7 +705,7 @@ a.step:hover { text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .hscroll-arrow:hover:not(:disabled) { background: var(--accent); }
 .hscroll-arrow.left { left: -6px; }
 .hscroll-arrow.right { right: -6px; }
-.board-col { flex: 0 0 284px; background: var(--dk-bg-eceef2, #eceef2); border-radius: 12px; display: flex; flex-direction: column; max-height: 100%; border: 2px solid transparent; }
+.board-col { flex: 0 0 264px; min-width: 0; background: var(--dk-bg-eceef2, #eceef2); border-radius: 12px; display: flex; flex-direction: column; max-height: 100%; border: 2px solid transparent; }
 .board-col.over { border-color: var(--accent); background: var(--dk-bg-f3e8e1, #f3e8e1); }
 .board-col.done { background: var(--dk-bg-e7f3ea, #e7f3ea); }
 .board-col header, .person-col header { padding: 10px 12px 6px; flex-shrink: 0; }
@@ -2446,3 +2450,15 @@ button.cp-check { border: 2px solid #d97706; color: #b45309; font-weight: 700; b
 button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .cp-thumb-ok { color: #16a34a; }
 .cp-thumb-no { color: #d97706; }
+
+/* Cartões mais compactos no quadro (21/12) */
+.board-col .tile { padding: 8px 10px; gap: 4px; min-width: 0; overflow: hidden; }
+.board-col .tile-title { font-size: calc(13.5px * var(--fs)); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.board-col .tile-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-col .tile-alert { font-size: calc(10px * var(--fs)); padding: 2px 6px; margin-bottom: 2px; }
+.board-col .tile-labels .badge { font-size: calc(10.5px * var(--fs)); padding: 1px 6px; }
+.board-col .tile-approve { margin-top: 4px; padding: 4px 8px; font-size: calc(12px * var(--fs)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-col .tile-ready { margin-top: 4px; }
+.board-col .board-list { gap: 6px; }
+:root[data-theme="dark"] .hscroll-bar { background: #1b2536; border-color: #3b4a63; }
+:root[data-theme="dark"] .hscroll-bar:hover { background: #243044; }

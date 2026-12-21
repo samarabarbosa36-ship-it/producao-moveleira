@@ -1327,6 +1327,7 @@ model Client {
   deals        Deal[]
   quotes       Quote[]
   interactions ClientInteraction[]
+  messages     ClientMessage[]
   cards        BoardCard[]
   schedules    ScheduleEvent[]
   serviceCases ServiceCase[]
@@ -1926,4 +1927,23 @@ model MaintenanceLog {
   createdAt DateTime        @default(now())
 
   @@index([planId, doneAt])
+}
+
+// ---------- Conversa com o cliente (CRM, estilo WhatsApp) ----------
+
+// Mensagem da conversa com o cliente. OUT = a empresa mandou (abre no WhatsApp para enviar); IN = o cliente respondeu
+// (colada por quem atendeu). via: WHATSAPP_LINK (botão wa.me), MANUAL (só registrada).
+model ClientMessage {
+  id         String   @id @default(uuid())
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  direction  String // OUT, IN
+  text       String
+  via        String   @default("MANUAL")
+  userId     String?
+  authorName String?
+  at         DateTime @default(now())
+
+  @@index([clientId, at])
+  @@index([at])
 }

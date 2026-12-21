@@ -1092,6 +1092,10 @@ model BoardColumn {
   approval   Boolean  @default(false)
   // Fase do quadro (ETAPA DE VENDA, ETAPA DE EXECUTIVO...): colunas seguidas com a mesma fase ficam juntas, com título e cor.
   phase      String?
+  // Fila separada: cria a cópia quando o cartão do projeto ENTRA nesta coluna (ex.: Caderno de montagem <- Fila de corte).
+  queueFromColumnId String?
+  // Fila separada: quem aprova o que ficou pronto (ids de TeamMember; ex.: Samara). Vazio = "Pronto" direto.
+  reviewerIds String[] @default([])
   // Entrar nesta coluna (ou em qualquer uma depois dela) = venda fechada: o cartão ganha a data da venda.
   sale       Boolean  @default(false)
   // Coluna de perdidos/declinados: não conta como negociação nem venda.
@@ -1185,6 +1189,9 @@ model BoardCard {
   stageApprovedColumnId String?
   stageApprovedAt       DateTime?
   stageApprovedBy       String?
+  // Cópia de fila com aprovação: concluída por quem fez e aguardando quem aprova (queueDoneAt só depois de aprovado).
+  queueSubmittedAt DateTime?
+  queueSubmittedBy String?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 

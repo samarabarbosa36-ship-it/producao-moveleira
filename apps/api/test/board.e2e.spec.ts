@@ -482,4 +482,38 @@ describe('Quadro de projetos (banco real)', () => {
     await api().delete('/api/board/senha-aprovacao').set(as('adm')).expect(200);
     await move('vend', a.id).expect(201);
   });
+
+  it('fila do caderno: cópia igual ao entrar na Fila de corte, João conclui, Samara aprova, Prontos arquiva em 30 dias', async () => {
+    const corte = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Fila de corte X' }).expect(201)).body;
+    const antes = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'GCODE X' }).expect(201)).body;
+    const projUser = await prisma.user.findUniqueOrThrow({ where: { email: 'proj@teste' } });
+    const samara = (await prisma.teamMember.findFirst({ where: { userId: projUser.id } }))
+      ?? (await prisma.teamMember.create({ data: { name: 'Samara Teste', userId: projUser.id, phone: '38999990000' } }));
+    const cad = (await api().post('/api/board/columns').set(as('adm')).send({ name: 'Caderno X', queue: true, queueFromColumnId: corte.id, reviewerIds: [samara.id] }).expect(201)).body;
+    expect(cad.queueFromColumnId).toBe(corte.id);
+    const card = await prisma.boardCard.create({
+      data: { columnId: antes.id, position: 1, title: 'Cozinha Caderno', checklists: { create: { name: 'Lista', position: 1, items: { create: { text: 'item', position: 1, done: true } } } },
+        attachments: { create: { fileName: 'a.pdf', url: 'https://exemplo/a.pdf' } } },
+    });
+    await api().post(`/api/board/cards/${card.id}/move`).set(as('vend')).send({ columnId: corte.id }).expect(201);
+    const copy = await prisma.boardCard.findFirstOrThrow({ where: { sourceCardId: card.id, columnId: cad.id }, include: { checklists: { include: { items: true } }, attachments: true } });
+    expect(copy.checklists[0].items[0]).toMatchObject({ text: 'item', done: true });
+    expect(copy.attachments[0].fileName).toBe('a.pdf');
+    // Sem aprovação não dá "Pronto" direto; João conclui, só Samara (ou admin) aprova.
+    await api().post(`/api/board/cards/${copy.id}/pronto`).set(as('vend')).send({ done: true }).expect(400);
+    const sub = (await api().post(`/api/board/cards/${copy.id}/concluir`).set(as('vend')).expect(201)).body;
+    expect(sub.reviewers[0].phone).toBe(samara.phone);
+    expect(sub.waText).toContain('aprove');
+    await api().post(`/api/board/cards/${copy.id}/aprovar-fila`).set(as('vend')).send({ ok: true }).expect(400);
+    await api().post(`/api/board/cards/${copy.id}/aprovar-fila`).set(as('proj')).send({ ok: false }).expect(201);
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: copy.id } })).queueSubmittedAt).toBeNull();
+    await api().post(`/api/board/cards/${copy.id}/concluir`).set(as('vend')).expect(201);
+    await api().post(`/api/board/cards/${copy.id}/aprovar-fila`).set(as('proj')).send({ ok: true }).expect(201);
+    expect((await api().get(`/api/board/columns/${cad.id}/prontos`).set(as('vend')).expect(200)).body.map((c: any) => c.id)).toContain(copy.id);
+    // 30 dias na pastinha Prontos: arquivado.
+    await prisma.boardCard.update({ where: { id: copy.id }, data: { queueDoneAt: new Date(Date.now() - 31 * 86400000) } });
+    const { BoardArchiveService } = await import('../src/board/archive.service');
+    await app.get(BoardArchiveService).run();
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: copy.id } })).archived).toBe(true);
+  });
 });

@@ -2462,3 +2462,9 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .board-col .board-list { gap: 6px; }
 :root[data-theme="dark"] .hscroll-bar { background: #1b2536; border-color: #3b4a63; }
 :root[data-theme="dark"] .hscroll-bar:hover { background: #243044; }
+
+/* Fila com aprovação (Caderno de montagem: João conclui, Samara aprova) */
+.wa-preview { background: var(--dk-bg-eef6f0, #eef6f0); border: 1px solid var(--dk-bd-9fcdae, #9fcdae); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; }
+.queue-review { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.queue-wait { background: var(--warn-soft); color: var(--warn); font-size: calc(11.5px * var(--fs)); font-weight: 700; padding: 4px 8px; border-radius: 6px; }
+.queue-review .tile-approve { margin-top: 0; }

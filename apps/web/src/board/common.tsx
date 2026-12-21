@@ -2,7 +2,7 @@ import { useState } from 'react';
 /** Tipos e pedacinhos visuais do quadro de projetos. */
 
 export type Person = { id: string; name: string; functions: string[]; active: boolean; phone: string | null; userId: string | null; user: { id: string; name: string; email: string } | null };
-export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean; autoStages: string[]; required: string[]; maxDays: number | null; sale: boolean; lost: boolean; queue: boolean; approval?: boolean; phase?: string | null };
+export type Column = { id: string; name: string; position: number; ownerIds: string[]; color: string | null; done: boolean; autoStages: string[]; required: string[]; maxDays: number | null; sale: boolean; lost: boolean; queue: boolean; approval?: boolean; phase?: string | null; queueFromColumnId?: string | null; reviewerIds?: string[] };
 export type CardSummary = {
   id: string; number: number; columnId: string; position: number; title: string; clientName: string | null; city: string | null;
   environments: string[]; sellerId: string | null; designerId: string | null; memberIds: string[]; materials: string | null; handles: string | null;
@@ -13,6 +13,7 @@ export type CardSummary = {
   checkDone: number; checkTotal: number; _count: { comments: number; attachments: number };
   timeline?: import('./Timeline').Timeline | null;
   stageApprovedColumnId?: string | null; stageApprovedAt?: string | null; stageApprovedBy?: string | null;
+  queueSubmittedAt?: string | null; queueSubmittedBy?: string | null;
 };
 export type Priority = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
 export type BoardData = {
@@ -127,7 +128,7 @@ export function PersonSelect({ value, onChange, team, fn, fnLabel, disabled }: {
   );
 }
 
-const waLink = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+export const waLink = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 
 /** Depois de mover, comentar ou atribuir: botões para avisar cada pessoa no WhatsApp com a mensagem pronta. */
 export function WhatsAppNotify({ people, text, cardId, onClose }: { people: NotifyTarget[]; text: string; cardId: string; onClose: () => void }) {

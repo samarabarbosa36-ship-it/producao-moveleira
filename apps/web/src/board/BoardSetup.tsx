@@ -230,7 +230,7 @@ function Columns({ data, act }: { data: BoardData; act: Act }) {
                 <button className="link" disabled={i === data.columns.length - 1} onClick={() => moveCol(i, 1)} aria-label="Descer">▼</button>
               </td>
               <td className="clickable" onClick={() => setEdit(c)}>
-                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}{c.sale && <span className="badge ok">💰 venda fechada</span>}{c.lost && <span className="badge">perdidos</span>}{c.queue && <span className="badge ok">fila separada</span>}{c.approval && <span className="badge ok">✓ precisa de APROVAR</span>}{c.phase && <span className="badge">{c.phase}</span>}
+                <strong>{c.name}</strong> {c.done && <span className="badge ok">concluídos</span>}{c.sale && <span className="badge ok">💰 venda fechada</span>}{c.lost && <span className="badge">perdidos</span>}{c.queue && <span className="badge ok">fila separada{c.queueFromColumnId ? ` ← ${data.columns.find((x) => x.id === c.queueFromColumnId)?.name ?? ''}` : ''}</span>}{c.queue && (c.reviewerIds?.length ?? 0) > 0 && <span className="badge">aprova: {data.team.filter((p) => c.reviewerIds!.includes(p.id)).map((p) => p.name.split(' ')[0]).join(', ')}</span>}{c.approval && <span className="badge ok">✓ precisa de APROVAR</span>}{c.phase && <span className="badge">{c.phase}</span>}
                 <div className="muted small">{c.ownerIds.map((id) => team.get(id)?.name).filter(Boolean).join(', ') || 'sem responsável'}</div>
                 {(c.autoStages.length > 0 || c.required.length > 0 || c.maxDays != null) && (
                   <div className="small" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 3 }}>
@@ -259,13 +259,15 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
   const [lost, setLost] = useState(col?.lost ?? false);
   const [approval, setApproval] = useState(col?.approval ?? false);
   const [phase, setPhase] = useState(col?.phase ?? '');
+  const [fromCol, setFromCol] = useState(col?.queueFromColumnId ?? '');
+  const [reviewers, setReviewers] = useState<string[]>(col?.reviewerIds ?? []);
   const [queue, setQueue] = useState(col?.queue ?? false);
   const [auto, setAuto] = useState<string[]>(col?.autoStages ?? []);
   const [required, setRequired] = useState<string[]>(col?.required ?? []);
   const [maxDays, setMaxDays] = useState(col?.maxDays != null ? String(col.maxDays) : '');
   const toggle = (list: string[], set: (v: string[]) => void, k: string, on: boolean) => set(on ? [...list, k] : list.filter((x) => x !== k));
   const usedBy = (stage: string) => (queue ? undefined : data.columns.find((c) => c.id !== col?.id && !c.queue && c.autoStages.includes(stage))?.name);
-  const body = { name, ownerIds: owners, done: !queue && done, sale: !queue && sale, lost: !queue && lost, approval: !queue && approval, phase: phase.trim() || null, queue, autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
+  const body = { name, ownerIds: owners, done: !queue && done, sale: !queue && sale, lost: !queue && lost, approval: !queue && approval, phase: phase.trim() || null, queue, queueFromColumnId: queue ? fromCol || null : null, reviewerIds: queue ? reviewers : [], autoStages: auto, required, maxDays: maxDays.trim() ? Number(maxDays) : null };
   const save = () => act(() => (col ? api.patch(`/board/columns/${col.id}`, body) : api.post('/board/columns', body))).then(onClose);
   return (
     <Modal title={col ? `Coluna "${col.name}"` : 'Nova coluna'} onClose={onClose}
@@ -291,6 +293,22 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
         <span><b>Fila separada</b> (ex.: Caderno de montagem): no evento marcado abaixo, o cartão do projeto ganha uma <b>cópia</b> aqui e continua andando no quadro.
         A cópia não vai para frente nem para trás: quando fica pronta, vai para a pastinha verde “Prontos” da fila.</span>
       </label>
+      {queue && <>
+        <label className="f" style={{ marginTop: 10 }}>Criar a cópia quando o cartão do projeto entrar em
+          <select value={fromCol} onChange={(e) => setFromCol(e.target.value)}>
+            <option value="">— só pelos eventos abaixo —</option>
+            {data.columns.filter((c) => !c.queue && c.id !== col?.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+        <p className="small muted" style={{ margin: '10px 0 4px' }}>Quem aprova o que ficou pronto (recebe o WhatsApp obrigatório quando clicam em Concluído). Ninguém marcado = botão “Pronto” direto.</p>
+        <div className="fn-grid">
+          {data.team.filter((p) => p.active || reviewers.includes(p.id)).map((p) => (
+            <label key={p.id} className="row small" style={{ alignItems: 'center', gap: 6 }}>
+              <input type="checkbox" checked={reviewers.includes(p.id)} onChange={(e) => setReviewers(e.target.checked ? [...reviewers, p.id] : reviewers.filter((x) => x !== p.id))} /> {p.name}{!p.phone && <span className="muted"> (sem WhatsApp)</span>}
+            </label>
+          ))}
+        </div>
+      </>}
       {!queue && <>
       <label className="row small" style={{ alignItems: 'center', gap: 6, marginTop: 10 }}>
         <input type="checkbox" checked={done} onChange={(e) => setDone(e.target.checked)} /> Coluna de concluídos (o cartão que entra ganha a data de conclusão e conta no mês)

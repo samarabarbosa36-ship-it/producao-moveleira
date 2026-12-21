@@ -57,6 +57,9 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
   const host = useRef<HTMLDivElement>(null);
   const st = useRef<Stage | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  // Portas e gavetas abertas: todos os módulos ou só alguns (para ver por dentro)
+  const [abrir, setAbrir] = useState<{ todos: boolean; ids: string[] }>({ todos: false, ids: [] });
+  const aberto = (id: string) => abrir.todos || abrir.ids.includes(id);
   const selRef = useRef<string | null>(null);
   selRef.current = sel;
   const lib = useMemo(() => biblioteca(cfg), [cfg]);
@@ -148,6 +151,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
       if (!alive || !s || !s.mt) return;
       const look = lookPux(a, cfg, prods);
       s.mt.pux = look;
+      s.mt.aberto = (m) => aberto(m.id);
       const rk = `${sala.l}x${sala.p}x${sala.a}`;
       if (rk !== s.roomKey) {
         if (s.room) { s.scene.remove(s.room); disposeGroup(s.room); }
@@ -159,7 +163,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
       for (const mod of a.mods) {
         if (!mod.pos) continue;
         ids.add(mod.id);
-        const key = modKey(mod) + JSON.stringify(look(mod) ?? null);
+        const key = modKey(mod) + JSON.stringify(look(mod) ?? null) + (aberto(mod.id) ? '|aberto' : '');
         let sub = s.subs.get(mod.id);
         if (!sub || s.keys.get(mod.id) !== key) {
           if (sub) { s.scene.remove(sub); disposeGroup(sub); }
@@ -175,7 +179,7 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
       showSel(selRef.current);
     })();
     return () => { alive = false; };
-  }, [a, mats, cfg, prods]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [a, mats, cfg, prods, abrir]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const showSel = (id: string | null) => {
     const s = st.current;
@@ -344,6 +348,9 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
         <div ref={host} className="r3-canvas" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
         <div className="r3-hint">{hint}</div>
         <button className="mini r3-center" onClick={() => { const s = st.current; if (s) vistaSala(s.cam, s.ctl, sala); }}>Ver a sala toda</button>
+        <button className={`mini r3-open${abrir.todos ? ' on' : ''}`} onClick={() => setAbrir({ todos: !abrir.todos, ids: [] })} title="Mostra os módulos por dentro">
+          {abrir.todos ? '🚪 Fechar portas e gavetas' : '🚪 Abrir portas e gavetas'}
+        </button>
         <div className="r3-fronts">
           <span>Frentes</span>
           {fronts.slice(0, 8).map((m) => <Swatch key={m.id} m={m} on={m.id === extId} onClick={() => setA({ ...a, matExt: m.id })} />)}
@@ -396,6 +403,9 @@ export function Room3D({ a, setA, mats, res, cfg, prods, onSaveModelo }: { a: Ca
             )}
             <div className="r3-acts">
               <button className="mini" onClick={girar} title="Tecla R">↻ Girar</button>
+              <button className="mini" onClick={() => setAbrir(aberto(cur.id) ? { todos: false, ids: abrir.ids.filter((x) => x !== cur.id) } : { ...abrir, ids: [...abrir.ids, cur.id] })}>
+                {aberto(cur.id) ? '🚪 Fechar' : '🚪 Abrir'}
+              </button>
               <button className="mini" onClick={duplicar}>⧉ Duplicar</button>
               {onSaveModelo && <button className="mini" onClick={() => onSaveModelo(cur)} title="Guarda este módulo, com as medidas e escolhas, na biblioteca">★ Salvar na biblioteca</button>}
               <button className="mini danger" onClick={apagar} title="Tecla Delete">🗑 Tirar</button>

@@ -30,7 +30,8 @@ function tex(url: string | null) {
 
 /** pux: cor e comprimento do modelo de puxador escolhido no módulo (cadastro do Estoque). */
 export type Look = { cor?: string | null; comp?: number | null };
-export type Mats = { int: THREE.Material; ext: THREE.Material; extTex: THREE.Texture | null; intTex: THREE.Texture | null; pux?: (m: Mod) => Look | undefined };
+/** aberto: módulos desenhados com portas e gavetas abertas (para ver por dentro). */
+export type Mats = { int: THREE.Material; ext: THREE.Material; extTex: THREE.Texture | null; intTex: THREE.Texture | null; pux?: (m: Mod) => Look | undefined; aberto?: (m: Mod) => boolean };
 /** Aparência do puxador de cada módulo, pelo modelo escolhido (módulo, ambiente ou padrão). */
 export const lookPux = (a: CalcAmb, cfg?: CalcCfg, prods?: ProdPrice[]) => (m: Mod): Look | undefined => {
   if (!cfg || !prods?.length) return undefined;
@@ -164,10 +165,33 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
       const py = pos === 'cima' ? y0 + h - ph - 0.04 : pos === 'baixo' ? y0 + 0.04 : y0 + h / 2 - ph / 2;
       box(pw, ph, 0.02, px, py, z + ft, puxM);
     };
+    const open = !!mt.aberto?.(m);
+    /** Abre uma frente: o que foi desenhado em fn passa para um eixo (dobradiça) em px,py,pz e gira/anda com ele. */
+    const abre = (fn: () => void, px: number, py: number, pz: number, mexe: (pv: THREE.Group) => void) => {
+      const n0 = g.children.length;
+      fn();
+      if (!open) return;
+      const pv = new THREE.Group();
+      pv.position.set(px, py, pz);
+      for (const o of g.children.slice(n0)) { g.remove(o); o.position.sub(pv.position); pv.add(o); }
+      mexe(pv);
+      g.add(pv);
+    };
     for (let i = 0; i < g0; i++) {
       const fy = yb + i * hf;
-      ext(W - f, hf - f, ft, x + f / 2, fy + f / 2, zf);
-      puxador(x + f / 2, fy + f / 2, W - f, hf - f, zf, 'meio', false, 'cima');
+      abre(() => {
+        ext(W - f, hf - f, ft, x + f / 2, fy + f / 2, zf);
+        puxador(x + f / 2, fy + f / 2, W - f, hf - f, zf, 'meio', false, 'cima');
+        if (open) {
+          // Caixa da gaveta (laterais, traseira e fundo) só aparece aberta
+          const hc = Math.max(0.08, Math.min(0.2, hf - 0.05)), pc = Math.max(0.25, D - 0.05), gx = x + T + 0.013, gw = vao - 0.026, gy = fy + 0.02, gz = zf - pc;
+          int(T, hc, pc, gx, gy, gz, true);
+          int(T, hc, pc, gx + gw - T, gy, gz, true);
+          int(gw - 2 * T, hc, T, gx + T, gy, gz, true);
+          int(gw - 2 * T, hc, T, gx + T, gy, zf - T, true);
+          int(gw - 2 * T, 0.006, pc - 2 * T, gx + T, gy, gz + T);
+        }
+      }, 0, 0, 0, (pv) => { pv.position.z += Math.max(0.2, D - 0.08) * 0.75; });
     }
     if (temPorta) {
       const n = Math.max(1, m.portas);
@@ -176,18 +200,29 @@ export function buildModule(m: Mod, esp: number, mt: Mats): THREE.Group {
         const pw = W / n + 0.03;
         for (let i = 0; i < n; i++) {
           const px = Math.min(W - pw, i * (W / n) - (i ? 0.015 : 0));
-          ext(pw, ha - 0.01, ft, x + Math.max(0, px), py + 0.005, zf + (i % 2) * (ft + 0.004));
-          puxador(x + Math.max(0, px), py + 0.005, pw, ha - 0.01, zf + (i % 2) * (ft + 0.004), i % 2 ? 'esq' : 'dir', true, 'meio');
+          // Aberta: as portas de trás correm para cima da da frente
+          abre(() => {
+            ext(pw, ha - 0.01, ft, x + Math.max(0, px), py + 0.005, zf + (i % 2) * (ft + 0.004));
+            puxador(x + Math.max(0, px), py + 0.005, pw, ha - 0.01, zf + (i % 2) * (ft + 0.004), i % 2 ? 'esq' : 'dir', true, 'meio');
+          }, 0, 0, 0, (pv) => { if (i % 2 === 0) pv.position.x += Math.min(W / n, W - pw - Math.max(0, px)); });
         }
       } else {
         const pw = W / n;
         for (let i = 0; i < n; i++) {
-          ext(pw - f, ha - f, ft, x + i * pw + f / 2, py + f / 2, zf);
-          if (m.porta === 'basculante') puxador(x + i * pw + f / 2, py + f / 2, pw - f, ha - f, zf, 'meio', false, 'baixo');
-          else {
-            // Puxador do lado de abrir: portas em par abrem do meio
+          const x0 = x + i * pw + f / 2, w0 = pw - f;
+          if (m.porta === 'basculante') {
+            // Basculante abre para cima, pela dobradiça de cima
+            abre(() => {
+              ext(w0, ha - f, ft, x0, py + f / 2, zf);
+              puxador(x0, py + f / 2, w0, ha - f, zf, 'meio', false, 'baixo');
+            }, x0, py + ha - f / 2, zf, (pv) => { pv.rotation.x = -1.6; });
+          } else {
+            // Puxador do lado de abrir: portas em par abrem do meio; a dobradiça fica do outro lado
             const right = n === 1 ? true : i % 2 === 0;
-            puxador(x + i * pw + f / 2, py + f / 2, pw - f, ha - f, zf, right ? 'dir' : 'esq', true, alto ? 'baixo' : 'cima');
+            abre(() => {
+              ext(w0, ha - f, ft, x0, py + f / 2, zf);
+              puxador(x0, py + f / 2, w0, ha - f, zf, right ? 'dir' : 'esq', true, alto ? 'baixo' : 'cima');
+            }, right ? x0 : x0 + w0, 0, zf, (pv) => { pv.rotation.y = right ? -1.75 : 1.75; });
           }
         }
       }

@@ -290,6 +290,23 @@ describe('Fluxo de importação (banco real)', () => {
       await api().post(`/api/cut-plans/${planId}/approve`).set(auth(operador)).expect(403);
       await api().post(`/api/lots/${lotId}/status`).set(auth(admin)).send({ status: 'AGUARDANDO_LIBERACAO' }).expect(400);
 
+      // Michael 21/12: só aprova depois de conferir chapa por chapa (quem aprova é quem confere).
+      const nSheets = await prisma.cutPlanSheet.count({ where: { planId } });
+      let blocked = await api().post(`/api/cut-plans/${planId}/approve`).set(auth(admin)).send({ acceptUnplaced: true }).expect(400);
+      expect(blocked.body.message).toMatch(new RegExp(`Confira todas as chapas.*${nSheets} de ${nSheets}`));
+      await api().post(`/api/cut-plans/${planId}/sheets/1/check`).set(auth(operador)).send({}).expect(403);
+      await api().post(`/api/cut-plans/${planId}/sheets/999/check`).set(auth(admin)).send({}).expect(404);
+      for (let i = 1; i <= nSheets; i++) {
+        const c = (await api().post(`/api/cut-plans/${planId}/sheets/${i}/check`).set(auth(admin)).send({}).expect(201)).body;
+        expect(c).toMatchObject({ checked: true, mine: i, total: nSheets });
+      }
+      await api().post(`/api/cut-plans/${planId}/sheets/1/check`).set(auth(admin)).send({ checked: false }).expect(201);
+      blocked = await api().post(`/api/cut-plans/${planId}/approve`).set(auth(admin)).send({ acceptUnplaced: true }).expect(400);
+      expect(blocked.body.message).toMatch(/Falta 1 de .*chapa 1\./);
+      await api().post(`/api/cut-plans/${planId}/sheets/1/check`).set(auth(admin)).send({ checked: true }).expect(201);
+      const shown = (await api().get(`/api/cut-plans/${planId}`).set(auth(admin)).expect(200)).body;
+      expect(shown.sheets.every((s: any) => s.checkedBy?.name && s.checkedAt)).toBe(true);
+
       // Peças fora do plano (retalho) exigem confirmação explícita.
       await api().post(`/api/cut-plans/${planId}/approve`).set(auth(admin)).send({}).expect(400);
       await api().post(`/api/cut-plans/${planId}/approve`).set(auth(admin)).send({ acceptUnplaced: true }).expect(201);
@@ -716,11 +733,46 @@ describe('Fluxo de importação (banco real)', () => {
         expect(o.status).toBe('DISPONIVEL');
         expect(s.placements.length).toBeGreaterThan(0);
       }
-      // Ao aprovar, o retalho usado sai do estoque.
+      // Ao aprovar (depois de conferir as chapas), o retalho usado sai do estoque.
+      const n = await prisma.cutPlanSheet.count({ where: { planId: g.id } });
+      for (let i = 1; i <= n; i++) await api().post(`/api/cut-plans/${g.id}/sheets/${i}/check`).set(auth(admin)).send({}).expect(201);
       await api().post(`/api/cut-plans/${g.id}/approve`).set(auth(admin)).send({ acceptUnplaced: true }).expect(201);
       const used = await prisma.offcut.findUniqueOrThrow({ where: { id: fromStock[0].offcut.id } });
       expect(used.status).toBe('USADO');
       expect(used.usedNote).toMatch(/Lote 43-R1, plano v1, chapa/);
+    });
+
+    it('exclui lote com plano aprovado só com a permissão, devolvendo retalhos de chapas não cortadas', async () => {
+      const lot = await prisma.lot.findFirstOrThrow({ where: { code: '43' } });
+      const rep = await prisma.lot.findFirstOrThrow({ where: { code: '43-R1' } });
+      const repPlan = await prisma.cutPlan.findFirstOrThrow({ where: { lotId: rep.id, status: 'APROVADO' }, include: { sheets: true } });
+      const stockIds = repPlan.sheets.filter((s) => s.offcutId).map((s) => s.offcutId!);
+      expect(stockIds.length).toBeGreaterThan(0);
+
+      await api().delete(`/api/lots/${rep.id}`).set(auth(operador)).send({ confirm: '43-R1', reason: 'teste' }).expect(403);
+      await api().delete(`/api/lots/${rep.id}`).set(auth(admin)).send({ confirm: '43', reason: 'teste' }).expect(400);
+      await api().delete(`/api/lots/${rep.id}`).set(auth(admin)).send({ confirm: '43-R1' }).expect(400);
+      // Lote com lote de reposição: exclui a reposição primeiro.
+      const blocked = await api().delete(`/api/lots/${lot.id}`).set(auth(admin)).send({ confirm: '43', reason: 'teste' }).expect(400);
+      expect(blocked.body.message).toMatch(/43-R1/);
+
+      const r = (await api().delete(`/api/lots/${rep.id}`).set(auth(admin)).send({ confirm: '43-R1', reason: 'importado errado' }).expect(200)).body;
+      expect(r).toMatchObject({ ok: true, code: '43-R1', plans: 1, offcutsReturned: stockIds.length });
+      expect(await prisma.lot.count({ where: { id: rep.id } })).toBe(0);
+      expect(await prisma.cutPlan.count({ where: { lotId: rep.id } })).toBe(0);
+      for (const id of stockIds) expect((await prisma.offcut.findUniqueOrThrow({ where: { id } })).status).toBe('DISPONIVEL');
+      // As avarias que geraram a reposição voltam a ficar abertas.
+      expect(await prisma.damage.count({ where: { lotId: lot.id, status: 'EM_REPOSICAO' } })).toBe(0);
+
+      // Lote 43 tem plano aprovado, bipagens e sobras no estoque: some tudo e o arquivo pode ser importado de novo.
+      const planIds = (await prisma.cutPlan.findMany({ where: { lotId: lot.id }, select: { id: true } })).map((p) => p.id);
+      const r2 = (await api().delete(`/api/lots/${lot.id}`).set(auth(admin)).send({ confirm: '43', reason: 'teste' }).expect(200)).body;
+      expect(r2.pieces).toBeGreaterThan(0);
+      expect(await prisma.piece.count({ where: { lotId: lot.id } })).toBe(0);
+      expect(await prisma.import.count({ where: { id: lot.importId } })).toBe(0);
+      expect(await prisma.offcut.count({ where: { sourcePlanId: { in: planIds } } })).toBe(0);
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'excluir_lote', entityId: lot.id } });
+      expect(log.details).toMatchObject({ code: '43', motivo: 'teste' });
     });
   });
 });

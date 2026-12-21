@@ -2438,3 +2438,11 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 :root[data-theme="dark"] .board-col.ph-4 { --ph: #0891b2; --ph-bg: #10262d; --ph-tile: #18333b; }
 :root[data-theme="dark"] .board-col.ph-5 { --ph: #db2777; --ph-bg: #2c1421; --ph-tile: #3a1d2c; }
 :root[data-theme="dark"] .board-col.phase-start::before { border-left-color: #64748b; }
+
+/* Conferir chapas antes de aprovar o plano (21/12) */
+.cp-check-count { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .25); font-size: calc(12px * var(--fs)); font-weight: 600; }
+.cp-check-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+button.cp-check { border: 2px solid #d97706; color: #b45309; font-weight: 700; background: var(--panel); }
+button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
+.cp-thumb-ok { color: #16a34a; }
+.cp-thumb-no { color: #d97706; }

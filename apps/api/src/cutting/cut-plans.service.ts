@@ -148,6 +148,7 @@ export class CutPlansService {
           include: {
             material: { select: { id: true, code: true, name: true, grain: true, thicknessMm: true } },
             offcut: { select: { id: true, code: true, status: true, location: true } },
+            checkedBy: { select: { id: true, name: true } },
             placements: {
               orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }],
               include: {
@@ -463,6 +464,15 @@ export class CutPlansService {
         if (plan.lot.status !== 'PLANO_GERADO') {
           throw new BadRequestException(`O lote está em "${LOT_STATUS_LABELS[plan.lot.status]}"; aprove quando estiver em "Plano de corte gerado".`);
         }
+        // Michael 21/12: quem aprova tem que ter conferido todas as chapas (abrir cada uma e marcar "Conferi esta chapa").
+        const allSheets = await tx.cutPlanSheet.findMany({ where: { planId }, select: { index: true, checkedById: true }, orderBy: { index: 'asc' } });
+        const missing = allSheets.filter((s) => s.checkedById !== me.id).map((s) => s.index);
+        if (missing.length) {
+          const list = missing.length > 12 ? `${missing.slice(0, 12).join(', ')}…` : missing.join(', ');
+          throw new BadRequestException(
+            `Confira todas as chapas antes de aprovar. Falta${missing.length > 1 ? 'm' : ''} ${missing.length} de ${allSheets.length}: chapa${missing.length > 1 ? 's' : ''} ${list}.`,
+          );
+        }
         const r = await tx.cutPlan.updateMany({ where: { id: planId, status: 'RASCUNHO' }, data: { status: 'APROVADO', approvedById: me.id, approvedAt: new Date() } });
         if (r.count !== 1) throw new BadRequestException('O plano foi alterado por outro usuário. Recarregue a página.');
         const l = await tx.lot.updateMany({ where: { id: plan.lotId, status: 'PLANO_GERADO' }, data: { status: 'AGUARDANDO_LIBERACAO' } });
@@ -512,6 +522,22 @@ export class CutPlansService {
       },
       { isolationLevel: 'Serializable' },
     );
+  }
+
+  /** Marca (ou desmarca) a chapa como conferida por quem vai aprovar. Só em plano ainda não aprovado. */
+  async checkSheet(planId: string, index: number, body: any, me: AuthUser) {
+    const checked = body?.checked !== false;
+    const plan = await this.prisma.cutPlan.findUnique({ where: { id: planId }, select: { id: true, status: true, version: true, lot: { select: { status: true } } } });
+    if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
+    if (plan.status !== 'RASCUNHO') throw new BadRequestException('Este plano já foi aprovado ou substituído.');
+    const sheet = await this.prisma.cutPlanSheet.findUnique({ where: { planId_index: { planId, index } }, select: { id: true } });
+    if (!sheet) throw new NotFoundException('Chapa não encontrada neste plano.');
+    await this.prisma.cutPlanSheet.update({
+      where: { id: sheet.id },
+      data: checked ? { checkedAt: new Date(), checkedById: me.id } : { checkedAt: null, checkedById: null },
+    });
+    const sheets = await this.prisma.cutPlanSheet.findMany({ where: { planId }, select: { checkedById: true } });
+    return { ok: true, checked, mine: sheets.filter((s) => s.checkedById === me.id).length, total: sheets.length };
   }
 
   /**
@@ -786,6 +812,9 @@ export class CutPlansService {
             data: {
               usedAreaMm2: list.reduce((s, r) => s + rectArea(r), 0),
               offcuts: layoutOffcuts(list, sheet, opts) as unknown as Prisma.InputJsonValue,
+              // A chapa mudou: precisa ser conferida de novo antes de aprovar.
+              checkedAt: null,
+              checkedById: null,
             },
           });
         }

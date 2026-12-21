@@ -137,7 +137,7 @@ function PriceFields({ p, set, area }: { p: PriceForm; set: (p: PriceForm) => vo
       </div>
       <p className="muted small" style={{ margin: '6px 0 0' }}>
         {sum ? <b>{sum}. </b> : null}
-        Usado no orçamento "Calcular por módulos": ao escolher este material, a chapa e a fita já vêm com estes valores. A largura da fita sai da espessura da chapa (15 mm usa 19, 18 mm usa 22) ou da escolhida no orçamento. Margem 200% = vende por 3 vezes o valor. Margem vazia = usa o fator de venda.
+        Usado no orçamento "Calcular por módulos": ao escolher este material, a chapa e a fita já vêm com estes valores. A largura da fita sai da espessura da chapa (15 mm usa 19, 18 mm usa 22) ou da escolhida no orçamento. Margem 200% = vende por 3 vezes o valor. Margem vazia = vende pelo valor cadastrado.
       </p>
     </div>
   );
@@ -201,14 +201,14 @@ function PriceTable({ items, onSaved }: { items: any[]; onSaved: () => void }) {
         <select value={p.modo} onChange={(e) => set({ ...p, modo: e.target.value as PriceForm['modo'] })}><option value="m2">por m²</option><option value="chapa">por chapa</option></select>
       </td>
       <td className="num">{cell(p, set, 'valor', isAll ? '' : '0,00')}</td>
-      <td className="num">{cell(p, set, 'margem', isAll ? '' : 'fator')}</td>
+      <td className="num">{cell(p, set, 'margem', isAll ? '' : '0')}</td>
       <td className="num">{cell(p, set, 'perda', isAll ? '' : 'padrão')}</td>
       {FITAS.map((w) => <td key={w} className="num">{cell(p, set, `f${w}`)}</td>)}
       <td>
         <select value={p.fitaUn} onChange={(e) => set({ ...p, fitaUn: e.target.value as PriceForm['fitaUn'] })}><option value="m">metro</option><option value="rolo">rolo</option></select>
         {p.fitaUn === 'rolo' && <> {cell(p, set, 'rolo', 'm no rolo')}</>}
       </td>
-      <td className="num">{cell(p, set, 'margemFita', isAll ? '' : 'fator')}</td>
+      <td className="num">{cell(p, set, 'margemFita', isAll ? '' : '0')}</td>
       <td className="num">{cell(p, set, 'acr045')}</td>
       <td className="num">{cell(p, set, 'acr10')}</td>
     </>
@@ -216,7 +216,7 @@ function PriceTable({ items, onSaved }: { items: any[]; onSaved: () => void }) {
   return (
     <div className="panel">
       <p className="muted small" style={{ marginTop: 0 }}>
-        Preço de cada material para o orçamento "Calcular por módulos". Margem 200% = vende por 3 vezes o valor; margem vazia = usa o fator de venda; desperdício vazio = o da calculadora.
+        Preço de cada material para o orçamento "Calcular por módulos". Margem 200% = vende por 3 vezes o valor; margem vazia = vende pelo valor cadastrado; desperdício vazio = o da calculadora.
       </p>
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
         <table className="mt-ptable">

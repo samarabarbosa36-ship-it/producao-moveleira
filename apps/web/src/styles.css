@@ -2216,6 +2216,8 @@ table.mdq-acc td.tot { background: #975243; color: #fff; font-weight: 700; }
 .calc-t { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--fs)); }
 .calc-t td, .calc-t th { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
 .calc-right .calc-t td:last-child { text-align: right; white-space: nowrap; }
+.calc-res th { font-weight: 600; color: var(--muted); font-size: calc(12px * var(--fs)); }
+.calc-res td:nth-child(2), .calc-res td:nth-child(3), .calc-res th:nth-child(n+2) { text-align: right; white-space: nowrap; }
 .calc-t small { display: block; color: var(--muted); font-size: calc(11px * var(--fs)); }
 .calc-t tr.falta td { background: #fff6d6; }
 .calc-warn { background: #fff6d6; border: 1px solid #f0d27a; color: #6b5200; border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font-size: calc(12px * var(--fs)); }

@@ -1,4 +1,4 @@
-import { DragEvent, useMemo, useRef, useState } from 'react';
+import { DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import BigAlert from '../BigAlert';
@@ -38,6 +38,18 @@ export default function Board() {
   const [adding, setAdding] = useState<Column | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const manage = can('board.manage');
+  // O quadro ocupa a tela até embaixo (sem passar): assim a barra de rolagem e a faixa de arrastar ficam visíveis.
+  const pageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fit = () => {
+      const el = pageRef.current;
+      if (el) el.style.setProperty('--board-h', `${Math.max(360, window.innerHeight - el.getBoundingClientRect().top - window.scrollY - 14)}px`);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    const t = window.setTimeout(fit, 300);
+    return () => { window.removeEventListener('resize', fit); window.clearTimeout(t); };
+  }, [!!data]);
 
   const doneCols = useMemo(() => new Set((data?.columns ?? []).filter((c) => c.done).map((c) => c.id)), [data]);
   // Atraso só conta para projeto em andamento: fora concluídos, perdidos, filas separadas e cancelados (mesma conta da Visão geral).
@@ -106,7 +118,7 @@ export default function Board() {
   }
 
   return (
-    <div className="board-page">
+    <div className="board-page" ref={pageRef}>
       <div className="page-head">
         <div>
           <h1>Quadro de projetos</h1>

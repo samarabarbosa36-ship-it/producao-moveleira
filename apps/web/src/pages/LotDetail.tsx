@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
@@ -27,6 +27,7 @@ export default function LotDetail() {
   const [page, setPage] = useState(0);
   const [piece, setPiece] = useState<string | null>(null);
   const [tab, setTab] = useState<'producao' | 'pecas' | 'origem'>('producao');
+  const [showDelete, setShowDelete] = useState(false);
 
   const lot = data as any;
   const pieces = useMemo(() => {
@@ -73,6 +74,7 @@ export default function LotDetail() {
           <div className="row">
             <Link className="button primary" to={`/lotes/${id}/plano`}>✂ Plano de corte</Link>
             <button onClick={() => api.download(`/lots/${id}/original`, lot.import.file.fileName).catch((e) => setActionError(e.message))}>⬇ CSV original</button>
+            {can('lots.delete') && <button className="danger" onClick={() => setShowDelete(true)}>🗑 Excluir lote</button>}
           </div>
         </div>
         <dl className="cm-facts lot-facts">
@@ -194,6 +196,7 @@ export default function LotDetail() {
         <Pager page={page} total={pieces.length} size={PAGE} onPage={setPage} />
       </div>}
       {piece && <PieceModal lotId={id!} pieceId={piece} onClose={() => setPiece(null)} onChanged={reload} />}
+      {showDelete && <DeleteLotModal lot={lot} onClose={() => setShowDelete(false)} />}
     </>
   );
 }
@@ -369,5 +372,47 @@ function LotInfo({ lot, canEdit, materials, onSaved }: { lot: any; canEdit: bool
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Excluir o lote de vez (permissão "Excluir lote"): digitar o número do lote e o motivo. */
+function DeleteLotModal({ lot, onClose }: { lot: any; onClose: () => void }) {
+  const nav = useNavigate();
+  const [confirm, setConfirm] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const approved = ['AGUARDANDO_LIBERACAO', 'LIBERADO', 'EM_PRODUCAO', 'COM_PENDENCIAS', 'FINALIZADO'].includes(lot.status);
+  const ok = confirm.trim() === String(lot.code) && reason.trim().length >= 3;
+  const run = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.del(`/lots/${lot.id}`, { confirm: confirm.trim(), reason: reason.trim() });
+      nav('/lotes', { replace: true });
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={`Excluir o lote ${lot.code}?`} onClose={onClose}
+      actions={<><button onClick={onClose}>Cancelar</button><button className="danger-solid" disabled={!ok || busy} onClick={run}>{busy ? 'Excluindo…' : '🗑 Excluir de vez'}</button></>}>
+      <ErrorBox error={err} />
+      <div className="alert err">
+        <b>Não tem como desfazer.</b> Some o lote, as {lot.pieces.length} peça(s), os planos de corte, as bipagens, as avarias e as peças embaladas dele.
+        {approved && <> O plano de corte deste lote <b>já foi aprovado</b>.</>}
+      </div>
+      <p className="small">
+        Retalhos: o retalho do estoque que ia ser usado numa chapa ainda não cortada volta para o estoque, e as sobras que este plano criou em chapas
+        não cortadas são apagadas. O que já foi cortado continua no estoque. Depois dá para importar o mesmo arquivo de novo.
+      </p>
+      <label>Motivo
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: importado errado, projeto refeito" autoFocus />
+      </label>
+      <label>Para confirmar, digite o número do lote: <b>{lot.code}</b>
+        <input value={confirm} onChange={(e) => setConfirm(e.target.value)} inputMode="numeric" />
+      </label>
+    </Modal>
   );
 }

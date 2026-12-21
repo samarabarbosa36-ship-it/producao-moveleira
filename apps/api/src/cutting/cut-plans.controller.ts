@@ -59,6 +59,13 @@ export class CutPlansController {
     return this.plans.approve(planId, body, me);
   }
 
+  /** Conferência da chapa antes de aprovar: { checked: true | false }. */
+  @Post('cut-plans/:planId/sheets/:index/check')
+  @RequirePermissions('cutplans.approve')
+  check(@Param('planId') planId: string, @Param('index', ParseIntPipe) index: number, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.plans.checkSheet(planId, index, body, me);
+  }
+
   @Get('cut-plans/:planId/other-side')
   @RequirePermissions('lots.view')
   otherSide(@Param('planId') planId: string) {

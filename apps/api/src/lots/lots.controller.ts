@@ -1,5 +1,5 @@
 import { validateMachining } from './machining-edit';
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { LotStatus, Prisma } from '@prisma/client';
 import type { Response } from 'express';
 import { PrismaService } from '../common/prisma.service';
@@ -7,6 +7,7 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
 import { NO_PROJECT_CODE } from '../imports/imports.service';
+import { deleteLot } from './lot-delete';
 import { canTransition, LOT_STATUS_LABELS, LOT_TRANSITIONS } from './lot-status';
 
 @Controller('lots')
@@ -112,6 +113,29 @@ export class LotsController {
       events: lot.events.map((e) => ({ ...e, id: e.id.toString() })),
       pieces: pieces.map((p) => ({ ...p, machiningCount: byId.get(p.id) ?? 0 })),
     };
+  }
+
+  /**
+   * Excluir o lote de vez, em qualquer etapa (até com plano aprovado). Só quem tem "lots.delete".
+   * Pede o número do lote digitado (confirmação) e o motivo; fica registrado no log de auditoria.
+   */
+  @Delete(':id')
+  @RequirePermissions('lots.delete')
+  async remove(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    const reason = str(body, 'reason', { max: 500 })?.trim();
+    const confirm = str(body, 'confirm', { max: 50 })?.trim();
+    if (!reason || reason.length < 3) throw new BadRequestException('Escreva o motivo da exclusão.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const lot = await tx.lot.findUnique({ where: { id }, select: { code: true, projectId: true, name: true } });
+        if (!lot) throw new NotFoundException('Lote não encontrado.');
+        if (confirm !== lot.code) throw new BadRequestException(`Para confirmar, digite o número do lote (${lot.code}).`);
+        const r = await deleteLot(tx, id);
+        await this.audit.log({ userId: me.id, action: 'excluir_lote', entity: 'lot', entityId: id, details: { ...r, projectId: lot.projectId, name: lot.name, motivo: reason } }, tx);
+        return { ok: true, ...r };
+      },
+      { isolationLevel: 'Serializable', timeout: 60_000 },
+    );
   }
 
   @Get(':id/pieces/:pieceId')

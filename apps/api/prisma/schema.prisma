@@ -63,6 +63,7 @@ model User {
   approvalsRequested ProjectApproval[]      @relation("ApprovalRequestedBy")
   approvalsDecided   ProjectApproval[]      @relation("ApprovalDecidedBy")
   cutSheets          CutPlanSheet[]         @relation("CutSheetBy")
+  checkedSheets      CutPlanSheet[]         @relation("CutSheetCheckedBy")
   cancelRequested    ProjectCancelRequest[] @relation("CancelRequestedBy")
   cancelDecided      ProjectCancelRequest[] @relation("CancelDecidedBy")
   purchaseOrders     PurchaseOrder[]        @relation("PurchaseCreatedBy")
@@ -434,6 +435,11 @@ model CutPlanSheet {
   cutAt       DateTime?
   cutById     String?
   cutBy       User?     @relation("CutSheetBy", fields: [cutById], references: [id])
+  // Conferência antes de aprovar (Michael 21/12): quem aprova precisa abrir e marcar cada chapa como conferida.
+  // Mover uma peça desmarca as chapas mexidas.
+  checkedAt   DateTime?
+  checkedById String?
+  checkedBy   User?     @relation("CutSheetCheckedBy", fields: [checkedById], references: [id], onDelete: SetNull)
 
   placements CutPlanPlacement[]
 

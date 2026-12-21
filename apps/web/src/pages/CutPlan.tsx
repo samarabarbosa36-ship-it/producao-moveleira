@@ -22,7 +22,7 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 export default function CutPlan() {
   const { id } = useParams();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const lot = useLoad(() => api.get(`/lots/${id}`), [id]);
   const versions = useLoad(() => api.get<any[]>(`/lots/${id}/cut-plans`), [id]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -69,6 +69,26 @@ export default function CutPlan() {
   const offcuts: { sheet: any; o: any; n: number }[] = sheets.flatMap((s) => (s.offcuts ?? []).map((o: any, i: number) => ({ sheet: s, o, n: i + 1 })));
 
   const canEdit = p?.status === 'RASCUNHO' && can('cutplans.manage') && l.status === 'PLANO_GERADO';
+  // Conferência antes de aprovar (Michael 21/12): quem aprova abre e marca cada chapa.
+  const checkedByMe = (s: any) => !!me && s.checkedBy?.id === me.id;
+  const checkedCount = p ? p.sheets.filter(checkedByMe).length : 0;
+  const nextUnchecked = p ? p.sheets.find((s: any) => !checkedByMe(s)) : null;
+  const goToSheet = (s: any) => { setMaterial(''); setPendingSheet(s.id); };
+  const toggleCheck = async (s: any) => {
+    const wasChecked = checkedByMe(s);
+    setErr(null);
+    try {
+      await api.post(`/cut-plans/${planId}/sheets/${s.index}/check`, { checked: !wasChecked });
+      await plan.reload();
+      // Marcou: vai sozinho para a próxima chapa ainda não conferida.
+      if (!wasChecked) {
+        const nxt = p.sheets.find((x: any) => x.id !== s.id && !checkedByMe(x) && x.index > s.index) ?? p.sheets.find((x: any) => x.id !== s.id && !checkedByMe(x));
+        if (nxt) goToSheet(nxt);
+      }
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
   const selIdx = sheet ? sheet.placements.findIndex((x: any) => x.id === selPl) : -1;
   const sel = selIdx >= 0 ? sheet.placements[selIdx] : null;
   const move = async (pl: any, body: Record<string, unknown>) => {
@@ -111,7 +131,11 @@ export default function CutPlan() {
             </select>
           )}
           {canGenerate && <button className={p ? '' : 'primary'} onClick={() => setShowGenerate(true)}>⚡ Otimizar automaticamente</button>}
-          {canApprove && <button className="primary" onClick={() => setShowApprove(true)}>✔ Aprovar plano</button>}
+          {canApprove && (
+            <button className="primary" onClick={() => setShowApprove(true)} title="Só aprova depois de conferir todas as chapas">
+              ✔ Aprovar plano <span className="cp-check-count">{checkedCount}/{p.sheets.length} conferidas</span>
+            </button>
+          )}
           {p && (
             <div className="btn-group" role="group" aria-label="Saídas do plano">
               <button onClick={() => window.print()} title="Imprimir o plano (uma chapa por folha)">🖨 Imprimir</button>
@@ -157,6 +181,20 @@ export default function CutPlan() {
             <button className="link" onClick={() => setShowSummary(true)}>Resumo por material</button>
           </div>
 
+          {canApprove && p.sheets.length > 0 && (
+            checkedCount < p.sheets.length ? (
+              <div className="alert warn no-print cp-check-banner">
+                <div>
+                  <b>Antes de aprovar, confira chapa por chapa.</b> Abra cada chapa, olhe as peças e as usinagens e clique em <b>“☐ Conferi esta chapa”</b>.
+                  {' '}Conferidas por você: <b>{checkedCount} de {p.sheets.length}</b>.
+                </div>
+                {nextUnchecked && <button className="primary" onClick={() => goToSheet(nextUnchecked)}>Ir para a chapa {nextUnchecked.index} →</button>}
+              </div>
+            ) : (
+              <div className="alert ok small no-print">✔ Você conferiu as {p.sheets.length} chapas. Já pode aprovar o plano.</div>
+            )
+          )}
+
           <OtherSideBanner data={other.data as any} plan={p} onOpen={() => setShowOther(true)} />
 
           <div className="cp-body no-print">
@@ -177,6 +215,14 @@ export default function CutPlan() {
                     {sheet.material.grain !== 'NONE' && <span>{GRAIN[sheet.material.grain]}</span>}
                     {sheet.offcut && <span className="badge ok">Retalho {sheet.offcut.code}{sheet.offcut.location ? ` (${sheet.offcut.location})` : ''}</span>}
                   </div>
+                  {canApprove ? (
+                    <button className={checkedByMe(sheet) ? 'cp-check on' : 'cp-check'} onClick={() => toggleCheck(sheet)}
+                      title={checkedByMe(sheet) ? `Conferida por você em ${fmtDate(sheet.checkedAt)}. Clique para desmarcar.` : 'Marque depois de olhar esta chapa'}>
+                      {checkedByMe(sheet) ? '✔ Chapa conferida' : '☐ Conferi esta chapa'}
+                    </button>
+                  ) : sheet.checkedBy && p.status === 'RASCUNHO' ? (
+                    <span className="badge ok small">✔ Conferida por {sheet.checkedBy.name}</span>
+                  ) : null}
                   {canEdit && (
                     <button className={editMode ? 'primary' : ''} onClick={() => { setEditMode(!editMode); setSelPl(null); }}>
                       {editMode ? '✓ Concluir ajustes' : '✋ Mover peças'}
@@ -275,7 +321,7 @@ export default function CutPlan() {
                     title={`${s.material.name} · ${fmtMm(s.lengthMm)} × ${fmtMm(s.widthMm)} mm${s.material.grain !== 'NONE' ? ` · ${GRAIN[s.material.grain]}` : ''}`}>
                     <SheetSvg sheet={s} />
                     <div className="cp-thumb-info">
-                      <b>Chapa {s.index}</b>
+                      <b>Chapa {s.index}{canApprove && (checkedByMe(s) ? <span className="cp-thumb-ok" title="Conferida"> ✔</span> : <span className="cp-thumb-no" title="Falta conferir"> ☐</span>)}</b>
                       <span className="small">{s.material.name}</span>
                       <span className="small muted">{s.placements.length} peças · {pct(Number(s.usedAreaMm2) / (Number(s.lengthMm) * Number(s.widthMm)))}</span>
                       {s.offcut && <span className="badge ok small">Retalho {s.offcut.code}</span>}
@@ -320,7 +366,8 @@ export default function CutPlan() {
         <OtherSideModal plan={p} data={other.data as any} canEdit={can('cutplans.manage')} onPiece={setPiece}
           onClose={() => setShowOther(false)} onSaved={() => { setShowOther(false); other.reload(); }} />
       )}
-      {showApprove && p && <ApproveModal plan={p} otherSide={(other.data as any)?.pending ?? 0} onClose={() => setShowApprove(false)} onDone={() => { setShowApprove(false); afterChange(); }} />}
+      {showApprove && p && <ApproveModal plan={p} otherSide={(other.data as any)?.pending ?? 0} missing={p.sheets.filter((s: any) => !checkedByMe(s))}
+        onGo={(s) => { setShowApprove(false); goToSheet(s); }} onClose={() => setShowApprove(false)} onDone={() => { setShowApprove(false); afterChange(); }} />}
       {showSummary && p && <SummaryModal plan={p} onPiece={(pid) => { setShowSummary(false); setPiece(pid); }} onClose={() => setShowSummary(false)} />}
       {showLabels && p && <LabelsModal plan={p} sheetIndex={sheet?.index} sheetCount={sheet?.placements.length ?? 0} onClose={() => setShowLabels(false)} />}
       {showExport && p && (
@@ -874,7 +921,9 @@ function LabelsModal({ plan, sheetIndex, sheetCount, onClose }: { plan: any; she
   );
 }
 
-function ApproveModal({ plan, otherSide, onClose, onDone }: { plan: any; otherSide: number; onClose: () => void; onDone: () => void }) {
+function ApproveModal({ plan, otherSide, missing, onGo, onClose, onDone }: {
+  plan: any; otherSide: number; missing: any[]; onGo: (sheet: any) => void; onClose: () => void; onDone: () => void;
+}) {
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -892,8 +941,17 @@ function ApproveModal({ plan, otherSide, onClose, onDone }: { plan: any; otherSi
   };
   return (
     <Modal title={`Aprovar plano v${plan.version}`} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || (n > 0 && !accept)} onClick={run}>Aprovar</button></>}>
+      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || missing.length > 0 || (n > 0 && !accept)} onClick={run}>Aprovar</button></>}>
       <ErrorBox error={err} />
+      {missing.length > 0 && (
+        <div className="alert err">
+          <b>Falta conferir {missing.length} de {plan.sheets.length} chapa(s).</b> Só dá para aprovar depois de abrir e marcar cada chapa como conferida.
+          <div className="row" style={{ marginTop: 8, flexWrap: 'wrap', gap: 6 }}>
+            {missing.slice(0, 30).map((s) => <button key={s.id} onClick={() => onGo(s)}>Chapa {s.index}</button>)}
+            {missing.length > 30 && <span className="small">e mais {missing.length - 30}…</span>}
+          </div>
+        </div>
+      )}
       <p>Depois de aprovado, o lote segue para <b>Aguardando liberação</b> e o plano não pode mais ser regerado sem voltar o lote.</p>
       <p className="small">As sobras aproveitáveis do plano entram no estoque de <b>Retalhos</b>, cada uma com seu código.</p>
       {otherSide > 0 && <p className="small">{otherSide} peça(s) vão para <b>Usinar do outro lado</b> e os gestores de produção são avisados.</p>}

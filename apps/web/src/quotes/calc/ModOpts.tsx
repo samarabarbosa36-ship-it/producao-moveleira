@@ -20,7 +20,7 @@ export function RodapeSel({ m, set, cls = 'calc-f' }: { m: Mod; set: (p: Partial
   const up = (p: Partial<NonNullable<Mod['rodape']>>) => set({ rodape: { ...r, ...p } });
   return (
     <>
-      <label className={cls}>Rodapé maciço
+      <label className={`${cls} calc-rod`}>Rodapé maciço
         <select value={alt} onChange={(e) => { const v = Number(e.target.value); up(v ? { sem: false, alt: v } : { sem: true }); }}>
           <option value={0}>Sem rodapé</option>
           {[...new Set([...RODAPE_ALT, alt].filter(Boolean))].sort((x, y) => x - y).map((v) => <option key={v} value={v}>{v} mm de altura</option>)}

@@ -143,6 +143,10 @@ export type CalcCfg = {
   padrao?: Partial<Record<PrecoKey, string>>;
   /** Antigo (tabela por espessura): não é mais usado, o preço sai de Materiais. */
   tabela?: Tabela;
+  /** Módulos criados pela empresa (aparecem na biblioteca do 3D e na lista de módulos). */
+  modelos?: import('./library').ModModelo[];
+  /** Módulos prontos do sistema escondidos da biblioteca (grupo/nome). */
+  ocultos?: string[];
 };
 export const CFG0: CalcCfg = {
   precos: Object.fromEntries(PRECO_KEYS.map((k) => [k, { v: 0 }])) as Record<PrecoKey, Preco>,

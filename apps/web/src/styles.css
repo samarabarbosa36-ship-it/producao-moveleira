@@ -2476,3 +2476,10 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .calc-pux-t td { vertical-align: middle; }
 .calc-pux-t td input:not([type="color"]) { width: 100%; }
 .calc-pux-t td.num { white-space: nowrap; }
+/* Biblioteca de módulos da empresa */
+.calc-bib { border-left: 3px solid var(--accent); padding-left: 8px; margin-bottom: 10px; }
+.calc-bib .calc-mod { margin-top: 4px; }
+.calc-f.calc-bib-g { width: calc(220px * var(--fs)); }
+.calc-f.calc-rod { width: calc(150px * var(--fs)); }
+.calc-f.calc-rod-l { width: auto; white-space: nowrap; }
+.calc-rod-l > span { min-height: calc(32px * var(--fs)); align-items: center; }

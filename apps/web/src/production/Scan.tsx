@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
+import { BigFeedback, BigIcon, EasyHead, type EasyFeedback, type Tone } from '../easy';
 import { ErrorBox } from '../ui';
 import { StageBars } from './StageProgress';
 import CutSheets from './CutSheets';
 
-const STAGES = ['Corte', 'Duplagem', 'Fitagem'];
+/** Etapa, desenho e cor (os mesmos do Início da fábrica). */
+const STAGES: [string, string, Tone][] = [['Corte', 'corte', 'azul'], ['Duplagem', 'duplagem', 'roxo'], ['Fitagem', 'fitagem', 'laranja']];
 const KEY = 'scan.stage';
 
 /** Bip curto: agudo = ok, duplo grave = erro/repetida. */
@@ -29,11 +31,15 @@ export function beep(kind: 'ok' | 'warn' | 'err') {
   } catch { /* sem som */ }
 }
 
-type Feedback = { kind: 'ok' | 'warn' | 'err' | 'choose'; title: string; detail?: string; data?: any; code?: string };
+type Feedback = EasyFeedback & { data?: any; code?: string };
 
 export default function Scan() {
   const { me } = useAuth();
-  const [stage, setStage] = useState(() => localStorage.getItem(KEY) ?? 'Corte');
+  // Os botões do Início da fábrica já abrem na etapa certa (?etapa=Fitagem); sem isso vale a última usada neste computador.
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('etapa') ?? localStorage.getItem(KEY);
+  const [stage, icon, tone] = STAGES.find(([s]) => s === asked) ?? STAGES[0];
+  const setStage = (s: string) => { setFb(null); setParams({ etapa: s }, { replace: true }); };
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [fb, setFb] = useState<Feedback | null>(null);
@@ -106,91 +112,73 @@ export default function Scan() {
     input.current?.focus();
   };
 
-  const HELP: Record<string, string> = {
-    Corte: cutMode === 'chapas' ? 'A CNC marca a chapa inteira como cortada: todas as peças dela ganham o Corte.' : 'Bipe cada peça que saiu da CNC.',
-    Duplagem: 'Bipe as peças que passaram pela duplagem/engrossamento.',
-    Fitagem: 'Bipe as peças que saíram da coladeira de fita.',
-  };
   const header = (
-    <div className="lot-head">
-      <div className="page-head" style={{ marginBottom: 10 }}>
-        <div>
-          <h1>Apontamento</h1>
-          <p className="muted">{HELP[stage] ?? 'Escolha a etapa e bipe a etiqueta da peça.'}</p>
-        </div>
+    <>
+      <EasyHead icon="leitor" tone={tone} title="Apontamento">
         {stage === 'Corte' && (
-          <div className="seg mini" title="No Corte, a CNC marca a chapa inteira; bipar peça por peça continua possível">
-            <button type="button" className={cutMode === 'chapas' ? 'on' : ''} onClick={() => setCutModeSaved('chapas')}>Por chapa</button>
-            <button type="button" className={cutMode === 'bipar' ? 'on' : ''} onClick={() => setCutModeSaved('bipar')}>Bipar peças</button>
+          <div className="ez-pick" role="group" aria-label="Como marcar o corte" title="No Corte, a CNC marca a chapa inteira; bipar peça por peça continua possível">
+            <button type="button" className={cutMode === 'chapas' ? 'on' : ''} aria-pressed={cutMode === 'chapas'} onClick={() => setCutModeSaved('chapas')}><BigIcon name="chapa" />Por chapa</button>
+            <button type="button" className={cutMode === 'bipar' ? 'on' : ''} aria-pressed={cutMode === 'bipar'} onClick={() => setCutModeSaved('bipar')}><BigIcon name="leitor" />Bipar peças</button>
           </div>
         )}
-      </div>
-      <nav className="cm-tabs lot-tabs scan-tabs" aria-label="Etapa">
-        {STAGES.map((s) => <button key={s} type="button" className={stage === s ? 'on' : ''} onClick={() => setStage(s)}>{s}</button>)}
+      </EasyHead>
+      <nav className="ez-stages" aria-label="Etapa">
+        {STAGES.map(([s, i, t]) => <button key={s} type="button" className={`ez-stage t-${t}${stage === s ? ' on' : ''}`} aria-pressed={stage === s} onClick={() => setStage(s)}><BigIcon name={i} />{s}</button>)}
       </nav>
-    </div>
+    </>
   );
   const todayKey = new Date().toDateString();
   const mineToday = recent.filter((s) => s.user.name === me?.name && new Date(s.createdAt).toDateString() === todayKey).length;
   if (stage === 'Corte' && cutMode === 'chapas') return <>{header}<CutSheets /></>;
 
   return (
-    <>
+    <div className={`t-${tone}`}>
       {header}
-      <div className="lot-two scan-two">
-      <div>
-      <div className="panel scan-panel">
-        <form onSubmit={(e) => { e.preventDefault(); send(code); }}>
-          <label className="f">Bipe a etiqueta da peça ({stage})
-            <input ref={input} className="scan-input" value={code} onChange={(e) => setCode(e.target.value)} autoFocus autoComplete="off" inputMode="numeric" placeholder="código de barras da etiqueta" />
-          </label>
-        </form>
-        {fb && (
-          <div className={`scan-fb ${fb.kind}`}>
-            <div className="scan-fb-title">{fb.kind === 'ok' ? '✓ ' : fb.kind === 'err' ? '✕ ' : '! '}{fb.title}</div>
-            {fb.detail && <div>{fb.detail}</div>}
-            {fb.kind === 'choose' && (
-              <div className="row" style={{ marginTop: 8 }}>
-                {fb.data.map((o: any) => <button key={o.lotId} onClick={() => send(fb.code!, o.lotId)}>Lote {o.lotCode}{o.replacement ? ' (reposição)' : ''}</button>)}
-              </div>
-            )}
+      <div className="ez-scan">
+        <div>
+          <form className="ez-scanbox" onSubmit={(e) => { e.preventDefault(); send(code); }}>
+            <BigIcon name="leitor" />
+            <label>Bipe a etiqueta da peça
+              <input ref={input} value={code} onChange={(e) => setCode(e.target.value)} autoFocus autoComplete="off" inputMode="numeric" />
+            </label>
+          </form>
+          {fb && (
+            <BigFeedback fb={fb}>
+              {fb.kind === 'choose' && (
+                <div className="ez-pick">
+                  {fb.data.map((o: any) => <button key={o.lotId} onClick={() => send(fb.code!, o.lotId)}>Lote {o.lotCode}{o.replacement ? ' (reposição)' : ''}</button>)}
+                </div>
+              )}
+            </BigFeedback>
+          )}
+          {progress && (
+            <div className="panel" style={{ marginTop: 16 }}>
+              <div className="spread"><h2 style={{ margin: 0 }}>Lote {progress.lot.code}</h2><Link className="btn" to={`/lotes/${progress.lot.id}`}>Abrir o lote</Link></div>
+              <StageBars progress={progress} />
+            </div>
+          )}
+        </div>
+        <div>
+          <ErrorBox error={err} />
+          <div className="spread" style={{ marginBottom: 10 }}>
+            <h2 style={{ margin: 0 }}>Últimas peças</h2>
+            {recent.length > 0 && <span className="muted">{mineToday} suas hoje, das últimas {recent.length}</span>}
           </div>
-        )}
-        <p className="muted small">Leitor de código de barras: o código entra no campo e o Enter bipa sozinho. Verde = ok; amarelo = já bipada ou fora do esperado; vermelho = não bipou.</p>
-      </div>
-      {progress && (
-        <div className="panel" style={{ marginTop: 16 }}>
-          <div className="spread"><h2 style={{ margin: 0 }}>Lote {progress.lot.code}</h2><Link to={`/lotes/${progress.lot.id}`}>abrir o lote</Link></div>
-          <StageBars progress={progress} />
-        </div>
-      )}
-      </div>
-      <div className="panel">
-        <ErrorBox error={err} />
-        <div className="spread" style={{ marginBottom: 8 }}>
-          <h2 style={{ margin: 0 }}>Últimas bipagens · {stage}</h2>
-          {recent.length > 0 && <span className="small muted">{mineToday} suas hoje, das últimas {recent.length}</span>}
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Hora</th><th>Peça</th><th>Medidas</th><th>Lote</th><th>Quem</th><th></th></tr></thead>
-            <tbody>
-              {recent.map((s) => (
-                <tr key={s.id}>
-                  <td>{new Date(s.createdAt).toLocaleTimeString('pt-BR')}</td>
-                  <td><b>{s.piece.externalId}</b> {s.piece.name}</td>
-                  <td>{fmtMm(s.piece.lengthMm)} × {fmtMm(s.piece.widthMm)}</td>
-                  <td><Link to={`/lotes/${s.lot.id}`}>{s.lot.code}</Link></td>
-                  <td>{s.user.name}</td>
-                  <td>{(s.user.name === me?.name) && <button className="link" onClick={() => undo(s.id)}>desfazer</button>}</td>
-                </tr>
-              ))}
-              {recent.length === 0 && <tr><td colSpan={6} className="muted">Nada bipado nesta etapa ainda.</td></tr>}
-            </tbody>
-          </table>
+          <div className="ez-list">
+            {recent.map((s) => (
+              <div key={s.id} className="ez-item">
+                <span className="ez-check"><BigIcon name="feito" /></span>
+                <div>
+                  <b>{s.piece.externalId} · {s.piece.name}</b>
+                  <div className="muted">{fmtMm(s.piece.lengthMm)} × {fmtMm(s.piece.widthMm)} · <Link to={`/lotes/${s.lot.id}`}>lote {s.lot.code}</Link> · {new Date(s.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · {s.user.name}</div>
+                </div>
+                {s.user.name === me?.name && <button className="ez-undo" onClick={() => undo(s.id)}><BigIcon name="desfazer" />Desfazer</button>}
+              </div>
+            ))}
+            {recent.length === 0 && <div className="ez-empty">Nenhuma peça bipada nesta etapa ainda.</div>}
+          </div>
         </div>
       </div>
-      </div>
-    </>
+    </div>
   );
 }

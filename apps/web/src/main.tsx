@@ -5,6 +5,7 @@ import { AuthProvider } from './auth';
 import App from './App';
 import UploadBar from './UploadBar';
 import './styles.css';
+import './easy.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

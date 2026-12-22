@@ -2564,3 +2564,15 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 }
 .cs-gloss { text-align: center; font-weight: 900; font-size: 16px; padding: 4px; margin: 4px 0; border-radius: 6px; background: #fde68a; color: #111; border: 2px solid #b45309; }
 .cs-gloss.none { background: #fecaca; border-color: #dc2626; }
+/* Desenho de usinagem: pontinhos de referência como no Aspire (Michael 22/12) */
+.cam-anchor { display: grid; grid-template-columns: repeat(3, 18px); grid-template-rows: repeat(3, 18px); gap: 6px; padding: 6px; border: 2px solid #6b7280; border-radius: 4px; width: max-content; height: max-content; }
+.cam-anchor button { width: 18px; height: 18px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid #6b7280; background: #fff; }
+.cam-anchor button.on { background: #7c3aed; border-color: #7c3aed; }
+.cam-pos { display: flex; gap: 10px; align-items: flex-start; }
+.cam-handles rect:first-child { fill: none; stroke: #c026d3; }
+.cam-handles .h { fill: #fff; stroke: #c026d3; cursor: pointer; }
+.cam-handles .h.on { fill: #c026d3; }
+.cam-snap rect { fill: none; stroke: #7c3aed; }
+.cam-snap text { fill: #7c3aed; font-weight: 700; }
+.cam-vec.out { stroke: #dc2626; stroke-dasharray: 6 4; }
+.cam-out { background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; border-radius: 6px; padding: 6px 8px; margin: 6px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }

@@ -47,6 +47,61 @@ function mirrorV(v: CamVector, W: number, L: number, axis: 'x' | 'y'): CamVector
   if (v.kind === 'circle') return { ...v, cx: r3(fx(v.cx)), cy: r3(fy(v.cy)) };
   return { ...v, pts: v.pts.map(([x, y]) => [r3(fx(x)), r3(fy(y))] as Pt) };
 }
+type BBox = { x0: number; y0: number; x1: number; y1: number };
+/** Os 9 pontos de referência (como no Aspire): [ax, ay] com 0 = esquerda/baixo, 0,5 = meio, 1 = direita/cima. */
+export type Anchor = [number, number];
+const ANCHORS: Anchor[] = [[0, 1], [0.5, 1], [1, 1], [0, 0.5], [0.5, 0.5], [1, 0.5], [0, 0], [0.5, 0], [1, 0]];
+const anchorAt = (b: BBox, [ax, ay]: Anchor): Pt => [b.x0 + (b.x1 - b.x0) * ax, b.y0 + (b.y1 - b.y0) * ay];
+function unionBox(vs: CamVector[]): BBox | null {
+  if (!vs.length) return null;
+  const bs = vs.map(bboxOf);
+  return { x0: Math.min(...bs.map((b) => b.x0)), y0: Math.min(...bs.map((b) => b.y0)), x1: Math.max(...bs.map((b) => b.x1)), y1: Math.max(...bs.map((b) => b.y1)) };
+}
+/** Leva o vetor da caixa "from" para a caixa "to" (esticar pelos pontinhos). O círculo continua redondo. */
+function scaleV(v: CamVector, from: BBox, to: BBox): CamVector {
+  const sx = (to.x1 - to.x0) / (from.x1 - from.x0 || 1);
+  const sy = (to.y1 - to.y0) / (from.y1 - from.y0 || 1);
+  const fx = (x: number) => r3(to.x0 + (x - from.x0) * sx);
+  const fy = (y: number) => r3(to.y0 + (y - from.y0) * sy);
+  if (v.kind === 'rect') return { ...v, x: fx(v.x), y: fy(v.y), w: r3(v.w * sx), h: r3(v.h * sy) };
+  if (v.kind === 'circle') {
+    const k = from.x1 - from.x0 === to.x1 - to.x0 ? sy : from.y1 - from.y0 === to.y1 - to.y0 ? sx : Math.min(sx, sy);
+    return { ...v, cx: fx(v.cx), cy: fy(v.cy), d: r3(v.d * k) };
+  }
+  return { ...v, pts: v.pts.map(([x, y]) => [fx(x), fy(y)] as Pt) };
+}
+/** Pontos onde o mouse "gruda": cantos, meios e centro da peça e dos outros vetores, pontas das linhas. */
+function snapTargets(vs: CamVector[], W: number, L: number): { p: Pt; what: string }[] {
+  const out: { p: Pt; what: string }[] = ANCHORS.map((a) => ({ p: anchorAt({ x0: 0, y0: 0, x1: W, y1: L }, a), what: 'peça' }));
+  for (const v of vs) {
+    if (v.kind === 'line') v.pts.forEach((p, i) => { out.push({ p, what: 'ponto' }); const q = v.pts[i + 1]; if (q) out.push({ p: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], what: 'meio' }); });
+    else ANCHORS.forEach((a) => out.push({ p: anchorAt(bboxOf(v), a), what: v.kind === 'circle' && a[0] === 0.5 && a[1] === 0.5 ? 'centro' : 'vetor' }));
+  }
+  return out;
+}
+const outside = (b: BBox, W: number, L: number) => b.x0 < -0.001 || b.y0 < -0.001 || b.x1 > W + 0.001 || b.y1 > L + 0.001;
+/** Quanto andar para a caixa ficar dentro da peça (0 se já está ou se é maior que a peça). */
+function insideShift(b: BBox, W: number, L: number): Pt {
+  const fix = (a0: number, a1: number, max: number) => (a1 - a0 > max ? 0 : a0 < 0 ? -a0 : a1 > max ? max - a1 : 0);
+  return [fix(b.x0, b.x1, W), fix(b.y0, b.y1, L)];
+}
+const sideName = (a: number, axis: 'x' | 'y') => (axis === 'x' ? (a === 0 ? 'da esquerda' : a === 1 ? 'da direita' : 'do meio →') : a === 0 ? 'de baixo' : a === 1 ? 'de cima' : 'do meio ↑');
+/** Ponto da peça igual ao pontinho escolhido + distância para dentro (no meio: + = para a direita / para cima). */
+const fromPiece = (a: Anchor, dx: number, dy: number, W: number, L: number): Pt => [W * a[0] + (a[0] === 1 ? -dx : dx), L * a[1] + (a[1] === 1 ? -dy : dy)];
+const toPieceDist = (a: Anchor, p: Pt, W: number, L: number): Pt => [a[0] === 1 ? W - p[0] : p[0] - W * a[0], a[1] === 1 ? L - p[1] : p[1] - L * a[1]];
+
+/** Seletor dos 9 pontinhos de referência (igual ao "Ponto de inserção" / "Ponto âncora" do Aspire). */
+function AnchorPick({ value, onChange, title }: { value: Anchor; onChange: (a: Anchor) => void; title?: string }) {
+  return (
+    <div className="cam-anchor" role="group" aria-label={title ?? 'Ponto de referência'} title={title}>
+      {ANCHORS.map((a) => (
+        <button key={a.join()} type="button" className={a[0] === value[0] && a[1] === value[1] ? 'on' : ''} onClick={() => onChange(a)}
+          aria-label={`${sideName(a[0], 'x')} ${sideName(a[1], 'y')}`} />
+      ))}
+    </div>
+  );
+}
+
 /** Contorno do vetor para desenhar (SVG path no sistema da peça; o SVG inverte o Y). */
 function vectorD(v: CamVector, L: number) {
   const Y = (y: number) => L - y;
@@ -106,7 +161,11 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
   const [temp, setTemp] = useState<CamVector | null>(null);
   const [linePts, setLinePts] = useState<Pt[]>([]);
   const [cursor, setCursor] = useState<Pt | null>(null);
-  const drag = useRef<{ kind: 'new' | 'move'; start: Pt; last: Pt } | null>(null);
+  const drag = useRef<{ kind: 'new' | 'move' | 'resize'; start: Pt; last: Pt; orig?: CamVector[]; box?: BBox; handle?: Anchor; wasInside?: boolean } | null>(null);
+  const [snapHit, setSnapHit] = useState<{ p: Pt; what: string } | null>(null);
+  const [useSnap, setUseSnap] = useState(true);
+  const [keepInside, setKeepInside] = useState(true);
+  const [posAnchor, setPosAnchor] = useState<Anchor>([0, 0]);
   const svg = useRef<SVGSVGElement>(null);
   const [templates, setTemplates] = useState<{ id: string; name: string; anchorX: string; anchorY: string }[]>([]);
   const [mirrorTpl, setMirrorTpl] = useState(false);
@@ -142,7 +201,29 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
     const q = p.matrixTransform(s.getScreenCTM()!.inverse());
     return [q.x, L - q.y];
   };
-  const snapP = (p: Pt): Pt => [Math.round(p[0] / snap) * snap, Math.round(p[1] / snap) * snap];
+  const gridP = (p: Pt): Pt => [Math.round(p[0] / snap) * snap, Math.round(p[1] / snap) * snap];
+  // Tolerância do "grudar" em mm: ~10 pixels na tela.
+  const pxTol = () => {
+    const m = svg.current?.getScreenCTM();
+    return m && m.a ? 10 / m.a : (Math.max(W, L) + 2 * M) / 80;
+  };
+  const targets = useMemo(() => snapTargets(design.vectors, W, L), [design.vectors, W, L]);
+  /** Ponto do mouse: gruda no ponto de referência mais perto (peça e vetores); senão, anda pela grade. */
+  const snapP = (p: Pt, skip: string[] = []): Pt => {
+    if (useSnap) {
+      const list = skip.length ? snapTargets(design.vectors.filter((v) => !skip.includes(v.id)), W, L) : targets;
+      const tol = pxTol();
+      let best: { p: Pt; what: string; d: number } | null = null;
+      for (const t of list) {
+        const d = Math.hypot(t.p[0] - p[0], t.p[1] - p[1]);
+        if (d < tol && (!best || d < best.d)) best = { ...t, d };
+      }
+      setSnapHit(best ? { p: best.p, what: best.what } : null);
+      if (best) return [r3(best.p[0]), r3(best.p[1])];
+    } else setSnapHit(null);
+    return gridP(p);
+  };
+  const selBox = useMemo(() => unionBox(design.vectors.filter((v) => sel.includes(v.id))), [design.vectors, sel]);
 
   const finishLine = (closed: boolean) => {
     if (linePts.length >= 2) {
@@ -166,8 +247,20 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
       drag.current = { kind: 'new', start: p, last: p };
       return;
     }
+    const tol = pxTol();
+    const orig = design.vectors.filter((v) => sel.includes(v.id));
+    // Pontinhos da seleção: puxar um deles estica (o do outro lado fica parado), o do meio move.
+    if (canEdit && selBox) {
+      const h = ANCHORS.find((a) => { const q = anchorAt(selBox, a); return Math.hypot(q[0] - raw[0], q[1] - raw[1]) < tol; });
+      if (h) {
+        const wasInside = !outside(selBox, W, L);
+        drag.current = h[0] === 0.5 && h[1] === 0.5
+          ? { kind: 'move', start: raw, last: raw, orig, box: selBox, wasInside }
+          : { kind: 'resize', start: raw, last: raw, orig, box: selBox, handle: h, wasInside };
+        return;
+      }
+    }
     // Selecionar: o vetor mais perto do clique (tolerância de alguns pixels).
-    const tol = (Math.max(W, L) + 2 * M) / 150;
     let best: { id: string; d: number } | null = null;
     for (const v of design.vectors) {
       const d = hitDist(v, raw);
@@ -177,29 +270,77 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
       const id = best.id;
       const next = e.shiftKey ? (sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]) : sel.includes(id) ? sel : [id];
       setSel(next);
-      if (canEdit) drag.current = { kind: 'move', start: p, last: p };
+      const o = design.vectors.filter((v) => next.includes(v.id));
+      const box = unionBox(o)!;
+      if (canEdit) drag.current = { kind: 'move', start: raw, last: raw, orig: o, box, wasInside: !outside(box, W, L) };
     } else if (!e.shiftKey) setSel([]);
   };
   const onMove = (e: React.MouseEvent) => {
-    const p = snapP(toPiece(e));
-    setCursor(p);
+    const raw = toPiece(e);
     const d = drag.current;
+    if (d && (d.kind === 'move' || d.kind === 'resize')) { dragTo(d, raw); return; }
+    const p = mode === 'sel' ? gridP(raw) : snapP(raw);
+    if (mode === 'sel') setSnapHit(null);
+    setCursor(p);
     if (!d) return;
     if (d.kind === 'new') {
       if (mode === 'rect') setTemp({ id: 'tmp', kind: 'rect', x: Math.min(d.start[0], p[0]), y: Math.min(d.start[1], p[1]), w: Math.abs(p[0] - d.start[0]), h: Math.abs(p[1] - d.start[1]) });
       if (mode === 'circle') setTemp({ id: 'tmp', kind: 'circle', cx: d.start[0], cy: d.start[1], d: r3(2 * Math.hypot(p[0] - d.start[0], p[1] - d.start[1])) });
       return;
     }
-    const dx = p[0] - d.last[0], dy = p[1] - d.last[1];
-    if (dx || dy) {
-      setDesign((cur) => ({ ...cur, vectors: cur.vectors.map((v) => (sel.includes(v.id) ? moveV(v, dx, dy) : v)) }));
+  };
+  /** Arrastar a seleção (ou esticar por um pontinho): os pontinhos dela grudam nos pontos da peça e dos outros vetores. */
+  const dragTo = (d: NonNullable<typeof drag.current>, raw: Pt) => {
+    const orig = d.orig ?? [];
+    const box = d.box!;
+    const ids = orig.map((v) => v.id);
+    const tol = pxTol();
+    const others = useSnap ? snapTargets(design.vectors.filter((v) => !ids.includes(v.id)), W, L) : [];
+    if (d.kind === 'move') {
+      let dx = raw[0] - d.start[0], dy = raw[1] - d.start[1];
+      let hit: { p: Pt; what: string } | null = null;
+      let bestD = tol;
+      for (const a of ANCHORS) {
+        const q = anchorAt(box, a);
+        for (const t of others) {
+          const dd = Math.hypot(t.p[0] - (q[0] + dx), t.p[1] - (q[1] + dy));
+          if (dd < bestD) { bestD = dd; hit = t; dx = t.p[0] - q[0]; dy = t.p[1] - q[1]; }
+        }
+      }
+      if (!hit) { dx = Math.round(dx / snap) * snap; dy = Math.round(dy / snap) * snap; }
+      // Não deixa sair da peça (se já estava dentro).
+      if (keepInside && d.wasInside) {
+        const [fx, fy] = insideShift({ x0: box.x0 + dx, y0: box.y0 + dy, x1: box.x1 + dx, y1: box.y1 + dy }, W, L);
+        dx += fx; dy += fy;
+      }
+      setSnapHit(hit);
+      setCursor(anchorAt({ x0: box.x0 + dx, y0: box.y0 + dy, x1: box.x1 + dx, y1: box.y1 + dy }, posAnchor));
+      const moved = new Map(orig.map((v) => [v.id, moveV(v, dx, dy)]));
+      setDesign((cur) => ({ ...cur, vectors: cur.vectors.map((v) => moved.get(v.id) ?? v) }));
       setDirty(true);
-      d.last = p;
+      return;
     }
+    // Esticar: o pontinho puxado vai até o mouse (grudando); o pontinho do lado oposto fica parado.
+    const h = d.handle!;
+    let p = raw;
+    let hit: { p: Pt; what: string } | null = null;
+    let bestD = tol;
+    for (const t of others) { const dd = Math.hypot(t.p[0] - raw[0], t.p[1] - raw[1]); if (dd < bestD) { bestD = dd; hit = t; } }
+    p = hit ? hit.p : gridP(raw);
+    if (keepInside && d.wasInside) p = [Math.max(0, Math.min(W, p[0])), Math.max(0, Math.min(L, p[1]))];
+    const nb = { ...box };
+    if (h[0] === 0) nb.x0 = Math.min(p[0], box.x1 - 1); else if (h[0] === 1) nb.x1 = Math.max(p[0], box.x0 + 1);
+    if (h[1] === 0) nb.y0 = Math.min(p[1], box.y1 - 1); else if (h[1] === 1) nb.y1 = Math.max(p[1], box.y0 + 1);
+    setSnapHit(hit);
+    setCursor(p);
+    const scaled = new Map(orig.map((v) => [v.id, scaleV(v, box, nb)]));
+    setDesign((cur) => ({ ...cur, vectors: cur.vectors.map((v) => scaled.get(v.id) ?? v) }));
+    setDirty(true);
   };
   const onUp = () => {
     const d = drag.current;
     drag.current = null;
+    setSnapHit(null);
     if (d?.kind === 'new' && temp) {
       const ok = temp.kind === 'rect' ? temp.w >= 1 && temp.h >= 1 : temp.kind === 'circle' ? temp.d >= 1 : false;
       if (ok) {
@@ -217,11 +358,42 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
       if (typing) return;
       if (e.key === 'Enter' && mode === 'line') finishLine(false);
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel.length && canEdit) removeSel();
+      // Setas andam a seleção pela grade (Shift = 10 vezes).
+      const arrows: Record<string, Pt> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+      if (arrows[e.key] && sel.length && canEdit) {
+        e.preventDefault();
+        const k = snap * (e.shiftKey ? 10 : 1);
+        moveSelBy(arrows[e.key][0] * k, arrows[e.key][1] * k);
+      }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   });
 
+  const moveSelBy = (dx: number, dy: number) => {
+    if (!selBox) return;
+    if (keepInside && !outside(selBox, W, L)) {
+      const [fx, fy] = insideShift({ x0: selBox.x0 + dx, y0: selBox.y0 + dy, x1: selBox.x1 + dx, y1: selBox.y1 + dy }, W, L);
+      dx += fx; dy += fy;
+    }
+    if (dx || dy) update({ ...design, vectors: design.vectors.map((v) => (sel.includes(v.id) ? moveV(v, dx, dy) : v)) });
+  };
+  /** Põe o pontinho escolhido da seleção na posição (medida a partir do mesmo ponto da peça). */
+  const placeSel = (a: Anchor, dist: Pt) => {
+    if (!selBox) return;
+    const cur = anchorAt(selBox, a);
+    const want = fromPiece(a, dist[0], dist[1], W, L);
+    const dx = r3(want[0] - cur[0]), dy = r3(want[1] - cur[1]);
+    if (dx || dy) update({ ...design, vectors: design.vectors.map((v) => (sel.includes(v.id) ? moveV(v, dx, dy) : v)) });
+  };
+  const outIds = design.vectors.filter((v) => outside(bboxOf(v), W, L)).map((v) => v.id);
+  const bringInside = () => {
+    update({ ...design, vectors: design.vectors.map((v) => {
+      if (!outIds.includes(v.id)) return v;
+      const [dx, dy] = insideShift(bboxOf(v), W, L);
+      return dx || dy ? moveV(v, dx, dy) : v;
+    }) });
+  };
   const removeSel = () => {
     update({
       vectors: design.vectors.filter((v) => !sel.includes(v.id)),
@@ -359,6 +531,8 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
           <button title="Cópia espelhada baixo ↕ cima" disabled={!sel.length || !canEdit} onClick={() => mirrorCopy('y')}>⇵+</button>
           <button title="Apagar (Delete)" disabled={!sel.length || !canEdit} onClick={removeSel}>🗑</button>
           <hr />
+          <button className={useSnap ? 'on' : ''} title="Grudar nos pontos: cantos, meios e centro da peça e dos vetores" onClick={() => setUseSnap(!useSnap)}>🧲</button>
+          <button className={keepInside ? 'on' : ''} title="Não deixar o desenho sair da peça ao arrastar" onClick={() => setKeepInside(!keepInside)}>⛶</button>
           <label className="small" title="Grade: o mouse anda de tanto em tanto">grade
             <select value={snap} onChange={(e) => setSnap(Number(e.target.value))} style={{ width: 56 }}>
               {[0.5, 1, 5, 10].map((n) => <option key={n} value={n}>{fmt(n)}</option>)}
@@ -377,8 +551,27 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
               : <polyline key={`${p.id}p${i}`} points={path.map(([x, y]) => `${x},${L - y}`).join(' ')} className="cam-cut" style={{ stroke: colorOf.get(p.id), strokeWidth: p.tool!.diameterMm }} />))}
             {preview.map((p) => p.paths.map((path, i) => path.length > 1 && <polyline key={`${p.id}l${i}`} points={path.map(([x, y]) => `${x},${L - y}`).join(' ')} className="cam-path" style={{ stroke: colorOf.get(p.id), strokeWidth: stroke }} />))}
             {design.vectors.map((v) => (
-              <path key={v.id} d={vectorD(v, L)} className={sel.includes(v.id) ? 'cam-vec on' : 'cam-vec'} strokeWidth={stroke * (sel.includes(v.id) ? 2.2 : 1.4)} />
+              <path key={v.id} d={vectorD(v, L)} className={`cam-vec${sel.includes(v.id) ? ' on' : ''}${outIds.includes(v.id) ? ' out' : ''}`} strokeWidth={stroke * (sel.includes(v.id) ? 2.2 : 1.4)} />
             ))}
+            {selBox && mode === 'sel' && (
+              <g className="cam-handles">
+                <rect x={selBox.x0} y={L - selBox.y1} width={selBox.x1 - selBox.x0} height={selBox.y1 - selBox.y0} strokeWidth={stroke} strokeDasharray={`${stroke * 4} ${stroke * 3}`} />
+                {ANCHORS.map((a) => {
+                  const [x, y] = anchorAt(selBox, a);
+                  const c = a[0] === 0.5 && a[1] === 0.5;
+                  const on = a[0] === posAnchor[0] && a[1] === posAnchor[1];
+                  return c
+                    ? <rect key={a.join()} x={x - stroke * 3} y={L - y - stroke * 3} width={stroke * 6} height={stroke * 6} className={on ? 'h on' : 'h'} strokeWidth={stroke} />
+                    : <circle key={a.join()} cx={x} cy={L - y} r={stroke * 3.5} className={on ? 'h on' : 'h'} strokeWidth={stroke} />;
+                })}
+              </g>
+            )}
+            {snapHit && (
+              <g className="cam-snap">
+                <rect x={snapHit.p[0] - stroke * 5} y={L - snapHit.p[1] - stroke * 5} width={stroke * 10} height={stroke * 10} strokeWidth={stroke * 1.2} />
+                <text x={snapHit.p[0] + stroke * 8} y={L - snapHit.p[1] - stroke * 8} fontSize={stroke * 11}>{`X ${fmt(snapHit.p[0])} Y ${fmt(snapHit.p[1])}`}</text>
+              </g>
+            )}
             {temp && <path d={vectorD(temp, L)} className="cam-vec on" strokeWidth={stroke * 2} />}
             {linePts.length > 0 && <polyline points={[...linePts, ...(cursor ? [cursor] : [])].map(([x, y]) => `${x},${L - y}`).join(' ')} className="cam-vec on" strokeWidth={stroke * 2} fill="none" />}
           </svg>
@@ -386,6 +579,7 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
             {cursor ? `X ${fmt(cursor[0])}  Y ${fmt(cursor[1])} mm` : ' '}
             {temp?.kind === 'rect' && ` · ${fmt(temp.w)} × ${fmt(temp.h)}`}
             {temp?.kind === 'circle' && ` · Ø ${fmt(temp.d)}`}
+            {snapHit && <b style={{ marginLeft: 10, color: '#7c3aed' }}>● grudou no {snapHit.what === 'peça' ? 'ponto da peça' : snapHit.what === 'centro' ? 'centro do círculo' : snapHit.what === 'meio' ? 'meio da linha' : snapHit.what === 'ponto' ? 'ponto da linha' : 'ponto do vetor'}</b>}
             <label style={{ marginLeft: 16 }}><input type="checkbox" checked={showCut} onChange={(e) => setShowCut(e.target.checked)} /> mostrar a largura da ferramenta</label>
           </div>
         </div>
@@ -395,6 +589,19 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
               <h4>Criar {mode === 'rect' ? 'retângulo' : mode === 'circle' ? 'círculo' : 'linha'} com medidas</h4>
               <CreateForm mode={mode} W={W} L={L} onCreate={(v) => { update({ ...design, vectors: [...design.vectors, v] }); setSel([v.id]); }} />
               <p className="muted small">Ou desenhe com o mouse na peça e acerte as medidas depois.</p>
+            </section>
+          )}
+          {outIds.length > 0 && (
+            <div className="cam-out">
+              ⚠ {outIds.length === 1 ? '1 vetor está' : `${outIds.length} vetores estão`} saindo da peça (em vermelho).
+              {canEdit && <button className="primary" onClick={bringInside}>Trazer para dentro</button>}
+              <button className="link" onClick={() => setSel(outIds)}>mostrar</button>
+            </div>
+          )}
+          {selBox && (
+            <section>
+              <h4>Posição {sel.length > 1 ? `(${sel.length} vetores juntos)` : ''}</h4>
+              <PositionBox box={selBox} anchor={posAnchor} setAnchor={setPosAnchor} W={W} L={L} disabled={!canEdit} place={placeSel} />
             </section>
           )}
           <section>
@@ -463,34 +670,73 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
   );
 }
 
+/**
+ * Painel "Posição" (o "Mover seleção" do Aspire): escolhe um dos 9 pontinhos da seleção e digita a distância dele
+ * até o mesmo ponto da peça. Ex.: pontinho de cima à direita, 0 e 0 = encostado no canto de cima à direita.
+ */
+function PositionBox({ box, anchor, setAnchor, W, L, disabled, place }: {
+  box: BBox; anchor: Anchor; setAnchor: (a: Anchor) => void; W: number; L: number; disabled: boolean; place: (a: Anchor, d: Pt) => void;
+}) {
+  const [dx, dy] = toPieceDist(anchor, anchorAt(box, anchor), W, L).map(r3) as Pt;
+  return (
+    <div className="cam-pos small">
+      <AnchorPick value={anchor} onChange={setAnchor} title="Ponto de referência da seleção" />
+      <div className="cam-props" style={{ flex: 1 }}>
+        <label>{sideName(anchor[0], 'x')} <Num value={dx} disabled={disabled} onChange={(n) => n !== undefined && place(anchor, [n, dy])} /></label>
+        <label>{sideName(anchor[1], 'y')} <Num value={dy} disabled={disabled} onChange={(n) => n !== undefined && place(anchor, [dx, n])} /></label>
+        {!disabled && <button onClick={() => place(anchor, [0, 0])} title="Leva o pontinho escolhido até o mesmo ponto da peça">Encostar no ponto da peça</button>}
+        <div className="muted">Tamanho {fmt(box.x1 - box.x0)} × {fmt(box.y1 - box.y0)} mm</div>
+      </div>
+    </div>
+  );
+}
+
 /** Criar o vetor digitando as medidas (como no Aspire), em vez de desenhar com o mouse. */
 function CreateForm({ mode, W, L, onCreate }: { mode: Mode; W: number; L: number; onCreate: (v: CamVector) => void }) {
-  const [r, setR] = useState({ w: 40, h: 100, x: 0, y: 0, rad: 0, fromX: 'esquerda' as 'esquerda' | 'direita', fromY: 'baixo' as 'baixo' | 'cima' });
+  const [r, setR] = useState({ w: 40, h: 100, x: 0, y: 0, rad: 0 });
   const [c, setC] = useState({ d: 35, x: 100, y: 100 });
+  const [a, setA] = useState<Anchor>([0, 0]);
+  const [ca, setCa] = useState<Anchor>([0.5, 0.5]);
   const [ln, setLn] = useState<{ x: number; y: number; segs: { len: number; ang: number }[]; closed: boolean }>({ x: 0, y: 0, segs: [{ len: 100, ang: 0 }], closed: false });
   if (mode === 'rect') {
-    const x = r.fromX === 'esquerda' ? r.x : W - r.x - r.w;
-    const y = r.fromY === 'baixo' ? r.y : L - r.y - r.h;
+    const [px, py] = fromPiece(a, r.x, r.y, W, L);
+    const x = px - r.w * a[0], y = py - r.h * a[1];
+    const out = outside({ x0: x, y0: y, x1: x + r.w, y1: y + r.h }, W, L);
     return (
       <div className="cam-props small">
         <label>largura (X) <Num value={r.w} onChange={(n) => n && setR({ ...r, w: n })} /></label>
         <label>altura (Y) <Num value={r.h} onChange={(n) => n && setR({ ...r, h: n })} /></label>
         <label>canto arredondado <Num value={r.rad} onChange={(n) => setR({ ...r, rad: n ?? 0 })} /></label>
-        <label>distância <select value={r.fromX} onChange={(e) => setR({ ...r, fromX: e.target.value as 'esquerda' })} style={{ width: 'auto' }}><option value="esquerda">da esquerda</option><option value="direita">da direita</option></select>
-          <Num value={r.x} onChange={(n) => setR({ ...r, x: n ?? 0 })} /></label>
-        <label>distância <select value={r.fromY} onChange={(e) => setR({ ...r, fromY: e.target.value as 'baixo' })} style={{ width: 'auto' }}><option value="baixo">de baixo</option><option value="cima">de cima</option></select>
-          <Num value={r.y} onChange={(n) => setR({ ...r, y: n ?? 0 })} /></label>
+        <div className="cam-pos">
+          <AnchorPick value={a} onChange={setA} title="Ponto de inserção: qual pontinho do retângulo fica na posição" />
+          <div className="cam-props" style={{ flex: 1 }}>
+            <div className="muted">Ponto de inserção · distância até o mesmo ponto da peça</div>
+            <label>{sideName(a[0], 'x')} <Num value={r.x} onChange={(n) => setR({ ...r, x: n ?? 0 })} /></label>
+            <label>{sideName(a[1], 'y')} <Num value={r.y} onChange={(n) => setR({ ...r, y: n ?? 0 })} /></label>
+          </div>
+        </div>
+        {out && <div className="cam-out">⚠ Assim o retângulo sai da peça.</div>}
         <button className="primary" onClick={() => onCreate({ id: newId(), kind: 'rect', x: r3(x), y: r3(y), w: r.w, h: r.h, ...(r.rad ? { r: r.rad } : {}) })}>Criar retângulo</button>
       </div>
     );
   }
   if (mode === 'circle') {
+    const [px, py] = fromPiece(ca, c.x, c.y, W, L);
+    const cx = r3(px + c.d / 2 - c.d * ca[0]), cy = r3(py + c.d / 2 - c.d * ca[1]);
+    const out = outside({ x0: cx - c.d / 2, y0: cy - c.d / 2, x1: cx + c.d / 2, y1: cy + c.d / 2 }, W, L);
     return (
       <div className="cam-props small">
         <label>diâmetro <Num value={c.d} onChange={(n) => n && setC({ ...c, d: n })} /></label>
-        <label>centro: da esquerda <Num value={c.x} onChange={(n) => setC({ ...c, x: n ?? 0 })} /></label>
-        <label>centro: de baixo <Num value={c.y} onChange={(n) => setC({ ...c, y: n ?? 0 })} /></label>
-        <button className="primary" onClick={() => onCreate({ id: newId(), kind: 'circle', cx: c.x, cy: c.y, d: c.d })}>Criar círculo</button>
+        <div className="cam-pos">
+          <AnchorPick value={ca} onChange={setCa} title="Ponto de inserção: o centro ou um lado do círculo" />
+          <div className="cam-props" style={{ flex: 1 }}>
+            <div className="muted">Ponto de inserção · distância até o mesmo ponto da peça</div>
+            <label>{sideName(ca[0], 'x')} <Num value={c.x} onChange={(n) => setC({ ...c, x: n ?? 0 })} /></label>
+            <label>{sideName(ca[1], 'y')} <Num value={c.y} onChange={(n) => setC({ ...c, y: n ?? 0 })} /></label>
+          </div>
+        </div>
+        {out && <div className="cam-out">⚠ Assim o círculo sai da peça.</div>}
+        <button className="primary" onClick={() => onCreate({ id: newId(), kind: 'circle', cx, cy, d: c.d })}>Criar círculo</button>
       </div>
     );
   }

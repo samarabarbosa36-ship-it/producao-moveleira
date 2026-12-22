@@ -87,7 +87,14 @@ export interface GcodeSettings extends CavaSettings {
   // Comprimento de corte da fresa fina (até 7 mm) quando o nome dela não diz ("Fresa 6x20mm" = 20). Material mais
   // grosso que isso não é cortado: o corpo da fresa encostaria no material e ela quebraria.
   toolCutLengthMm: number;
+  // 1 = a chapa toda em duas passadas: primeiro tudo até a pele (skinZ), só depois o fundo. Nada se solta enquanto a
+  // fresa ainda corta a espessura inteira (22/12: um pedaço de MDF solto ao lado da linha quebrou a fresa de 6 mm).
+  // 0 = como o Lacut (só as peças pequenas em duas passadas). Na fábrica o padrão é 1 (settingsFrom).
+  skinAll: number;
 }
+
+/** Diferenças da fábrica em relação ao Lacut, quando nada foi salvo na configuração. */
+const FACTORY_DEFAULTS = { skinAll: 1 };
 
 export const LACUT_DEFAULTS: GcodeSettings = {
   safeZ: 50,
@@ -114,12 +121,13 @@ export const LACUT_DEFAULTS: GcodeSettings = {
   optimizeOrder: 0,
   leftoverCut: 1,
   toolCutLengthMm: 20,
+  skinAll: 0,
   ...CAVA_DEFAULTS,
 };
 
 /** Junta o que estiver salvo em machine.machining.gcode com os padrões do Lacut. */
 export function settingsFrom(saved: unknown, machineAxisY?: number | null): GcodeSettings {
-  const s: GcodeSettings = { ...LACUT_DEFAULTS, ...(machineAxisY ? { parkY: machineAxisY } : {}) };
+  const s: GcodeSettings = { ...LACUT_DEFAULTS, ...FACTORY_DEFAULTS, ...(machineAxisY ? { parkY: machineAxisY } : {}) };
   if (saved && typeof saved === 'object') {
     for (const [k, v] of Object.entries(saved as Record<string, unknown>)) {
       if (k in s && typeof v === 'number' && Number.isFinite(v)) (s as unknown as Record<string, number>)[k] = v;
@@ -1037,6 +1045,23 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
   }
   // 3) Contornos ("Usinagem linha"), antes de soltar as peças: começo mais próximo primeiro. Caminho aberto pode
   // ser feito nos dois sentidos (o Lacut também inverte).
+  // Duas passadas na chapa toda: a pele tem de sobrar no fundo (material fino demais corta como antes).
+  const skinAll = !!s.skinAll && !!router && s.skinZ > s.cutZ && s.skinZ < sheetT / 2;
+  // Contorno passante com a fresa de corte: aqui só até a pele; o fundo sai junto com o acabamento das peças.
+  const throughLater = (c: Contour, tl: GcodeTool) => skinAll && tl.number === router!.number && c.z < s.skinZ - EPS && rects.length > 0;
+  const lineFinish: Contour[] = [];
+  const contourJobs = (group: Contour[], zOf: (c: Contour) => number, done: (c: Contour) => void) =>
+    group.map((c): Job => {
+      if (c.closed) {
+        const loop = makeLoop(c.path, s.rampLengthMm);
+        return [{ start: loop.start, end: loop.path[0], run: () => (cutLoop(w, loop, zApproachAll, zOf(c), s.cutFeed, s), done(c)) }];
+      }
+      return [c.path, [...c.path].reverse()].map((path) => ({
+        start: openRamp(path, s.rampLengthMm).start,
+        end: path[path.length - 1],
+        run: () => (cutOpen(w, path, zApproachAll, zOf(c), s.cutFeed, s), done(c)),
+      }));
+    });
   const lineGroups: [GcodeTool, Contour[]][] = [];
   if (contourTool && lines.some((c) => !c.tool)) lineGroups.push([contourTool, lines.filter((c) => !c.tool)]);
   for (const tl of [...new Set(lines.filter((c) => c.tool).map((c) => c.tool!))]) lineGroups.push([tl, lines.filter((c) => c.tool === tl)]);
@@ -1044,18 +1069,8 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
     if (!tl.rpm) errors.push(`A fresa "${tl.name}" está sem rotação (RPM) cadastrada.`);
     w.raw(tl === contourTool ? '(#### Usinagem linha ####)' : `(#### Usinagem linha ${tl.name} ####)`);
     useTool(tl, true, tl.number === router?.number);
-    const jobs: Job[] = group.map((c): Job => {
-      const done = () => stats.contours++;
-      if (c.closed) {
-        const loop = makeLoop(c.path, s.rampLengthMm);
-        return [{ start: loop.start, end: loop.path[0], run: () => (cutLoop(w, loop, zApproachAll, c.z, s.cutFeed, s), done()) }];
-      }
-      return [c.path, [...c.path].reverse()].map((path) => ({
-        start: openRamp(path, s.rampLengthMm).start,
-        end: path[path.length - 1],
-        run: () => (cutOpen(w, path, zApproachAll, c.z, s.cutFeed, s), done()),
-      }));
-    });
+    lineFinish.push(...group.filter((c) => throughLater(c, tl)));
+    const jobs = contourJobs(group, (c) => (throughLater(c, tl) ? s.skinZ : c.z), () => stats.contours++);
     runJobs(jobs, w, !!s.optimizeOrder);
   }
   // 3b) Puxador cava: desbaste (T16) de todas as cavas, depois acabamento (T5), antes de soltar as peças.
@@ -1207,10 +1222,20 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       useTool(router, true);
       const loops = smalls.map((x) => makeLoop(x.path ?? sharpContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
       for (const loop of orderItems(loops, (l) => l.start, (l) => l.path[0], w.pos(), !!s.optimizeOrder)) cutLoop(w, loop, zApproachAll, s.skinZ, s.smallSkinFeed, s);
+    }
+    const finishSmalls = () => {
+      if (lineFinish.length) {
+        w.raw('(#### Usinagem linha final ####)');
+        useTool(router, true);
+        runJobs(contourJobs(lineFinish, (c) => c.z, () => undefined), w, !!s.optimizeOrder);
+      }
+      if (!smalls.length) return;
       w.raw('(#### Corte Small ####)');
+      useTool(router, true);
       const fin = smalls.map((x) => makeLoop(x.path ?? roundContour(x.x0, x.y0, x.x1, x.y1, r), s.rampLengthMm));
       for (const loop of orderItems(fin, (l) => l.start, (l) => l.path[0], w.pos(), !!s.optimizeOrder)) cutLoop(w, loop, zApproachAll, s.cutZ, s.smallCutFeed, s);
-    }
+    };
+    if (!skinAll) finishSmalls();
     // 5) Retalhos e sobras: no tamanho do plano (fresa por fora, como as peças), para sair da mesa prontos para
     //    guardar. Com leftoverCut, o resto da sobra também vira retângulos (sem L). Os que encostariam numa peça
     //    não são cortados.
@@ -1240,8 +1265,9 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
 
     // 6) Peças grandes (e retalhos/sobras).
     const bigs = rects.filter((x) => !x.small);
-    if (bigs.length || offRects.length) {
-      w.raw('(#### Corte ####)');
+    const cutBigs = (title: string, z: number, last: boolean) => {
+      if (!bigs.length && !offRects.length) return;
+      w.raw(`(#### ${title} ####)`);
       useTool(router, true);
       // Peças a uma fresa de distância uma da outra: a linha entre elas é cortada uma vez só (corte único).
       // Os retalhos e sobras entram no mesmo desenho: a linha que separa a sobra da peça também é cortada uma vez.
@@ -1251,29 +1277,35 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
       const inShared = new Set(shared.flat().map((i) => plain[i]));
       const own = [...bigs, ...offRects].filter((x) => !inShared.has(x));
       const loops = own.map((x) => makeLoop(x.path ?? (offRects.includes(x) ? roundContour(x.x0, x.y0, x.x1, x.y1, r) : sharpContour(x.x0, x.y0, x.x1, x.y1, r)), s.rampLengthMm));
-      const jobs: Job[] = loops.map((loop) => [{ start: loop.start, end: loop.path[0], run: () => cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s) }]);
+      const jobs: Job[] = loops.map((loop) => [{ start: loop.start, end: loop.path[0], run: () => cutLoop(w, loop, zApproachAll, z, s.cutFeed, s) }]);
       for (const g of shared) {
         const mine = new Set(g);
         const gsegs = segs.filter((sg) => [...sg.rects].some((i) => mine.has(i)));
-        stats.commonLines++; // grupos de peças com corte único
-        stats.commonPieces += g.filter((i) => !offRects.includes(plain[i])).length;
+        if (last) stats.commonLines++; // grupos de peças com corte único
+        if (last) stats.commonPieces += g.filter((i) => !offRects.includes(plain[i])).length;
         for (const path of coverPaths(gsegs, w.pos())) {
           // Pedacinho menor que 1 mm: as linhas que chegam nas duas pontas já tiram esse material.
           if (pathLength(path) < 1) continue;
           const closed = path.length > 2 && same(path[0], path[path.length - 1]);
           if (closed) {
             const loop = makeLoop(path, s.rampLengthMm);
-            jobs.push([{ start: loop.start, end: loop.path[0], run: () => cutLoop(w, loop, zApproachAll, s.cutZ, s.cutFeed, s) }]);
+            jobs.push([{ start: loop.start, end: loop.path[0], run: () => cutLoop(w, loop, zApproachAll, z, s.cutFeed, s) }]);
           } else {
             jobs.push([path, [...path].reverse()].map((pp) => ({
               start: openRamp(pp, s.rampLengthMm).start, end: pp[pp.length - 1],
-              run: () => cutOpen(w, pp, zApproachAll, s.cutZ, s.cutFeed, s),
+              run: () => cutOpen(w, pp, zApproachAll, z, s.cutFeed, s),
             })));
           }
         }
       }
       runJobs(jobs, w, !!s.optimizeOrder);
+    };
+    // Pequenas e grandes até a pele, depois o fundo: os pedaços de sobra só se soltam com a fresa já sem carga.
+    if (skinAll) {
+      cutBigs('Corte P1', s.skinZ, false);
+      finishSmalls();
     }
+    cutBigs('Corte', s.cutZ, true);
   }
 
   w.raw(`G0 X${s.parkX.toFixed(1)} Y${s.parkY.toFixed(1)}`);

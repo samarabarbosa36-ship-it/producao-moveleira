@@ -1,4 +1,4 @@
-import { GcodeMachine, GcodePlacement, generateSheetGcode, LACUT_DEFAULTS, steepEntries, toolCutLength } from './gcode';
+import { GcodeMachine, GcodePlacement, generateSheetGcode, LACUT_DEFAULTS, settingsFrom, steepEntries, toolCutLength } from './gcode';
 import { simulateGcode } from './gcode-sim';
 
 /** Proteção da fresa de 6 mm (22/12: quebrou na fábrica). A fresa nunca desce quase reta num corte. */
@@ -120,5 +120,27 @@ describe('Proteção da fresa', () => {
     const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl('3.9', 1023, 162, 603, 73, 15, machining)] }, { ...M, contourTool: T9, tools: [T1, T9] });
     expect(r.errors).toEqual([]);
     expect(r.stats.contours).toBe(1);
+  });
+
+  it('duas passadas na chapa toda: nada vai ao fundo antes de tudo estar cortado até a pele', () => {
+    const S = settingsFrom(null);
+    expect(S.skinAll).toBe(1);
+    expect(settingsFrom({ skinAll: 0 }).skinAll).toBe(0);
+    const cut = { A: [contour([[100, 0], [100, 100], [200, 100], [200, 0]])] }; // recorte passante que solta um pedaço
+    const placements = [pl('g', 10, 10, 800, 500, 15, cut), pl('h', 10, 516, 800, 500), pl('p', 10, 1022, 450, 65), pl('q', 10, 1093, 450, 65)];
+    const sheet = { marginMm: 10, kerfMm: 6, placements, lengthMm: 2750, widthMm: 1840 };
+    const r = generateSheetGcode(sheet, M, S);
+    expect(r.errors).toEqual([]);
+    const { moves, summary } = simulateGcode(r.lines);
+    expect(summary.blocks.map((b) => b.name)).toEqual(['Usinagem linha', 'Corte Small P1', 'Corte P1', 'Usinagem linha final', 'Corte Small', 'Corte']);
+    const firstThrough = moves.findIndex((m) => m.b[2] < 1);
+    const deepAfter = moves.slice(firstThrough).filter((m) => m.k === 'cut' && m.b[2] > 0.5);
+    expect(deepAfter).toEqual([]);
+    // O corte no fundo é o mesmo do jeito do Lacut.
+    const bottom = (lines: string[]) => simulateGcode(lines).moves.filter((m) => m.k === 'cut' && m.b[2] < 0).reduce((t, m) => t + Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]), 0);
+    expect(bottom(r.lines)).toBeCloseTo(bottom(generateSheetGcode(sheet, M, LACUT_DEFAULTS).lines), 0);
+    // Contagens não dobram.
+    const { stats } = generateSheetGcode(sheet, M, LACUT_DEFAULTS);
+    expect(r.stats).toEqual(stats);
   });
 });

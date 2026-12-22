@@ -13,6 +13,8 @@ import { Doc, fd, fromItems, INT0, Item, nDoc, nIt, nVer, Options, Pag, plain, R
 import { ItemCard, PayEditor } from './Parts';
 import { Head, Proposal } from './Proposal';
 import { Settings } from './Settings';
+import { Visual } from './Visual';
+import { lookOf } from './look';
 import { Contract, CtPatch } from './Contract';
 import { Accessories } from './Accessories';
 import { AddDocModal } from '../../board/CardPortal';
@@ -20,11 +22,7 @@ import type { Template } from './contratoModel';
 import { Calculator } from '../calc/Calculator';
 import { withCfg } from '../calc/calcModel';
 import { useImgUrls } from '../calc/Images';
-import '@fontsource/raleway/300.css';
-import '@fontsource/raleway/400.css';
-import '@fontsource/raleway/500.css';
-import '@fontsource/raleway/700.css';
-import '@fontsource/marcellus-sc/400.css';
+import './fonts';
 
 const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 const fmtTel = (p: string | null | undefined) => (p ? p.replace(/^55(\d{2})(\d)(\d{4})(\d{4})$/, '($1) $2 $3-$4').replace(/^55(\d{2})(\d{4})(\d{4})$/, '($1) $2-$3') : '');
@@ -55,6 +53,7 @@ export default function QuoteMd() {
   const [toast, setToast] = useState<string | null>(null);
   const [view, setView] = useState<'ed' | 'pv'>('ed');
   const [settings, setSettings] = useState(false);
+  const [visual, setVisual] = useState(false);
   const [dina, setDina] = useState(false);
   const [decide, setDecide] = useState<boolean | null>(null);
   const [busy, setBusy] = useState('');
@@ -168,6 +167,7 @@ export default function QuoteMd() {
   const v = d.vers[d.av];
   const c = cfg.data!.company;
   const head: Head = { name: c.name, lines: [c.address, c.city, c.phone].filter(Boolean) };
+  const look = lookOf(o, c.name);
   const setDoc = (p: Partial<Doc>) => touch({ ...d, ...p });
   const setV = (p: Partial<typeof v>) => touch({ ...d, vers: d.vers.map((x, k) => (k === d.av ? { ...x, ...p } : x)) });
   const setItems = (items: Item[]) => setV({ items });
@@ -199,14 +199,15 @@ export default function QuoteMd() {
         <span className="mdq-st">{st === 'saving' ? 'Salvando…' : st === 'dirty' ? 'Alterado…' : st === 'err' ? 'Não salvou' : editable ? 'Salvo' : ''}</span>
         <span className="mdq-sp" />
         <span className="mdq-seg"><button className={view === 'ed' ? 'on' : ''} onClick={() => setView('ed')}>✏️ Editar</button><button className={view === 'pv' ? 'on' : ''} onClick={() => setView('pv')}>Prévia</button></span>
+        {manage && <button onClick={() => setVisual(true)}>🎨 Visual da empresa</button>}
         {manage && <button onClick={() => setSettings(true)}>Configurações</button>}
         {manage && <button onClick={() => setCt('q')}>Contrato</button>}
         <button onClick={() => setAcc(true)}>Lista de acessórios</button>
         <button onClick={async () => { try { await navigator.clipboard.writeText(text()); say('Texto copiado'); } catch { say('Não foi possível copiar'); } }}>Copiar texto</button>
         {waLink(d.contato) && <a className="btn" href={waLink(d.contato, text())} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
-        <button disabled={!!busy} onClick={() => run('pr', () => printSheets(paper.current!, nm))}>🖨️ Imprimir</button>
+        <button disabled={!!busy} onClick={() => run('pr', () => printSheets(paper.current!, nm, look))}>🖨️ Imprimir</button>
         <button disabled={!!busy} onClick={() => run('xl', async () => { if (await saveFile(nm + '.xlsx', await makeXlsx(d, v, cliente, o, head))) say('Excel salvo'); })}>{busy === 'xl' ? 'Gerando…' : 'Baixar Excel'}</button>
-        <button className="primary" disabled={!!busy} onClick={() => run('pdf', async () => { if (await saveFile(nm + '.pdf', await makePdf(paper.current!))) say('PDF salvo'); })}>{busy === 'pdf' ? 'Gerando…' : 'Baixar PDF'}</button>
+        <button className="primary" disabled={!!busy} onClick={() => run('pdf', async () => { if (await saveFile(nm + '.pdf', await makePdf(paper.current!, look))) say('PDF salvo'); })}>{busy === 'pdf' ? 'Gerando…' : 'Baixar PDF'}</button>
       </div>
       <div className="mdq-top2 no-print">
         <span className="muted small">
@@ -300,7 +301,14 @@ export default function QuoteMd() {
         </div>
       </div>
 
-      {settings && <Settings o={o} company={c.name} set={saveOptions} onClose={() => setSettings(false)} onContract={() => { setSettings(false); setCt('tpl'); }} />}
+      {settings && <Settings o={o} company={c.name} set={saveOptions} onClose={() => setSettings(false)} onVisual={() => { setSettings(false); setVisual(true); }} onContract={() => { setSettings(false); setCt('tpl'); }} />}
+      {visual && <Visual o={o} head={head} sample={tot(v) ? { d, v, cliente } : undefined} onClose={() => setVisual(false)} onSave={async (n) => {
+        window.clearTimeout(optTimer.current);
+        await api.put('/orcamentos/opcoes', { options: n });
+        setO(n);
+        setVisual(false);
+        say('Visual salvo');
+      }} />}
       {acc && <Accessories d={d} cliente={cliente} proj={d.proj} say={say} onClose={() => setAcc(false)} />}
       {ct && <Contract mode={ct} d={d} cliente={cliente} o={o} head={head} say={say} save={saveCt}
         openTpl={ct === 'q' ? () => setCt('tpl') : undefined}

@@ -116,4 +116,16 @@ describe('Orçamentos (banco real)', () => {
     // Almoxarife não vê orçamentos (valores).
     await api().get('/api/orcamentos').set(as('alm')).expect(403);
   });
+
+  it('guarda o visual da empresa e recusa cor, letra ou imagem inválida', async () => {
+    const put = (look: unknown) => api().put('/api/orcamentos/opcoes').set(as('ven')).send({ options: { ext: ['Branco TX'], look } });
+    const look = { id: 'arquivo', hdr: '#ffffff', bar: '#222a35', sec: '#222a35', tot: '#548235', date: '#ffffff', line: '#000000', font: 'inter', title: 'inter', caps: false, center: false, banner: 'data:image/png;base64,iVBORw0KGgo=' };
+    await put(look).expect(200);
+    expect((await api().get('/api/orcamentos/config').set(as('ven')).expect(200)).body.options.look).toEqual(look);
+    await put({ ...look, bar: 'red;background:url(x)' }).expect(400);
+    await put({ ...look, font: 'outra' }).expect(400);
+    await put({ ...look, banner: 'https://site/x.png' }).expect(400);
+    await put({ ...look, footer: 'data:image/svg+xml;base64,AAAA' }).expect(400);
+    expect((await api().get('/api/orcamentos/config').set(as('ven')).expect(200)).body.options.look).toEqual(look);
+  });
 });

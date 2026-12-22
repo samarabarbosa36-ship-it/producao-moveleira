@@ -30,6 +30,21 @@ export type QuoteInput = {
 /** Campos do orçamento que a tela do contrato pode gravar. */
 export const CONTRACT_KEYS = ['doc', 'end', 'tend', 'obm', 'ob_rua', 'ob_num', 'ob_cond', 'ob_cid', 'ob_cep', 'rep', 'repdoc', 'ct'] as const;
 
+const LOOK_COLORS = ['hdr', 'bar', 'sec', 'tot', 'date', 'line'];
+const LOOK_FONTS = ['inter', 'montserrat', 'raleway', 'marcellus', 'serif'];
+/** Visual da empresa: só cores, letras conhecidas e imagens embutidas (o valor vai para o estilo da proposta). */
+function checkLook(v: unknown) {
+  if (v == null) return;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new BadRequestException('Visual da empresa inválido.');
+  const l = v as Record<string, unknown>;
+  const bad = LOOK_COLORS.some((k) => l[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(String(l[k])))
+    || ['font', 'title'].some((k) => l[k] !== undefined && !LOOK_FONTS.includes(String(l[k])));
+  if (bad) throw new BadRequestException('Visual da empresa: cor ou letra inválida.');
+  for (const k of ['banner', 'footer']) {
+    if (l[k] != null && !(typeof l[k] === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(l[k] as string))) throw new BadRequestException('Cabeçalho e rodapé: envie uma imagem PNG ou JPG.');
+  }
+}
+
 export function checkDoc(v: unknown, max = MAX_DOC): Record<string, unknown> | null {
   if (v === null) return null;
   if (typeof v !== 'object' || Array.isArray(v)) throw new BadRequestException('Orçamento inválido.');
@@ -185,6 +200,7 @@ export class QuotesService {
       const l = o[k];
       if (l != null && l !== '' && !(typeof l === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(l))) throw new BadRequestException('Logo: envie uma imagem PNG ou JPG.');
     }
+    checkLook(o.look);
     if (co) await this.prisma.company.update({ where: { id: co }, data: { quoteOptions: o as Prisma.InputJsonValue } });
     else await this.prisma.appSetting.upsert({ where: { key: OPTIONS_KEY }, create: { key: OPTIONS_KEY, value: o as Prisma.InputJsonValue }, update: { value: o as Prisma.InputJsonValue } });
     await this.audit.log({ userId, action: 'orcamento-listas', entity: 'setting', details: { company: co } });

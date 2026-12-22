@@ -311,6 +311,89 @@ export function pieceShape(L: number, W: number, T: number, machining: unknown, 
   return { polygon: poly, ops: used, face: up, removedArea, parts };
 }
 
+export interface EdgeOutline {
+  /** Contorno da peça (anti-horário), no sistema da peça. */
+  polygon: P[];
+  /** Por aresta: true = o contorno do projeto já corta ali, com o centro da fresa sobre a borda. */
+  flush: boolean[];
+  /** Usinagens da face de cima que viraram contorno da peça. */
+  ops: number[];
+}
+
+/**
+ * Contorno passante que acompanha a borda da peça e corta o canto (lote 96, peça 3.9, 603 × 73: a peça vem 3 mm maior
+ * e a fresa de 6 mm anda em cima da borda para deixar 600 × 70 com o canto a 45°). Feito à parte, a fresa abria a borda
+ * inteira na profundidade total, às vezes duas vezes, e depois o corte da peça passava de novo a 3 mm dali, com o canto
+ * já solto. Aqui o contorno vira o próprio corte da peça. Devolve null quando o contorno não é assim.
+ */
+export function edgeOutline(L: number, W: number, T: number, machining: unknown, face?: 'A' | 'B', usable: (op: Record<string, unknown>) => boolean = () => true): EdgeOutline | null {
+  const m = machining && typeof machining === 'object' ? (machining as Record<string, unknown>) : {};
+  const up = face ?? faceUp(machining);
+  const ops = Array.isArray(m[up]) ? (m[up] as Record<string, unknown>[]) : [];
+  const flip = up === 'B';
+  const TOL = 0.6;
+  // Bordas: comprimento em y = 0 e y = W; largura em x = 0 e x = L.
+  const sideOf = (a: P, b: P): string | null => {
+    for (const [ax, v] of [[0, 0], [0, L], [1, 0], [1, W]] as const) if (Math.abs(a[ax] - v) < TOL && Math.abs(b[ax] - v) < TOL) return `${ax}:${v}`;
+    return null;
+  };
+  let poly: P[] = [[0, 0], [L, 0], [L, W], [0, W]];
+  const used: number[] = [];
+  const taken: P[][] = [];
+  const onSide = new Map<string, [number, number][]>();
+  for (const [idx, op] of ops.entries()) {
+    if (!String(op?.t ?? '').startsWith('C') || (Number(op.z) || 0) * CM < T - 0.05 || !usable(op)) continue;
+    const path = (Array.isArray(op.steps) ? (op.steps as Record<string, unknown>[]) : [])
+      .filter((p) => typeof p.x === 'number' && typeof p.y === 'number')
+      .map((p) => {
+        const lx = (p.x as number) * CM, ly = (p.y as number) * CM;
+        return [flip ? L - ly : ly, flip ? W - lx : lx] as P;
+      });
+    if (path.length < 2 || Math.hypot(path[0][0] - path[path.length - 1][0], path[0][1] - path[path.length - 1][1]) < 0.5) continue;
+    // O mesmo contorno repetido no projeto conta uma vez.
+    if (taken.some((q) => samePath(q, path))) {
+      used.push(idx);
+      continue;
+    }
+    if (path.some(([x, y]) => x < -TOL || y < -TOL || x > L + TOL || y > W + TOL)) continue;
+    const edges = path.slice(1).flatMap((b, i) => {
+      const side = sideOf(path[i], b);
+      const ax = side?.startsWith('0') ? 1 : 0;
+      return side ? [{ side, iv: [Math.min(path[i][ax], b[ax]), Math.max(path[i][ax], b[ax])] as [number, number] }] : [];
+    });
+    if (!edges.length) continue; // não acompanha a borda: segue como "Usinagem linha"
+    const next = split(poly, path);
+    if (!next) continue;
+    poly = next;
+    used.push(idx);
+    taken.push(path);
+    for (const e of edges) onSide.set(e.side, [...(onSide.get(e.side) ?? []), e.iv]);
+  }
+  if (!taken.length) return null;
+  const flush: boolean[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const side = sideOf(a, b);
+    if (!side) {
+      flush.push(true); // trecho do próprio contorno: centro da fresa sobre ele
+      continue;
+    }
+    const ax = side.startsWith('0') ? 1 : 0;
+    const lo = Math.min(a[ax], b[ax]), hi = Math.max(a[ax], b[ax]);
+    const cut = (onSide.get(side) ?? []).reduce((s, [p, q]) => s + Math.max(0, Math.min(hi, q) - Math.max(lo, p)), 0);
+    if (cut > 1 && cut < hi - lo - 1) return null; // só um pedaço da borda: fica como estava
+    flush.push(cut > 1);
+  }
+  return { polygon: poly, flush, ops: used };
+}
+
+/** Mesmo caminho, no mesmo sentido ou no contrário. */
+export function samePath(a: P[], b: P[], tol = 0.05): boolean {
+  if (a.length !== b.length) return false;
+  const eq = (q: P[]) => a.every((p, i) => Math.hypot(p[0] - q[i][0], p[1] - q[i][1]) < tol);
+  return eq(b) || eq([...b].reverse());
+}
+
 /** Giro da peça no plano: 0, 90 (rotated), 180 (turned) ou 270 (os dois). */
 export function turnPoint(p: P, L: number, W: number, rotated: boolean, turned: boolean): P {
   const [x, y] = p;

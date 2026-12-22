@@ -92,4 +92,33 @@ describe('Proteção da fresa', () => {
     expect(e).toMatch(/quase reta/);
     expect(e).toMatch(/movimento rápido/);
   });
+
+  // Lote 96, chapa 3, peça 3.9 (603 x 73): a peça em que a fresa quebrou.
+  const steps39 = [[0, 73], [0, 26], [26, 0], [603, 0]]; // [y, x]: comprimento atravessado na chapa
+  const contour = (pts: number[][]) => ({ t: 'C1', z: 1.5, d: 0.6, steps: pts.map(([y, x]) => ({ x: x / 10, y: y / 10 })) });
+
+  it('contorno em cima da borda da peça vira o próprio corte: sem abrir a borda antes nem repetir', () => {
+    const machining = { A: [contour(steps39), contour([...steps39].reverse())] };
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [{ ...pl('3.9', 1023, 162, 603, 73, 15, machining), rotated: false }] }, M);
+    expect(r.errors).toEqual([]);
+    expect(r.lines).not.toContain('(#### Usinagem linha ####)');
+    // Duas passadas (pele e final), pelo mesmo caminho, uma entrada cada.
+    const { moves } = simulateGcode(r.lines);
+    const cuts = moves.filter((m) => m.k === 'cut');
+    expect(new Set(cuts.map((m) => m.b[2]))).toEqual(new Set([1, -0.2]));
+    expect(simulateGcode(r.lines).summary.entries).toBe(2);
+    const xs = cuts.map((m) => m.b[0]), ys = cuts.map((m) => m.b[1]);
+    // Bordas do contorno: centro da fresa em cima da borda. As outras duas: fresa por fora (3 mm).
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([162, 238, 1023, 1629]);
+    // O canto a 45 graus continua.
+    expect(cuts.some((m) => Math.abs(Math.abs(m.b[0] - m.a[0]) - 26) < 0.01 && Math.abs(Math.abs(m.b[1] - m.a[1]) - 26) < 0.01)).toBe(true);
+  });
+
+  it('com outra fresa de contorno (T9 do Lacut) o contorno segue separado, mas não repetido', () => {
+    const T9 = { id: 't9', number: 9, name: 'Fresa 7x26mm', diameterMm: 7, rpm: 20000 };
+    const machining = { A: [contour(steps39), contour([...steps39].reverse())] };
+    const r = generateSheetGcode({ marginMm: 10, kerfMm: 6, placements: [pl('3.9', 1023, 162, 603, 73, 15, machining)] }, { ...M, contourTool: T9, tools: [T1, T9] });
+    expect(r.errors).toEqual([]);
+    expect(r.stats.contours).toBe(1);
+  });
 });

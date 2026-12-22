@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildSheets, saveFile, sheetsToPdf } from './files';
 import { Doc, fd, Options, R, tdy, tot } from './model';
+import { logoFor, lookOf, lookVars } from './look';
 import { Head, Proposal } from './Proposal';
 import {
   BL, clone, ctBlocks, ctF, ctFileName, ctMsg, ctOf, ctSheets, CtState, ctTot, ctV, CT_DEFAULT, Clausula, fTot, garRows, garSrc, garStr,
@@ -10,8 +11,6 @@ import { waLink } from './model';
 
 /** Campos do orçamento que o contrato grava. */
 export type CtPatch = Partial<Pick<Doc, 'doc' | 'end' | 'tend' | 'obm' | 'ob_rua' | 'ob_num' | 'ob_cond' | 'ob_cid' | 'ob_cep' | 'rep' | 'repdoc' | 'ct'>>;
-
-const ctLogo = (o: Options) => o.logo || '/logo.png';
 
 function Tips() {
   return (
@@ -77,6 +76,7 @@ export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, on
   toPortal?: (blob: Blob, fileName: string) => void;
 }) {
   const T = useMemo(() => tplOf(o), [o]);
+  const look = useMemo(() => lookOf(o, head.name), [o, head.name]);
   const c = useMemo(() => ctOf(d), [d]);
   const v = ctV(d, c), f = ctF(d, c), total = ctTot(d, c);
   const anexo = useRef<HTMLDivElement>(null);
@@ -90,7 +90,7 @@ export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, on
 
   const setC = (p: Partial<CtState>) => save({ ct: { ...c, ...p } as Record<string, unknown> });
   const setT = (p: Partial<Template>) => saveTpl({ ...T, ...p });
-  const blocks = ctBlocks(d, c, T, cliente, ctLogo(o));
+  const blocks = ctBlocks(d, c, T, cliente, look.banner ? null : logoFor(o, { ...look, hdr: '#ffffff' }, head.name));
   const msg = ctMsg(d, c, cliente, head.name);
   const changed = c.gen && Math.abs(c.gen.t - total) > 0.009;
 
@@ -98,7 +98,7 @@ export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, on
     setBusy(true);
     say('Gerando contrato…');
     try {
-      const blob = await sheetsToPdf(async (host) => [...(await ctSheets(host, blocks)), ...(await buildSheets(host, anexo.current!))]);
+      const blob = await sheetsToPdf(async (host) => [...(await ctSheets(host, blocks, look)), ...(await buildSheets(host, anexo.current!, look))]);
       if (portal && toPortal) { setC({ gen: { d: tdy(), t: total } }); toPortal(blob, ctFileName(cliente, c) + '.pdf'); return; }
       if (await saveFile(ctFileName(cliente, c) + '.pdf', blob)) { setC({ gen: { d: tdy(), t: total } }); say('Contrato salvo'); }
     } catch (x) {
@@ -221,7 +221,11 @@ export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, on
       <div className="mdq-ctw">
         <div className="mdq-cte">{editor}</div>
         <div className="mdq-ctv">
-          <div className="mdq-ctp mdq-ctd" dangerouslySetInnerHTML={{ __html: blocks.map((b) => b.h).join('') }} />
+          <div className="mdq-ctp" style={lookVars(look)}>
+            {look.banner && <img className="mdq-ctb" src={look.banner} alt={head.name} />}
+            <div className="mdq-ctd" dangerouslySetInnerHTML={{ __html: blocks.map((b) => b.h).join('') }} />
+            {look.footer && <img className="mdq-ctb foot" src={look.footer} alt="" />}
+          </div>
           <Proposal ref={anexo} d={d} v={v} pags={f ? [f] : []} cliente={cliente} o={o} head={head}
             pre={<div className="mdq-anx">ANEXO 1 – ESPELHO DO ORÇAMENTO APROVADO</div>} />
         </div>

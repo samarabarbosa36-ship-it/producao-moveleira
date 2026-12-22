@@ -5,6 +5,8 @@ import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { fmtMoney } from '../board/common';
+import './md/fonts';
+import { Visual } from './md/Visual';
 import { fromBackup, mergeOptions, Options, toItems, withDefaults } from './md/model';
 
 export type QuoteItem = { id?: string; title: string; description: string | null; quantity: number; unitPrice: number; total?: number };
@@ -38,6 +40,7 @@ export default function Quotes() {
   const [creating, setCreating] = useState(false);
   const [config, setConfig] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [visual, setVisual] = useState(false);
   const [q, setQ] = useState('');
 
   // Vindo do cliente do CRM ou do cartão do quadro: cria e abre.
@@ -68,6 +71,7 @@ export default function Quotes() {
         </div>
         <div className="row" style={{ gap: 6 }}>
           {can('crm.manage') && <button onClick={() => setImporting(true)}>Trazer do app antigo</button>}
+          {can('crm.manage') && <button onClick={() => setVisual(true)}>🎨 Visual da empresa</button>}
           {can('board.setup') && <button onClick={() => setConfig(true)}>Dados da empresa</button>}
           {can('crm.manage') && <button className="primary" onClick={() => setCreating(true)}>Novo orçamento</button>}
         </div>
@@ -112,6 +116,7 @@ export default function Quotes() {
       </div>
       {creating && <NewQuote onClose={() => setCreating(false)} onCreated={(id) => nav(`/orcamentos/${id}`)} />}
       {config && <ConfigModal onClose={() => setConfig(false)} />}
+      {visual && <VisualModal onClose={() => setVisual(false)} />}
       {importing && <ImportModal existing={all} onClose={() => setImporting(false)} onDone={() => window.location.reload()} />}
     </div>
   );
@@ -152,6 +157,14 @@ function NewQuote({ onClose, onCreated }: { onClose: () => void; onCreated: (id:
       <ErrorBox error={err} />
     </Modal>
   );
+}
+
+function VisualModal({ onClose }: { onClose: () => void }) {
+  const { data, error } = useLoad<QuoteConfig>(() => api.get('/orcamentos/config'), []);
+  if (!data) return <ErrorBox error={error} />;
+  const c = data.company;
+  return <Visual o={withDefaults(data.options as Partial<Options> | null)} head={{ name: c.name, lines: [c.address, c.city, c.phone].filter(Boolean) }} onClose={onClose}
+    onSave={async (o) => { await api.put('/orcamentos/opcoes', { options: o }); onClose(); }} />;
 }
 
 function ConfigModal({ onClose }: { onClose: () => void }) {

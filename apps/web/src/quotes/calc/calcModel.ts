@@ -461,7 +461,7 @@ const PORTA_TXT: Record<PortaTipo, string> = { nenhuma: '', giro: 'PORTAS DE GIR
 export function resumo(a: CalcAmb) {
   return a.mods.filter((m) => m.qtd > 0).map((m) => {
     const t = [`${m.qtd > 1 ? m.qtd + 'X ' : ''}${m.nome.toUpperCase()} ${m.l}X${m.a}X${m.p}MM`];
-    if (m.porta !== 'nenhuma' && m.portas > 0 && CAIXA.includes(m.tipo)) t.push(`${m.portas} ${PORTA_TXT[m.porta]}`);
+    if (m.porta !== 'nenhuma' && m.portas > 0 && CAIXA.includes(m.tipo)) t.push(`${m.portas} ${m.portas === 1 ? PORTA_TXT[m.porta].replace('PORTAS', 'PORTA').replace('BASCULANTES', 'BASCULANTE') : PORTA_TXT[m.porta]}`);
     if (m.gavetas > 0 && CAIXA.includes(m.tipo)) t.push(`${m.gavetas} GAVETA${m.gavetas > 1 ? 'S' : ''}`);
     return t[0] + (t.length > 1 ? ' COM ' + t.slice(1).join(' E ') : '');
   }).join('; ');

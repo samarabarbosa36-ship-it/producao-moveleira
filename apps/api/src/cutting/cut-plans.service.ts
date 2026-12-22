@@ -150,7 +150,7 @@ export class CutPlansService {
             offcut: { select: { id: true, code: true, status: true, location: true } },
             checkedBy: { select: { id: true, name: true } },
             placements: {
-              orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }],
+              orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }, { id: 'asc' }],
               include: {
                 piece: {
                   select: {
@@ -666,7 +666,7 @@ export class CutPlansService {
         offcut: { select: { code: true } },
         plan: { select: { version: true, status: true, lot: { select: { code: true } } } },
         placements: {
-          orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }],
+          orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }, { id: 'asc' }],
           include: { piece: { select: { externalId: true, lengthMm: true, widthMm: true, thicknessMm: true, machining: true, nc: { select: { content: true } } } } },
         },
       },

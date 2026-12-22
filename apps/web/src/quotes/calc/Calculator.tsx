@@ -59,7 +59,7 @@ export function Calculator({ quoteId, amb, start, startImgs, cfg, onCfg, onClose
 
   return (
     <Modal title="Calcular por módulos" onClose={onClose} wide actions={<>
-      <button onClick={onClose}>Cancelar</button>
+      <button onClick={onClose}>✕ Cancelar</button>
       {!readOnly && <button className="primary" disabled={!res || !a.mods.length || !res.venda || !a.matInt}
         onClick={() => res && onApply({ amb: nome, calc: a, venda: res.venda, custo: res.custo, resumo: resumo(a), matExt: matName(a.matExt) || matName(a.matInt), matInt: matName(a.matInt), imgs })}>
         Usar {res ? R(res.venda) : ''} no orçamento
@@ -200,7 +200,7 @@ function ModRow({ m, set, dup, del, a, cfg, prods, saveBib, onEdit }: { m: Mod; 
         <span className="mdq-sp" />
         {caixa && onEdit && <button className="mini" onClick={onEdit} title="Abre o editor: dividir vãos, prateleiras, divisórias, gavetas e portas">✏️ Montar peça por peça</button>}
         {saveBib && <button className="mini" onClick={saveBib} title="Guarda este módulo, com as medidas e escolhas, na biblioteca">★ Salvar na biblioteca</button>}
-        <button className="mini" onClick={dup}>Duplicar</button>
+        <button className="mini" onClick={dup}>📄 Duplicar</button>
         <button className="mini" onClick={del} aria-label="Remover módulo">×</button>
       </div>
       <div className="calc-fs">
@@ -209,7 +209,7 @@ function ModRow({ m, set, dup, del, a, cfg, prods, saveBib, onEdit }: { m: Mod; 
         {!fina && <Num label="Altura" v={m.a} set={(a) => set({ a })} />}
         {m.tipo !== 'painel' && <Num label="Profund." v={m.p} set={(p) => set({ p })} />}
         {caixa && m.estr && <span className="calc-f calc-estr">Montado peça por peça
-          <span><button className="mini" onClick={onEdit} disabled={!onEdit}>Editar</button> <button className="mini" onClick={() => set({ estr: undefined })} title="Volta a usar portas, gavetas e prateleiras pelos números">Voltar ao automático</button></span>
+          <span><button className="mini" onClick={onEdit} disabled={!onEdit}>✏️ Editar</button> <button className="mini" onClick={() => set({ estr: undefined })} title="Volta a usar portas, gavetas e prateleiras pelos números">Voltar ao automático</button></span>
         </span>}
         {caixa && !m.estr && <>
           <label className="calc-f">Portas

@@ -60,7 +60,7 @@ export function OrderForm({ order, suppliers, products, start, onClose, onSaved 
   }
   return (
     <Modal title={order ? `Pedido de compra nº ${order.number}` : 'Novo pedido de compra'} onClose={onClose} wide
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !ok.length || !supplierId} onClick={save}>{busy ? 'Salvando…' : order ? 'Salvar' : `Criar pedido com ${ok.length} item(ns)`}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !ok.length || !supplierId} onClick={save}>{busy ? 'Salvando…' : order ? 'Salvar' : `Criar pedido com ${ok.length} item(ns)`}</button></>}>
       <datalist id="stock-products">{products.map((p) => <option key={p.id} value={`${p.code} · ${p.name}`} />)}</datalist>
       <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
         <label className="f">Fornecedor

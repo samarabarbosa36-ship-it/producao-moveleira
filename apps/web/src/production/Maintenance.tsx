@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { BigIcon, EasyHead } from '../easy';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 
@@ -38,13 +39,9 @@ export default function Maintenance() {
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1>Manutenção preventiva</h1>
-          <p className="muted">Cada tarefa vence pelo tempo ou pelo uso: chapas marcadas como cortadas e peças bipadas na Fitagem contam sozinhas.</p>
-        </div>
-        {manage && <button className="primary" onClick={() => setForm({})}>Nova manutenção</button>}
-      </div>
+      <EasyHead icon="maquina" tone="chumbo" title="Cuidar das máquinas">
+        {manage && <button className="ez-btn t-chumbo" onClick={() => setForm({})}>＋ Nova manutenção</button>}
+      </EasyHead>
       <ErrorBox error={error} />
       <Loading show={loading && !data} />
       {data && (
@@ -54,7 +51,7 @@ export default function Maintenance() {
             <div className={`ov-kpi${counts('PROXIMA') ? ' warn' : ''}`}><span className="ov-kpi-v">{counts('PROXIMA')}</span><span className="ov-kpi-l">Vencem logo</span><span className="ov-kpi-h">já passou de 80%</span></div>
             <div className="ov-kpi ok"><span className="ov-kpi-v">{counts('EM_DIA')}</span><span className="ov-kpi-l">Em dia</span><span className="ov-kpi-h">{data.plans.length} tarefa(s) cadastrada(s)</span></div>
           </div>
-          <div className="panel" style={{ padding: 0 }}>
+          <div className="panel" style={{ padding: 0, overflowX: 'auto' }}>
             <table className="tbl">
               <thead><tr><th>Máquina e tarefa</th><th>A cada</th><th style={{ width: '24%' }}>Uso desde a última</th><th>Situação</th><th></th></tr></thead>
               <tbody>
@@ -73,9 +70,9 @@ export default function Maintenance() {
                       {p.active && <div className="muted small">{p.left <= 0 ? `passou ${Math.abs(p.left).toLocaleString('pt-BR')} ${p.unitLabel}` : p.dueInDays != null ? `vence em ~${p.dueInDays} dia(s)` : `faltam ${p.left.toLocaleString('pt-BR')} ${p.unitLabel}`}</div>}
                     </td>
                     <td><div className="row" style={{ gap: 4, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                      {can('maintenance.done') && p.active && <button className="primary small-btn" onClick={() => setDoing(p)}>Feita</button>}
+                      {can('maintenance.done') && p.active && <button className="ez-btn t-verde" onClick={() => setDoing(p)}><BigIcon name="feito" />Feita</button>}
                       <button className="small-btn" onClick={() => setHist(p)}>Histórico</button>
-                      {manage && <button className="small-btn" onClick={() => setForm(p)}>Editar</button>}
+                      {manage && <button className="small-btn" onClick={() => setForm(p)}>✏️ Editar</button>}
                     </div></td>
                   </tr>
                 ))}
@@ -120,7 +117,7 @@ function PlanModal({ p, data, onClose, onDone }: { p: Partial<Plan>; data: Data;
   }
   return (
     <Modal title={p.id ? 'Editar manutenção' : 'Nova manutenção'} onClose={onClose}
-      actions={<>{p.id && <button className="danger" onClick={remove}>Excluir</button>}<button onClick={onClose}>Cancelar</button><button className="primary" disabled={!f.task.trim() || !f.every} onClick={save}>Salvar</button></>}>
+      actions={<>{p.id && <button className="danger" onClick={remove}>🗑️ Excluir</button>}<button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={!f.task.trim() || !f.every} onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={err} />
       {!p.id && (
         <div style={{ marginBottom: 10 }}>
@@ -164,7 +161,7 @@ function DoneModal({ p, onClose, onDone }: { p: Plan; onClose: () => void; onDon
     try { await api.post(`/manutencao/${p.id}/feita`, f); onDone(); } catch (x) { setErr((x as Error).message); }
   }
   return (
-    <Modal title={`Manutenção feita · ${p.task}`} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Registrar</button></>}>
+    <Modal title={`Manutenção feita · ${p.task}`} onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>✓ Registrar</button></>}>
       <ErrorBox error={err} />
       <p className="muted">{p.equipment}</p>
       <label className="f">Data<input type="date" max={todayIso()} value={f.doneAt} onChange={(e) => setF({ ...f, doneAt: e.target.value })} /></label>

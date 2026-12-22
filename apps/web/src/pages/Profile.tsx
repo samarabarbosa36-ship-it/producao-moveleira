@@ -50,7 +50,7 @@ export default function Profile() {
             <label className="f">Nome<input value={name} onChange={(e) => setName(e.target.value)} /></label>
             <label className="f">WhatsApp<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(38) 99999-1234" inputMode="tel" /></label>
             <p className="small muted" style={{ margin: '4px 0 10px' }}>Usado nos botões de aviso pelo WhatsApp (quadro de projetos e aprovações).</p>
-            <button className="primary" disabled={!name.trim()} onClick={saveData}>Salvar</button>
+            <button className="primary" disabled={!name.trim()} onClick={saveData}>💾 Salvar</button>
           </div>
           <div className="panel" style={{ marginTop: 12 }}>
             <h2 style={{ marginTop: 0 }}>Trocar senha</h2>

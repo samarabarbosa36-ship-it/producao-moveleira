@@ -158,7 +158,7 @@ export default function Portal() {
             <button className="pt-btn" disabled={photo === 0} onClick={() => setPhoto(photo - 1)}>‹</button>
             <span>{photo + 1} de {data.photos.length}</span>
             <button className="pt-btn" disabled={photo === data.photos.length - 1} onClick={() => setPhoto(photo + 1)}>›</button>
-            <button className="pt-btn" onClick={() => setPhoto(null)}>Fechar</button>
+            <button className="pt-btn" onClick={() => setPhoto(null)}>✕ Fechar</button>
           </div>
         </div>
       )}
@@ -219,7 +219,7 @@ function ServiceBox({ base, data, onDone }: { base: string; data: Data; onDone: 
           </label>
           {err && <p className="pt-err">{err}</p>}
           <div className="pt-row">
-            <button className="pt-btn" onClick={() => setOpen(false)}>Cancelar</button>
+            <button className="pt-btn" onClick={() => setOpen(false)}>✕ Cancelar</button>
             <button className="pt-btn primary" disabled={busy || !f.type || !f.title.trim()} onClick={send}>{busy ? 'Enviando…' : 'Enviar'}</button>
           </div>
         </div>
@@ -291,7 +291,7 @@ function SignModal({ base, doc, onClose, onSigned }: { base: string; doc: Doc; o
         {!opened && <p className="pt-muted">Abra o documento antes de assinar.</p>}
         {err && <p className="pt-err">{err}</p>}
         <div className="pt-row">
-          <button className="pt-btn" onClick={onClose}>Voltar</button>
+          <button className="pt-btn" onClick={onClose}>← Voltar</button>
           <button className="pt-btn primary" disabled={busy || !opened || !drawn || !f.accept || !f.name.trim() || !f.doc.trim()} onClick={send}>{busy ? 'Enviando…' : 'Assinar'}</button>
         </div>
         <p className="pt-muted small">Ficam registrados a data, a hora, o endereço de internet e o aparelho, junto com o código do documento.</p>

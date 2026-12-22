@@ -364,7 +364,7 @@ function EditRow({ row, fields, importId, onClose, onSaved }: { row: Row; fields
     }
   };
   return (
-    <Modal title={`Corrigir linha ${row.rowNumber}`} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar correções</button></>}>
+    <Modal title={`Corrigir linha ${row.rowNumber}`} onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>Salvar correções</button></>}>
       <ErrorBox error={error} />
       <p className="muted small">A correção vale só para esta importação. O valor original do arquivo continua guardado. Deixe em branco para usar o original.</p>
       {row.issues.length > 0 && <div className="alert warn small">{row.issues.map((i, k) => <div key={k}>{i.message}</div>)}</div>}

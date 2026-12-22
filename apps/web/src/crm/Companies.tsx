@@ -109,7 +109,7 @@ export function CompaniesAdmin() {
         ))}
       </div>
       {edit && (
-        <Modal title={`Empresa: ${edit.name}`} onClose={() => setEdit(null)} actions={<><button onClick={() => setEdit(null)}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+        <Modal title={`Empresa: ${edit.name}`} onClose={() => setEdit(null)} actions={<><button onClick={() => setEdit(null)}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
           <label className="f">Nome<input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
           <label className="switch" style={{ margin: '8px 0' }}><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Empresa ativa</label>
           <b>Quem pode entrar no CRM desta empresa</b>

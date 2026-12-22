@@ -156,7 +156,7 @@ function ProductCard({ id, categories, onClose, onChanged }: { id: string; categ
                 <input list="stock-categories" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} style={{ width: 220 }} />
               </label>
               <datalist id="stock-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>
-              <button className="primary" onClick={save}>Salvar</button><button onClick={() => setEdit(null)}>Cancelar</button>
+              <button className="primary" onClick={save}>💾 Salvar</button><button onClick={() => setEdit(null)}>✕ Cancelar</button>
             </div>
           ) : (
             <p className="small"><span className="muted">Grupo: {d.category}{d.categorySuggested ? ' (sugerido pela referência)' : ''}</span>{' '}
@@ -214,7 +214,7 @@ function EntryNote({ items, onClose, onDone }: { items: StockItem[]; onClose: ()
   };
   return (
     <Modal title="Entrada de nota / compra" onClose={onClose} wide
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !ok.length} onClick={save}>{busy ? 'Salvando…' : `Dar entrada em ${ok.length} item(ns)`}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !ok.length} onClick={save}>{busy ? 'Salvando…' : `Dar entrada em ${ok.length} item(ns)`}</button></>}>
       <div className="row" style={{ marginBottom: 12 }}>
         <label className="f">Nota fiscal / pedido<input value={doc} onChange={(e) => setDoc(e.target.value)} autoFocus /></label>
         <label className="f">Fornecedor<input value={supplier} onChange={(e) => setSupplier(e.target.value)} style={{ width: 260 }} /></label>
@@ -266,7 +266,7 @@ function Count({ items, onClose, onDone }: { items: StockItem[]; onClose: () => 
   };
   return (
     <Modal title="Contagem de estoque" onClose={onClose} wide
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !filled.length || !note} onClick={save}>{busy ? 'Salvando…' : `Salvar contagem (${diff.length} com diferença)`}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !filled.length || !note} onClick={save}>{busy ? 'Salvando…' : `Salvar contagem (${diff.length} com diferença)`}</button></>}>
       <div className="row" style={{ marginBottom: 12 }}>
         <label className="f">Prateleira / local
           <select value={loc} onChange={(e) => { setLoc(e.target.value); setCounted({}); }}>

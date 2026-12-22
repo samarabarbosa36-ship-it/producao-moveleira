@@ -37,7 +37,7 @@ function UserForm({ user, catalog, onClose, onSaved }: { user?: any; catalog: an
 
   return (
     <Modal title={user ? `Editar ${user.name}` : 'Novo usuário'} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={error} />
       <div className="row">
         <label className="f" style={{ flex: 1 }}>Nome<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
@@ -84,7 +84,7 @@ export default function Users() {
               <tr key={u.id}>
                 <td>{u.name}{u.id === me?.id && <span className="muted"> (você)</span>}</td><td>{u.email}</td><td>{fmtPhone(u.phone)}</td><td>{roleLabel(u.role)}</td>
                 <td>{u.active ? <span className="badge ok">ativo</span> : <span className="badge">inativo</span>}</td>
-                <td><button className="link" onClick={() => setEditing(u)}>Editar</button></td>
+                <td><button className="link" onClick={() => setEditing(u)}>✏️ Editar</button></td>
               </tr>
             ))}
           </tbody>

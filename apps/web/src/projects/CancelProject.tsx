@@ -91,7 +91,7 @@ function RejectModal({ r, onClose, onDone }: { r: CancelRequest; onClose: () => 
     try { await api.post(`/cancelamento/pedidos/${r.id}/rejeitar`, { note }); onDone(); } catch (x) { setErr((x as Error).message); setBusy(false); }
   }
   return (
-    <Modal title="Rejeitar o cancelamento" onClose={onClose} actions={<><button onClick={onClose}>Voltar</button><button className="primary" disabled={busy || !note.trim()} onClick={go}>Rejeitar pedido</button></>}>
+    <Modal title="Rejeitar o cancelamento" onClose={onClose} actions={<><button onClick={onClose}>← Voltar</button><button className="primary" disabled={busy || !note.trim()} onClick={go}>Rejeitar pedido</button></>}>
       <ErrorBox error={err} />
       <p style={{ marginTop: 0 }}>Pedido de <b>{r.requestedBy.name}</b>: {r.reason}</p>
       <label className="f">Por que não cancelar? (obrigatório)<textarea autoFocus rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: cliente confirmou que quer seguir" /></label>
@@ -145,7 +145,7 @@ function CancelModal({ cardId, projectId, approve, onClose, onDone }: { cardId?:
 
   if (done) {
     return (
-      <Modal title={approve ? 'Projeto cancelado' : 'Pedido de cancelamento enviado'} onClose={onDone} actions={<button className="primary" onClick={onDone}>Fechar</button>}>
+      <Modal title={approve ? 'Projeto cancelado' : 'Pedido de cancelamento enviado'} onClose={onDone} actions={<button className="primary" onClick={onDone}>✕ Fechar</button>}>
         {approve
           ? <ul>{done.lines.map((t) => <li key={t}>{t}</li>)}</ul>
           : <p style={{ marginTop: 0 }}>O projeto ficou como <b>AGUARDANDO APROVAÇÃO DE CANCELAMENTO</b>. Ele continua no quadro até um chefe aprovar ou rejeitar. Os chefes receberam o aviso no sino.</p>}
@@ -158,7 +158,7 @@ function CancelModal({ cardId, projectId, approve, onClose, onDone }: { cardId?:
   const canGo = approve ? !!d && !d.cancelled : !!reason.trim() && !!d && !d.cancelled && !pending;
   return (
     <Modal title={approve ? 'Aprovar o cancelamento' : 'Pedir cancelamento do projeto'} onClose={onClose} actions={<>
-      <button onClick={onClose}>Voltar</button>
+      <button onClick={onClose}>← Voltar</button>
       <button className="danger" disabled={busy || !canGo} onClick={go}>{approve ? 'Aprovar e cancelar o projeto' : 'Enviar pedido de cancelamento'}</button>
     </>}>
       <ErrorBox error={p.error ?? err} />

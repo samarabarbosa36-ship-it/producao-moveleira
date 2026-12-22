@@ -71,8 +71,8 @@ export default function ServiceDetail() {
             {open && <button className="primary" onClick={() => setClosing('RESOLVIDO')}>✓ Resolvido</button>}
             {open && <button onClick={() => setVisit('new')}>📅 Agendar visita</button>}
             {!open && <button onClick={() => act(() => api.post(`/assistencia/${c.id}/situacao`, { status: 'ABERTO' }))}>Reabrir</button>}
-            <button onClick={() => setEditing(true)}>Editar</button>
-            {open && <button className="danger" onClick={() => setClosing('CANCELADO')}>Cancelar</button>}
+            <button onClick={() => setEditing(true)}>✏️ Editar</button>
+            {open && <button className="danger" onClick={() => setClosing('CANCELADO')}>✕ Cancelar</button>}
           </div>
         )}
       </div>
@@ -158,7 +158,7 @@ export default function ServiceDetail() {
 
       {closing && (
         <Modal title={closing === 'RESOLVIDO' ? 'Chamado resolvido' : 'Cancelar chamado'} onClose={() => setClosing(null)} actions={<>
-          <button onClick={() => setClosing(null)}>Voltar</button>
+          <button onClick={() => setClosing(null)}>← Voltar</button>
           <button className={closing === 'CANCELADO' ? 'danger' : 'primary'} disabled={!note.trim()} onClick={async () => { if (await act(() => api.post(`/assistencia/${c.id}/situacao`, { status: closing, note }))) { setClosing(null); setNote(''); } }}>
             {closing === 'RESOLVIDO' ? 'Marcar como resolvido' : 'Cancelar chamado'}
           </button>
@@ -189,8 +189,8 @@ function EditCase({ c, onClose, onSaved }: { c: Full; onClose: () => void; onSav
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v });
   return (
     <Modal title={`Editar chamado #${c.number}`} onClose={onClose} wide actions={<>
-      <button onClick={onClose}>Cancelar</button>
-      <button className="primary" onClick={async () => { try { onSaved(await api.patch(`/assistencia/${c.id}`, f)); } catch (x) { setErr((x as Error).message); } }}>Salvar</button>
+      <button onClick={onClose}>✕ Cancelar</button>
+      <button className="primary" onClick={async () => { try { onSaved(await api.patch(`/assistencia/${c.id}`, f)); } catch (x) { setErr((x as Error).message); } }}>💾 Salvar</button>
     </>}>
       <ErrorBox error={err} />
       <div className="row" style={{ gap: 10 }}>
@@ -227,14 +227,14 @@ function PieceModal({ c, onClose, onSaved }: { c: Full; onClose: () => void; onS
   const [err, setErr] = useState<string | null>(null);
   return (
     <Modal title="Pedir peça para a fábrica" onClose={onClose} wide actions={<>
-      <button onClick={onClose}>Cancelar</button>
+      <button onClick={onClose}>✕ Cancelar</button>
       <button className="primary" disabled={!sel} onClick={async () => { try { onSaved(await api.post(`/assistencia/${c.id}/pecas`, { pieceId: sel!.id, reason, quantity: qty, notes })); } catch (x) { setErr((x as Error).message); } }}>Pedir peça</button>
     </>}>
       <ErrorBox error={err ?? list.error} />
       <p className="muted small" style={{ marginTop: 0 }}>A peça entra em Produção › Avarias com o nº deste chamado, e a fábrica cria o lote de reposição como sempre (mesmas medidas, usinagens e fitas).</p>
       <form className="row" style={{ gap: 6, marginBottom: 8 }} onSubmit={(e) => { e.preventDefault(); setQuery(q); }}>
         <input autoFocus style={{ flex: 1 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Código da etiqueta, nome da peça, módulo (M3) ou móvel" />
-        <button type="submit">Buscar</button>
+        <button type="submit">🔍 Buscar</button>
       </form>
       <div style={{ maxHeight: 300, overflow: 'auto' }}>
         <table className="tbl">

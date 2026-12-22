@@ -25,7 +25,7 @@ export default function ProjectDetail() {
         <div><h1 style={{ marginBottom: 4 }}>Projeto {p.code}</h1><div className="muted">{p.name}{p.client ? ` · ${p.client}` : ''}</div></div>
         <div className="row">
           <ProjectCardLink projectId={p.id} />
-          {can('projects.manage') && <button onClick={() => setEditing(true)}>Editar</button>}
+          {can('projects.manage') && <button onClick={() => setEditing(true)}>✏️ Editar</button>}
           {!p.cancelledAt && <CancelProjectButton projectId={p.id} className="danger-solid" onDone={() => { reload(); prog.reload(); }} />}
         </div>
       </div>

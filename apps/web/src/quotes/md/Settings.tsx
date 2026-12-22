@@ -35,7 +35,7 @@ export function Settings({ o, company, set, onClose, onContract }: { o: Options;
     try { set({ ...o, [k]: await readImage(f) }); } catch (e) { setErr((e as Error).message); }
   };
   return (
-    <Modal title={`Configurações dos orçamentos · ${company}`} onClose={onClose} actions={<button className="primary" onClick={onClose}>Fechar</button>}>
+    <Modal title={`Configurações dos orçamentos · ${company}`} onClose={onClose} actions={<button className="primary" onClick={onClose}>✕ Fechar</button>}>
       <h3 className="mdq-h">Cor do cabeçalho da proposta</h3>
       <div className="mdq-chips">
         {HDR.map(([n, c]) => <button key={c} className={`mdq-chip${o.hdr === c ? ' on' : ''}`} onClick={() => set({ ...o, hdr: c })}><i style={{ background: c }} />{n}</button>)}

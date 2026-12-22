@@ -106,7 +106,7 @@ function OpeningModal({ current, onClose, onDone }: { current: number | null; on
     try { await api.put('/fluxo-caixa/saldo', { value: v }); onDone(); } catch (x) { setErr((x as Error).message); }
   }
   return (
-    <Modal title="Saldo em caixa hoje" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!v.trim()} onClick={save}>Salvar</button></>}>
+    <Modal title="Saldo em caixa hoje" onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={!v.trim()} onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={err} />
       <label className="f">Quanto tem hoje nas contas e no caixa (R$)<input value={v} inputMode="decimal" autoFocus onChange={(e) => setV(e.target.value)} placeholder="0,00" /></label>
       <p className="muted small">Some o saldo de todas as contas do banco e o dinheiro em caixa. Atualize de tempos em tempos para a projeção ficar certa.</p>

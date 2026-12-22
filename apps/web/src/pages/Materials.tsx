@@ -320,7 +320,7 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
 
   return (
     <Modal title={material ? `Editar ${material.code}` : 'Novo material'} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={error} />
       <PhotoField material={material} query={f} file={photo} setFile={setPhoto} removed={photoRemoved} setRemoved={setPhotoRemoved} />
       <div className="row">{inp('code', 'Código')}{inp('name', 'Nome')}{pick('thicknessMm', 'Espessura (mm)', espList, (v) => v.replace(',', '.').replace(/[^0-9.]/g, ''))}</div>
@@ -394,7 +394,7 @@ function MaterialCard({ m, onEdit, onDeactivate, canManage }: { m: any; onEdit: 
         )}
         {canManage && (
           <div className="mt-actions small">
-            <button className="link" onClick={onEdit}>Editar</button>
+            <button className="link" onClick={onEdit}>✏️ Editar</button>
             {m.active && <> · <button className="link" onClick={onDeactivate}>Desativar</button></>}
           </div>
         )}
@@ -555,7 +555,7 @@ export default function Materials() {
                         <td className="small">{m.aliases.map((a: any) => a.alias).join(', ')}</td>
                         <td className="num">{m._count.pieces}</td>
                         <td style={{ whiteSpace: 'nowrap' }}>
-                          {manage && <><button className="link" onClick={() => setEditing(m)}>Editar</button>{m.active && <> · <button className="link" onClick={() => deactivate(m)}>Desativar</button></>}</>}
+                          {manage && <><button className="link" onClick={() => setEditing(m)}>✏️ Editar</button>{m.active && <> · <button className="link" onClick={() => deactivate(m)}>Desativar</button></>}</>}
                         </td>
                       </tr>
                     );

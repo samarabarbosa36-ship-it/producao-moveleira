@@ -57,7 +57,7 @@ export default function Clients() {
       <div className="row" style={{ gap: 8, marginBottom: 12, alignItems: 'center' }}>
         <form onSubmit={(e) => { e.preventDefault(); setQuery(q); }} className="row" style={{ gap: 6, flex: 1 }}>
           <input style={{ flex: 1, maxWidth: 420 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nome, telefone, cidade ou nº" />
-          <button type="submit">Buscar</button>
+          <button type="submit">🔍 Buscar</button>
         </form>
         {meta.data && (
           <select value={seller} onChange={(e) => setSeller(e.target.value)}>
@@ -106,7 +106,7 @@ export function NewClient({ meta, onClose, onDone }: { meta: Meta; onClose: () =
     try { onDone((await api.post<{ id: string }>('/crm/clientes', { ...f, sellerId: f.sellerId || null })).id); } catch (e) { setErr((e as Error).message); }
   }
   return (
-    <Modal title="Novo cliente" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!f.name.trim()} onClick={save}>Salvar</button></>}>
+    <Modal title="Novo cliente" onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={!f.name.trim()} onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={err} />
       <div className="form-grid two">
         <label className="f">Nome<input autoFocus value={f.name} onChange={(e) => set('name', e.target.value)} /></label>

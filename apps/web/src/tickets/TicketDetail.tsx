@@ -73,7 +73,7 @@ export default function TicketDetail() {
           {(canStatus || (isRequester && d.status === 'ABERTO')) && (d.status === 'ABERTO' || d.status === 'EM_ANDAMENTO') && (
             <button className="danger" disabled={busy} onClick={() => setStatus('CANCELADO', 'Cancelar este chamado?')}>Cancelar chamado</button>
           )}
-          <Link to="/chamados" className="button">Voltar</Link>
+          <Link to="/chamados" className="button">← Voltar</Link>
         </div>
       </div>
       <ErrorBox error={err} />

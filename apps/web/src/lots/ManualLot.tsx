@@ -152,8 +152,8 @@ export default function ManualLot() {
                         </td>
                         <td><input value={r.note} onChange={(e) => set(r.key, { note: e.target.value })} placeholder="Opcional" /></td>
                         <td className="ml-actions">
-                          <button type="button" className="link small" onClick={() => dup(r)}>Duplicar</button>
-                          {rows.length > 1 && <button type="button" className="link small danger-text" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>Excluir</button>}
+                          <button type="button" className="link small" onClick={() => dup(r)}>📄 Duplicar</button>
+                          {rows.length > 1 && <button type="button" className="link small danger-text" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>🗑️ Excluir</button>}
                         </td>
                       </tr>
                     );
@@ -198,7 +198,7 @@ export function PresetPreview({ row, material, preset, onClose }: { row: { lengt
   const W = n(row.width);
   const pv = useLoad<{ face: 'A' | 'B'; machining: any }>(() => api.post(`/usinagens-padrao/${row.presetId}/previa`, { length: L, width: W, thickness: material.thicknessMm }), [row.presetId, L, W]);
   return (
-    <Modal title={`${preset?.name ?? 'Usinagem padrão'} · ${L} × ${W} mm`} onClose={onClose} actions={<button onClick={onClose}>Fechar</button>}>
+    <Modal title={`${preset?.name ?? 'Usinagem padrão'} · ${L} × ${W} mm`} onClose={onClose} actions={<button onClick={onClose}>✕ Fechar</button>}>
       <ErrorBox error={pv.error} />
       {pv.data && <PieceDrawing L={L} W={W} machining={pv.data.machining} face={pv.data.face} />}
     </Modal>

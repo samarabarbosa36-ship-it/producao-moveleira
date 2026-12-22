@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { useLoad, useSearchAsYouType } from '../hooks';
 import { useAuth } from '../auth';
+import { BigIcon, EasyHead } from '../easy';
 import { ErrorBox, isAvariaLot, Loading, LotKindBadge, STATUS_LABEL, StatusBadge } from '../ui';
 
 const KINDS: [string, string][] = [['', 'Todos'], ['normal', 'Produção'], ['manual', 'Manuais'], ['avaria', 'Avarias']];
@@ -50,17 +51,10 @@ export default function Lots() {
   const pieces = shown?.reduce((a, l) => a + (l._count?.pieces ?? 0), 0) ?? 0;
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Lotes de produção</h1>
-          <p className="muted">Cada lote da importação até a entrega. Clique num quadro para ver só os lotes daquela fase.</p>
-        </div>
-        <div className="row" style={{ gap: 8 }}>
-          {can('lots.view') && <Link className="btn" to="/usinagens-padrao">Usinagens padrão</Link>}
-          {can('lots.manual') && <Link className="btn" to="/lotes/manual">+ Lote manual</Link>}
-          {can('imports.manage') && <Link className="btn primary big-btn" to="/lotes/novo">＋ Criar lote</Link>}
-        </div>
-      </div>
+      <EasyHead icon="lotes" tone="azul" title="Lotes">
+        {can('lots.manual') && <Link className="btn" to="/lotes/manual">✍️ Lote manual</Link>}
+        {can('imports.manage') && <Link className="ez-btn t-verde" to="/lotes/novo">＋ Criar lote</Link>}
+      </EasyHead>
       <ErrorBox error={error} />
       {data && (
         <div className="ov-kpis stock-kpi-row">
@@ -95,34 +89,32 @@ export default function Lots() {
         </div>
         <Loading show={loading} />
         {data && (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Lote</th><th>Tipo</th><th>Projetos</th><th>Cliente</th><th>Status</th><th className="num">Peças</th><th>Entrega</th><th>Materiais</th><th></th></tr></thead>
-              <tbody>
-                {shown!.map((l) => (
-                  <tr key={l.id} className={isAvariaLot(l) ? 'lot-avaria' : ''}>
-                    <td><Link to={`/lotes/${l.id}`}><b>{l.code}</b></Link>{l.name && <div className="small">{l.name}</div>}{l._count?.reservedOffcuts > 0 && <div className="small muted">♻ {l._count.reservedOffcuts} retalho(s)</div>}</td>
-                    <td>
-                      <LotKindBadge lot={l} short />
-                      {l.sourceLot && <div className="small muted">repõe o <Link to={`/lotes/${l.sourceLot.id}`}>lote {l.sourceLot.code}</Link></div>}
-                    </td>
-                    <td>{(l.projects?.length ? l.projects.map((x: any) => x.project) : [l.project]).map((pr: any) => <div key={pr.id}><Link to={`/projetos/${pr.id}`}>{pr.code}</Link> <span className="muted">{pr.name}</span></div>)}</td>
-                    <td>{l.client}</td>
-                    <td><StatusBadge status={l.status} /><ProductionLine status={l.status} events={[]} mini /></td>
-                    <td className="num">{l._count.pieces}</td>
-                    <td>{l.dueDate ? <><b>{new Date(l.dueDate).toLocaleDateString('pt-BR')}</b><div className="small muted">{dueText(l.dueDate)}</div></> : <span className="muted small">criado {fmtDate(l.createdAt).slice(0, 10)}</span>}</td>
-                    <td className="small">{l.materials.map((m: any) => `${m.name} (${m.pieces})`).join(', ')}</td>
-                    <td className="lot-acts">
-                      <Link className="btn small" to={`/lotes/${l.id}`}>Abrir</Link>
-                      <Link className="btn small" to={`/lotes/${l.id}/plano`}>✂ Plano{l.cutPlans?.[0] ? ` v${l.cutPlans[0].version}` : ''}</Link>
-                    </td>
-                  </tr>
-                ))}
-                {shown!.length === 0 && <tr><td colSpan={9} className="muted">{tipo === 'avaria' ? 'Nenhum lote de avaria.' : 'Nenhum lote encontrado.'}</td></tr>}
-              </tbody>
-            </table>
+          <>
+            <div className="ez-lots t-azul">
+              {shown!.map((l) => (
+                <div key={l.id} className={`ez-lot${isAvariaLot(l) ? ' avaria' : ''}`}>
+                  <div className="ez-lot-top"><Link className="ez-lot-n" to={`/lotes/${l.id}`}>Lote {l.code}</Link><LotKindBadge lot={l} short /></div>
+                  <div className="ez-lot-c">
+                    <b>{l.client}</b>{l.name && <div>{l.name}</div>}
+                    <div className="muted">{(l.projects?.length ? l.projects.map((x: any) => x.project) : [l.project]).map((pr: any, i: number) => <span key={pr.id}>{i > 0 && ', '}<Link to={`/projetos/${pr.id}`}>{pr.code}</Link> {pr.name !== l.client && pr.name}</span>)}</div>
+                    {l.sourceLot && <div>repõe o <Link to={`/lotes/${l.sourceLot.id}`}>lote {l.sourceLot.code}</Link></div>}
+                  </div>
+                  <div><StatusBadge status={l.status} /><ProductionLine status={l.status} events={[]} mini /></div>
+                  <div className="ez-lot-c" title={l.materials.map((m: any) => `${m.name} (${m.pieces})`).join(', ')}>
+                    <b>{l._count.pieces}</b> peças · {l.materials.length} {l.materials.length === 1 ? 'material' : 'materiais'}
+                    {l._count?.reservedOffcuts > 0 && ` · ♻ ${l._count.reservedOffcuts} retalho(s)`}
+                    <div>{l.dueDate ? <>📅 <b>{new Date(l.dueDate).toLocaleDateString('pt-BR')}</b> <span className={new Date(l.dueDate).getTime() < Date.now() - 43200000 && l.status !== 'FINALIZADO' && l.status !== 'CANCELADO' ? 'badge err' : 'muted'}>{dueText(l.dueDate)}</span></> : <span className="muted">criado {fmtDate(l.createdAt).slice(0, 10)}</span>}</div>
+                  </div>
+                  <div className="ez-lot-acts">
+                    <Link className="ez-btn" to={`/lotes/${l.id}`}><BigIcon name="lotes" />Abrir</Link>
+                    <Link className="ez-btn t-petroleo" to={`/lotes/${l.id}/plano`}><BigIcon name="corte" />Plano</Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {shown!.length === 0 && <div className="ez-empty">{tipo === 'avaria' ? 'Nenhum lote de avaria.' : 'Nenhum lote encontrado.'}</div>}
             {hidden > 0 && <p className="muted small" style={{ padding: '6px 10px' }}>{hidden} lote(s) cancelado(s) ocultos. <button className="link" onClick={() => toggleCanceled(false)}>mostrar</button></p>}
-          </div>
+          </>
         )}
       </div>
     </>

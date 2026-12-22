@@ -134,7 +134,7 @@ function CloseModal({ s, month, onClose, onDone }: { s: Seller; month: string; o
     try { await api.post('/comissoes/fechar', { sellerId: s.id, month, dueDate: due }); onDone(); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
   return (
-    <Modal title={`Fechar comissão · ${s.name}`} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !due} onClick={go}>Fechar e lançar em Contas a pagar</button></>}>
+    <Modal title={`Fechar comissão · ${s.name}`} onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !due} onClick={go}>Fechar e lançar em Contas a pagar</button></>}>
       <ErrorBox error={err} />
       <p>{pctTxt(s.pct)} sobre {money(s.base)} recebido em {monthName(month).toLowerCase()} = <strong>{money(s.amount)}</strong>.</p>
       <label className="f">Pagar em<input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>

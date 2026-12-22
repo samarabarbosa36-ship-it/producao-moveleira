@@ -60,7 +60,7 @@ export default function StageApprove({ c, board, onApproved, onMove, inline }: {
           {err && <div className="alert err small" style={{ margin: '6px 0 0' }}>{err}</div>}
           <div className="row" style={{ gap: 6, marginTop: 8 }}>
             <button className="ok-solid" disabled={!pwd || busy} onClick={confirm}>{busy ? 'Conferindo…' : 'Aprovar'}</button>
-            <button onClick={() => setOpen(false)}>Cancelar</button>
+            <button onClick={() => setOpen(false)}>✕ Cancelar</button>
           </div>
           <p className="muted small" style={{ margin: '6px 0 0' }}>Depois de aprovar, o cartão pode ir para frente. Ele não volta para etapas anteriores.</p>
         </div>

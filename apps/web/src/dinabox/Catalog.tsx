@@ -70,7 +70,7 @@ export default function Catalog() {
             <select value={kind} onChange={(e) => { setKind(e.target.value); setSearch({ q, kind: e.target.value }); }}>
               <option value="">Fabricados e comprados</option><option value="COMPRADO">Comprados</option><option value="FABRICADO">Fabricados</option>
             </select>
-            <button>Buscar</button>
+            <button>🔍 Buscar</button>
           </form>
           <ErrorBox error={prods.error} />
           <Loading show={prods.loading} />

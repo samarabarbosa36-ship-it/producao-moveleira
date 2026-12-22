@@ -496,7 +496,7 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
         )}
         {canEdit && design.vectors.length > 0 && <button onClick={() => setSaveTpl({ name: '', anchorX: 'esquerda', anchorY: 'baixo' })}>Salvar como modelo</button>}
         {onSave && canEdit && <button className="primary" disabled={busy} onClick={save}>{busy ? 'Salvando…' : saveLabel}</button>}
-        <button onClick={close}>Fechar</button>
+        <button onClick={close}>✕ Fechar</button>
       </div>
       {err && <ErrorBox error={err} />}
       {saveTpl && (
@@ -514,7 +514,7 @@ export default function CamEditor({ W, L, T, initial, title, onClose, onSave, sa
             </select>
           </label>
           <button className="primary" disabled={!saveTpl.name.trim()} onClick={doSaveTpl}>Salvar modelo</button>
-          <button onClick={() => setSaveTpl(null)}>Cancelar</button>
+          <button onClick={() => setSaveTpl(null)}>✕ Cancelar</button>
           <span className="muted small">Ex.: cava de ponta a ponta na porta direita = "da borda direita" + "das duas pontas (estica)": em outra porta ela fica à mesma distância da borda e das pontas.</span>
         </div>
       )}

@@ -359,7 +359,7 @@ export default function LabelEditor() {
                 <div className="row" style={{ marginTop: 10 }}>
                   <button onClick={() => order(1)}>Trazer para frente</button>
                   <button onClick={() => order(-1)}>Enviar para trás</button>
-                  <button className="danger" onClick={remove}>Excluir</button>
+                  <button className="danger" onClick={remove}>🗑️ Excluir</button>
                 </div>
               )}
               <button className="link" style={{ marginTop: 10 }} onClick={() => setSel(null)}>← Propriedades da etiqueta</button>

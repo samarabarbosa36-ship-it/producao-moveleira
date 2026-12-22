@@ -73,7 +73,7 @@ export default function Reports() {
           <button onClick={() => setMonth(shift(month, -1))} aria-label="Mês anterior">‹</button>
           <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
           <button onClick={() => setMonth(shift(month, 1))} aria-label="Próximo mês">›</button>
-          <button onClick={() => window.print()}>Imprimir</button>
+          <button onClick={() => window.print()}>🖨️ Imprimir</button>
           <button className="primary" disabled={!cur || busy} onClick={exportCsv}>{busy ? 'Gerando…' : `Exportar planilha${cur ? ` de ${LABEL[cur].toLowerCase()}` : ''}`}</button>
         </div>
       </div>

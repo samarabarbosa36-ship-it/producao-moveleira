@@ -229,7 +229,7 @@ export function PieceModal({ lotId, pieceId, onClose, onChanged }: { lotId: stri
       actions={
         <>
           {p && <button onClick={sendOtherSide}>↺ Enviar para usinar do outro lado</button>}
-          <button onClick={onClose}>Fechar</button>
+          <button onClick={onClose}>✕ Fechar</button>
         </>
       }
     >
@@ -312,7 +312,7 @@ function LotProjects({ lot, canEdit, onSaved }: { lot: any; canEdit: boolean; on
       {open && (
         <Modal title={`Projetos do lote ${lot.code}`} onClose={() => setOpen(false)}
           actions={<>
-            <button onClick={() => setOpen(false)}>Cancelar</button>
+            <button onClick={() => setOpen(false)}>✕ Cancelar</button>
             <button className="primary" disabled={busy} onClick={save}>{ids.length ? 'Salvar' : 'Salvar sem projeto'}</button>
           </>}>
           <ErrorBox error={err} />
@@ -359,14 +359,14 @@ function LotInfo({ lot, canEdit, materials, onSaved }: { lot: any; canEdit: bool
         </div>
       )}
       {edit && (
-        <Modal title="Dados do lote" onClose={() => setEdit(false)} actions={<><button onClick={() => setEdit(false)}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+        <Modal title="Dados do lote" onClose={() => setEdit(false)} actions={<><button onClick={() => setEdit(false)}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
           <label className="f">Nome do lote<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
           <label className="f">Previsão de entrega<input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></label>
           <label className="f">Observações<textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
         </Modal>
       )}
       {pick && (
-        <Modal title={`Retalhos para o lote ${lot.code}`} onClose={() => setPick(null)} wide actions={<><button onClick={() => setPick(null)}>Cancelar</button><button className="primary" onClick={saveOffcuts}>Salvar ({pick.length})</button></>}>
+        <Modal title={`Retalhos para o lote ${lot.code}`} onClose={() => setPick(null)} wide actions={<><button onClick={() => setPick(null)}>✕ Cancelar</button><button className="primary" onClick={saveOffcuts}>Salvar ({pick.length})</button></>}>
           <p className="small">O plano de corte põe peças nos retalhos marcados primeiro. O que não couber vai para chapa inteira (ou outros retalhos, se marcar essa opção ao gerar o plano). Gere o plano de novo depois de trocar.</p>
           <OffcutPicker lotId={lot.id} selected={pick} onChange={setPick} materials={materials} />
         </Modal>
@@ -397,7 +397,7 @@ function DeleteLotModal({ lot, onClose }: { lot: any; onClose: () => void }) {
   };
   return (
     <Modal title={`Excluir o lote ${lot.code}?`} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="danger-solid" disabled={!ok || busy} onClick={run}>{busy ? 'Excluindo…' : '🗑 Excluir de vez'}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="danger-solid" disabled={!ok || busy} onClick={run}>{busy ? 'Excluindo…' : '🗑 Excluir de vez'}</button></>}>
       <ErrorBox error={err} />
       <div className="alert err">
         <b>Não tem como desfazer.</b> Some o lote, as {lot.pieces.length} peça(s), os planos de corte, as bipagens, as avarias e as peças embaladas dele.

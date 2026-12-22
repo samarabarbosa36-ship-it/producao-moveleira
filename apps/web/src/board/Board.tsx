@@ -457,7 +457,7 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
     }
   }
   return (
-    <Modal title={`Novo projeto em "${column.name}"`} onClose={onClose} wide actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Criando…' : 'Criar projeto'}</button></>}>
+    <Modal title={`Novo projeto em "${column.name}"`} onClose={onClose} wide actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Criando…' : 'Criar projeto'}</button></>}>
       <ErrorBox error={err} />
       <p className="muted small" style={{ marginTop: 0 }}>Campos com <b className="err-text">*</b> são obrigatórios: sem eles o cartão não é criado.</p>
       <div className="form-grid two">
@@ -498,10 +498,10 @@ function QueueDone({ column, data, onOpen, onClose, reloadKey }: { column: Colum
     () => api.get(`/board/columns/${column.id}/prontos?q=${encodeURIComponent(search)}`), [column.id, search, reloadKey],
   );
   return (
-    <Modal title={`✓ Prontos: ${column.name}`} onClose={onClose} wide actions={<button onClick={onClose}>Fechar</button>}>
+    <Modal title={`✓ Prontos: ${column.name}`} onClose={onClose} wide actions={<button onClick={onClose}>✕ Fechar</button>}>
       <form className="row" onSubmit={(e) => { e.preventDefault(); setSearch(q); }} style={{ marginBottom: 12 }}>
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente, projeto, nº ou Dinabox" style={{ flex: 1 }} />
-        <button type="submit">Buscar</button>
+        <button type="submit">🔍 Buscar</button>
       </form>
       <ErrorBox error={list.error} />
       <Loading show={list.loading} />
@@ -536,7 +536,7 @@ function ApproveToMove({ card, to, onClose, onApproved }: { card: CardSummary; t
   }
   return (
     <Modal title={to ? 'Aprovar para mover' : 'Aprovar cartão'} onClose={onClose} actions={<>
-      <button onClick={onClose}>Cancelar</button>
+      <button onClick={onClose}>✕ Cancelar</button>
       <button className="ok-solid" disabled={!pwd || busy} onClick={confirm}>{busy ? 'Conferindo…' : to ? `✓ Aprovar e mover para ${to}` : '✓ Aprovar'}</button>
     </>}>
       <p>{to ? <>Para mover <strong>{card.title}</strong> para <strong>{to}</strong>, digite a senha de aprovação.</> : <>Aprovar <strong>{card.title}</strong>: digite a senha de aprovação. Depois aparece o botão para mover para a próxima etapa.</>}</p>

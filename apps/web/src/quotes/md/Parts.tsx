@@ -29,7 +29,7 @@ function NewName({ placeholder, onSave, onCancel, withValue }: { placeholder: st
       ) : <input autoFocus value={n} onChange={(e) => setN(e.target.value)} placeholder={placeholder} onKeyDown={(e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') onCancel(); }} />}
       <div className="mdq-bt">
         <button className="primary" onClick={ok}>{withValue ? 'Salvar e adicionar' : 'Salvar'}</button>
-        <button onClick={onCancel}>Cancelar</button>
+        <button onClick={onCancel}>✕ Cancelar</button>
       </div>
     </div>
   );
@@ -54,7 +54,7 @@ export function ItemCard({ it, i, n, o, set, move, dup, del, addOption, onCalc }
           <button onClick={() => move(-1)} disabled={i === 0} aria-label="Subir">↑</button>
           <button onClick={() => move(1)} disabled={i === n - 1} aria-label="Descer">↓</button>
           {onCalc && <button onClick={onCalc} title="Montar o ambiente com módulos e medidas e calcular o preço">{it.calc ? 'Abrir cálculo' : 'Calcular'}</button>}
-          <button onClick={dup}>Duplicar</button>
+          <button onClick={dup}>📄 Duplicar</button>
           <button className={armed ? 'danger' : ''} onClick={() => { if (armed) del(); else { setArmed(true); setTimeout(() => setArmed(false), 3000); } }}>{armed ? 'Confirmar' : 'Excluir'}</button>
         </span>
       </div>
@@ -186,7 +186,7 @@ export function PayEditor({ v, o, set, addOption }: { v: Versao; o: Options; set
   const head = (f: Pag, j: number, title: string) => (
     <div className="mdq-ch"><b>{title}</b><span className="mdq-bt">
       <button onClick={() => { if (f.nome && !o.pay.some((x) => x.nome === f.nome)) addOption('pay', JSON.parse(JSON.stringify(f))); }}>Salvar como modelo</button>
-      <button onClick={() => set(v.pags.filter((_, k) => k !== j))}>Excluir</button>
+      <button onClick={() => set(v.pags.filter((_, k) => k !== j))}>🗑️ Excluir</button>
     </span></div>
   );
   return (

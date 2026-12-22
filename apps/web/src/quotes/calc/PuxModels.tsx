@@ -72,7 +72,7 @@ export function PuxModels({ prods, can, onSaved }: { prods: ProdPrice[]; can: bo
       <div className="mdq-nw" style={{ marginTop: 6 }}>
         {novo ? <>
           <button className="primary" onClick={create}>Salvar modelo novo</button>
-          <button onClick={() => setNovo(null)}>Cancelar</button>
+          <button onClick={() => setNovo(null)}>✕ Cancelar</button>
         </> : <button onClick={() => setNovo({ name: '', cor: COR0, comp: '160', valor: '', margem: '' })}>+ Novo modelo de puxador</button>}
         {!!Object.keys(ed).length && <button className="primary" onClick={save}>Salvar alterações</button>}
       </div>

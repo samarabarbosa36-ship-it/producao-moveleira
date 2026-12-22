@@ -96,7 +96,7 @@ function ApprovePassword() {
           <label className="f">Repita a senha<input type="password" value={p2} onChange={(e) => setP2(e.target.value)} autoComplete="new-password" onKeyDown={(e) => e.key === 'Enter' && p1 && save()} /></label>
           <div className="row" style={{ gap: 6, marginTop: 8 }}>
             <button className="primary" disabled={p1.length < 4 || !p2} onClick={save}>Salvar senha</button>
-            <button onClick={() => { setEdit(false); setP1(''); setP2(''); setErr(null); }}>Cancelar</button>
+            <button onClick={() => { setEdit(false); setP1(''); setP2(''); setErr(null); }}>✕ Cancelar</button>
           </div>
           <p className="muted small" style={{ margin: '6px 0 0' }}>Pelo menos 4 caracteres. A senha fica guardada embaralhada (ninguém consegue ver depois, nem o administrador).</p>
         </div>
@@ -157,7 +157,7 @@ function PersonModal({ p, fns, team, onClose, act }: { p: Person | null; fns: Re
     act(() => api.post(`/board/team/${p.id}/juntar`, { intoId: into }), `${p.name} foi juntado com ${target.name}.`).then(onClose);
   };
   return (
-    <Modal title={p ? p.name : 'Nova pessoa'} onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!name.trim()} onClick={save}>Salvar</button></>}>
+    <Modal title={p ? p.name : 'Nova pessoa'} onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={!name.trim()} onClick={save}>💾 Salvar</button></>}>
       <label className="f">Nome<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
       <p className="small muted" style={{ marginBottom: 4 }}>Funções (pode marcar várias)</p>
       <div className="fn-grid">
@@ -198,7 +198,7 @@ function BulkModal({ onClose, act }: { onClose: () => void; act: Act }) {
     if (r.skipped.length) throw new Error(`Linhas não entendidas: ${r.skipped.join(' | ')}`);
   }, 'Equipe atualizada.').then(onClose);
   return (
-    <Modal title="Colar a lista da equipe" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!text.trim()} onClick={save}>Cadastrar</button></>}>
+    <Modal title="Colar a lista da equipe" onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={!text.trim()} onClick={save}>✓ Cadastrar</button></>}>
       <p className="small muted">Uma pessoa por linha, nome e funções separados por dois-pontos. Quem já existe só ganha as funções novas.</p>
       <textarea rows={12} style={{ width: '100%' }} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Vittor: projetista\nPablo: chefe, chefe de produção, vendedor\nMarcus Tulio: montador, eletricista'} />
     </Modal>
@@ -273,7 +273,7 @@ function ColumnModal({ col, data, onClose, act }: { col: Column | null; data: Bo
     <Modal title={col ? `Coluna "${col.name}"` : 'Nova coluna'} onClose={onClose}
       actions={<>
         {col && <button className="danger" style={{ marginRight: 'auto' }} onClick={() => window.confirm(`Tirar a coluna "${col.name}" do quadro? Ela precisa estar vazia.`) && act(() => api.patch(`/board/columns/${col.id}`, { archived: true })).then(onClose)}>Tirar do quadro</button>}
-        <button onClick={onClose}>Cancelar</button><button className="primary" disabled={!name.trim()} onClick={save}>Salvar</button>
+        <button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={!name.trim()} onClick={save}>💾 Salvar</button>
       </>}>
       <label className="f">Nome<input autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label className="f">Fase do quadro <span className="muted small">(título e cor; colunas seguidas com a mesma fase ficam juntas)</span>
@@ -516,7 +516,7 @@ function TrelloFiles() {
           <label className="f">Token<input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" spellCheck={false} /></label>
           <div className="row" style={{ gap: 6, marginTop: 8 }}>
             <button className="primary" disabled={!key.trim() || !token.trim()} onClick={save}>Salvar e testar</button>
-            {edit && <button onClick={() => setEdit(false)}>Cancelar</button>}
+            {edit && <button onClick={() => setEdit(false)}>✕ Cancelar</button>}
           </div>
         </div>
       )}

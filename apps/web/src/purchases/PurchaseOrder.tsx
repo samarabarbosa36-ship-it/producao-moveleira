@@ -62,8 +62,8 @@ export default function PurchaseOrderPage() {
         <div className="row no-print" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <Link className="btn" to="/compras?aba=pedidos">← Pedidos</Link>
           {o.status !== 'CANCELADO' && <button onClick={whatsapp}>Mandar no WhatsApp</button>}
-          <button onClick={() => window.print()}>Imprimir</button>
-          {manage && o.status === 'RASCUNHO' && <button onClick={() => setEdit(true)}>Editar</button>}
+          <button onClick={() => window.print()}>🖨️ Imprimir</button>
+          {manage && o.status === 'RASCUNHO' && <button onClick={() => setEdit(true)}>✏️ Editar</button>}
           {manage && o.status === 'RASCUNHO' && <button onClick={() => act(() => api.post(`/compras/pedidos/${o.id}/enviar`, {}), 'Pedido marcado como enviado ao fornecedor.')}>Marcar como enviado</button>}
           {manage && can('stock.move') && openOrder && <button className="primary" onClick={() => setReceive(true)}>Chegou material</button>}
           {manage && o.status === 'PARCIAL' && <button onClick={() => setAsk('encerrar')}>Encerrar o que falta</button>}
@@ -156,7 +156,7 @@ function Receive({ order, onClose, onDone }: { order: Order; onClose: () => void
   }
   return (
     <Modal title={`Chegou material do pedido nº ${order.number}`} onClose={onClose} wide
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Salvando…' : 'Dar entrada no estoque'}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Salvando…' : 'Dar entrada no estoque'}</button></>}>
       <p className="muted small" style={{ marginTop: 0 }}>Confira o que chegou. Deixe em branco o que não veio: o pedido fica “chegou em parte” até completar.</p>
       <label className="f" style={{ maxWidth: 260, marginBottom: 10 }}>Nota fiscal<input value={doc} onChange={(e) => setDoc(e.target.value)} autoFocus /></label>
       <table>
@@ -185,7 +185,7 @@ function Reason({ kind, onClose, onSend }: { kind: 'cancelar' | 'encerrar'; onCl
   const [r, setR] = useState('');
   return (
     <Modal title={kind === 'cancelar' ? 'Cancelar pedido' : 'Encerrar sem o restante'} onClose={onClose}
-      actions={<><button onClick={onClose}>Voltar</button><button className={kind === 'cancelar' ? 'danger' : 'primary'} disabled={!r.trim()} onClick={() => onSend(r.trim())}>{kind === 'cancelar' ? 'Cancelar pedido' : 'Encerrar'}</button></>}>
+      actions={<><button onClick={onClose}>← Voltar</button><button className={kind === 'cancelar' ? 'danger' : 'primary'} disabled={!r.trim()} onClick={() => onSend(r.trim())}>{kind === 'cancelar' ? 'Cancelar pedido' : 'Encerrar'}</button></>}>
       <label className="f">{kind === 'cancelar' ? 'Motivo do cancelamento' : 'Por que o resto não vem?'}<textarea rows={3} value={r} onChange={(e) => setR(e.target.value)} autoFocus /></label>
     </Modal>
   );

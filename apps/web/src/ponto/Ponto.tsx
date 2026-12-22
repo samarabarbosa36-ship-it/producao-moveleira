@@ -204,7 +204,7 @@ function Adjust({ day, onClose, onDone }: { day: string; onClose: () => void; on
     try { await api.post('/ponto/ajuste', { day, time, reason }); onDone(); } catch (x) { setErr((x as Error).message); setBusy(false); }
   }
   return (
-    <Modal title={`Lançar batida esquecida · ${dayLabel(day)}`} onClose={onClose} actions={<><button onClick={onClose}>Voltar</button><button className="primary" disabled={busy || !time || !reason.trim()} onClick={go}>Lançar</button></>}>
+    <Modal title={`Lançar batida esquecida · ${dayLabel(day)}`} onClose={onClose} actions={<><button onClick={onClose}>← Voltar</button><button className="primary" disabled={busy || !time || !reason.trim()} onClick={go}>Lançar</button></>}>
       <ErrorBox error={err} />
       <label className="f">Hora<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
       <label className="f">Motivo<input value={reason} maxLength={200} placeholder="Ex.: esqueci de bater na volta do almoço" onChange={(e) => setReason(e.target.value)} /></label>
@@ -222,7 +222,7 @@ function Cancel({ p, onClose, onDone }: { p: Punch; onClose: () => void; onDone:
     try { await api.post(`/ponto/batidas/${p.id}/cancelar`, { reason }); onDone(); } catch (x) { setErr((x as Error).message); setBusy(false); }
   }
   return (
-    <Modal title={`Cancelar a batida das ${p.time}`} onClose={onClose} actions={<><button onClick={onClose}>Voltar</button><button className="primary" disabled={busy || !reason.trim()} onClick={go}>Cancelar batida</button></>}>
+    <Modal title={`Cancelar a batida das ${p.time}`} onClose={onClose} actions={<><button onClick={onClose}>← Voltar</button><button className="primary" disabled={busy || !reason.trim()} onClick={go}>Cancelar batida</button></>}>
       <ErrorBox error={err} />
       <label className="f">Motivo<input autoFocus value={reason} maxLength={200} placeholder="Ex.: bati duas vezes" onChange={(e) => setReason(e.target.value)} /></label>
       <p className="muted small">Ela sai da conta, mas continua aparecendo riscada com o motivo.</p>

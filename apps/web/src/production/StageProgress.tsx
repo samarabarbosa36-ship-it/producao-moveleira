@@ -43,7 +43,7 @@ function StagePieces({ lotId, stage, onClose }: { lotId: string; stage: string; 
   const r = useLoad(() => api.get<any[]>(`/scans/lots/${lotId}/pieces?stage=${encodeURIComponent(stage)}`), [lotId, stage]);
   const rows = (r.data ?? []).filter((x) => !only || (x.expected && !x.scan));
   return (
-    <Modal title={`${stage}: peças`} onClose={onClose} wide actions={<button onClick={onClose}>Fechar</button>}>
+    <Modal title={`${stage}: peças`} onClose={onClose} wide actions={<button onClick={onClose}>✕ Fechar</button>}>
       <label className="small"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> só as que faltam bipar</label>
       <div className="table-wrap" style={{ maxHeight: 420, marginTop: 8 }}>
         <table>

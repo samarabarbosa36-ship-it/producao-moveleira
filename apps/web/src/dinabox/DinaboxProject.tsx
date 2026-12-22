@@ -52,7 +52,7 @@ export default function DinaboxProject() {
           </div>
         </div>
         <div className="row">
-          <Link to="/dinabox"><button>Voltar</button></Link>
+          <Link to="/dinabox"><button>← Voltar</button></Link>
           <Link to={`/projetos/${p.id}`}><button>Lotes do projeto</button></Link>
           <ProjectCardLink projectId={p.id} />
           <button className="primary" disabled={busy} onClick={refetch}>{busy ? 'Buscando…' : 'Buscar de novo no Dinabox'}</button>

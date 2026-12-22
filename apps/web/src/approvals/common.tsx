@@ -47,7 +47,7 @@ export function RequestApproval({ projectId, onClose, onDone }: { projectId: str
     );
   }
   return (
-    <Modal title="Enviar para aprovação" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={send}>{busy ? 'Enviando…' : 'Enviar para os chefes'}</button></>}>
+    <Modal title="Enviar para aprovação" onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy} onClick={send}>{busy ? 'Enviando…' : 'Enviar para os chefes'}</button></>}>
       <ErrorBox error={err} />
       <p className="muted small">Vai a versão que está no sistema agora (a última busca no Dinabox). Ao aprovar, os itens comprados (chapas, fitas, ferragens) saem do estoque; o que não houver fica em falta.</p>
       <div className="row">

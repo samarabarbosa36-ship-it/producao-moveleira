@@ -95,7 +95,7 @@ export function NewProduct({ categories, onClose, onDone }: { categories: string
   }
   return (
     <Modal title="Novo produto (acessório ou ferragem)" onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !f.code.trim() || !f.name.trim()} onClick={save}>{busy ? 'Salvando…' : 'Cadastrar'}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !f.code.trim() || !f.name.trim()} onClick={save}>{busy ? 'Salvando…' : 'Cadastrar'}</button></>}>
       <div className="row">
         <label className="f">Referência<input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} style={{ width: 140 }} placeholder="Ex.: LIX-30L" autoFocus /></label>
         <label className="f" style={{ flex: 1, minWidth: 220 }}>Nome<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Ex.: Lixeira embutida 30 L" /></label>

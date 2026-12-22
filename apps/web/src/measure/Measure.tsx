@@ -276,7 +276,7 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
   }
 
   return (
-    <Modal title="Salvar medição" onClose={onClose} wide actions={<><button onClick={onClose}>Voltar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Enviando…' : 'Salvar e criar cartão'}</button></>}>
+    <Modal title="Salvar medição" onClose={onClose} wide actions={<><button onClick={onClose}>← Voltar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Enviando…' : 'Salvar e criar cartão'}</button></>}>
       <ErrorBox error={err} />
       {opt && !opt.hasColumn && <div className="alert err">Não existe a lista "Projeto de venda" no Quadro de projetos. Crie a coluna antes de salvar.</div>}
       <div className="form-grid two">

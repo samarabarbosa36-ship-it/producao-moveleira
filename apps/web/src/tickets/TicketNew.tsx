@@ -59,7 +59,7 @@ export default function TicketNew() {
           <h1>Novo chamado</h1>
           <p className="muted">Descreva a peça que precisa. Mande foto, desenho ou grave um áudio explicando.</p>
         </div>
-        <Link to="/chamados" className="button">Voltar</Link>
+        <Link to="/chamados" className="button">← Voltar</Link>
       </div>
       <ErrorBox error={err || assignees.error} />
       <form className="card tk-form" onSubmit={submit}>

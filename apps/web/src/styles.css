@@ -2631,3 +2631,42 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .pto-sign div { border-top: 1px solid #111; padding-top: 1.5mm; }
 .pto-sheet .pto-legal { font-size: 10px; color: #4b5563; margin-top: 6mm; text-align: center; }
 @media print { .push-banner, .m-head, .m-push, .mob-tabbar { display: none !important; } }
+
+/* Avaliação diária do sistema (prefixo aval-) */
+.aval-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; z-index: 60; padding: 16px; overflow: auto; }
+.aval-box { margin: auto; width: 100%; max-width: 480px; background: var(--panel); color: var(--text); border-radius: 12px; padding: 22px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.aval-box:focus { outline: none; }
+.aval-box h2 { text-align: center; font-size: calc(21px * var(--fs)); margin: 0 0 6px; }
+.aval-box label.f { margin-top: 14px; color: var(--text); font-weight: 600; font-size: calc(15px * var(--fs)); }
+.aval-box label.f textarea { font-weight: 400; }
+.aval-box textarea { resize: vertical; width: 100%; }
+.aval-box > p { text-align: center; margin: 10px 0 0; }
+.aval-box .alert { margin-top: 12px; }
+.aval-pick { border: 0; margin: 0; padding: 0; display: flex; justify-content: center; }
+.aval-pick label { position: relative; cursor: pointer; padding: 0 min(5px, 1vw); font-size: min(64px, 13vw); line-height: 1.15; color: rgba(128,140,158,.45); border-radius: 8px; }
+.aval-pick label.on, .aval-pick label:hover { color: #f59e0b; }
+.aval-pick label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.aval-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.aval-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.aval-label { text-align: center; font-weight: 700; font-size: calc(16px * var(--fs)); min-height: 1.5em; }
+.aval-actions { display: flex; gap: 10px; margin-top: 16px; }
+.aval-actions button { flex: 1; min-height: 58px; font-size: calc(16px * var(--fs)); font-weight: 700; }
+.aval-actions .aval-send { flex: 1.6; background: #15803d; border-color: #15803d; color: #fff; }
+.aval-actions .aval-send:hover:not(:disabled) { background: #166534; }
+.aval-ok { width: 84px; height: 84px; margin: 0 auto 12px; border-radius: 50%; background: #15803d; color: #fff; font-size: 48px; line-height: 84px; }
+.aval-done { text-align: center; padding: 24px 0; }
+.aval-done b { font-size: calc(20px * var(--fs)); }
+.aval-stars { color: #f59e0b; letter-spacing: 1px; white-space: nowrap; }
+.aval-stars i { color: rgba(128,140,158,.45); font-style: normal; }
+.aval-sum { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; }
+.aval-avg { display: flex; flex-direction: column; align-items: center; }
+.aval-avg > b { font-size: calc(34px * var(--fs)); line-height: 1.1; }
+.aval-bars { flex: 1 1 240px; max-width: 460px; display: grid; gap: 5px; }
+.aval-bars > div { display: grid; grid-template-columns: 44px 1fr 32px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.aval-bar { height: 10px; border-radius: 5px; background: var(--border); overflow: hidden; }
+.aval-bar i { display: block; height: 100%; background: #f59e0b; }
+.aval-filter { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; cursor: pointer; }
+.aval-row { padding: 14px 16px; margin-bottom: 10px; }
+.aval-row-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.aval-when { margin-left: auto; }
+.aval-row p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

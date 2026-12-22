@@ -61,6 +61,7 @@ const MachineSettings = lazyPage(() => import('./pages/MachineSettings'));
 const Damages = lazyPage(() => import('./pages/Damages'));
 const OtherSide = lazyPage(() => import('./pages/OtherSide'));
 import { Icon } from './icons';
+import { BigIcon } from './easy';
 import { PushBanner } from './push';
 const LabelTemplates = lazyPage(() => import('./labels/LabelTemplates'));
 const LabelEditor = lazyPage(() => import('./labels/LabelEditor'));
@@ -78,6 +79,7 @@ const Catalog = lazyPage(() => import('./dinabox/Catalog'));
 const Stock = lazyPage(() => import('./stock/Stock'));
 const Approvals = lazyPage(() => import('./approvals/Approvals'));
 const Scan = lazyPage(() => import('./production/Scan'));
+const FactoryHome = lazyPage(() => import('./factory/FactoryHome'));
 const Packing = lazyPage(() => import('./packing/Packing'));
 const PackingProject = lazyPage(() => import('./packing/PackingProject'));
 const Romaneio = lazyPage(() => import('./packing/Romaneio'));
@@ -139,13 +141,17 @@ const NAV_ICON: Record<string, string> = {
   '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/crm/conversas': '💬', '/ponto': '⏰', '/ponto/equipe': '🕒', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
   '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
-  '/producao': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
+  '/fabrica': '🏠', '/producao': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
   '/avarias': '⚠️', '/produtividade': '⏱️', '/manutencao': '🛠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
   '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/backup': '💾', '/configuracoes/empresas': '🏢',
   '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂',
 };
 const NAV_EXTRA = new Set(['/quadro/concluidos', '/quadro/arquivados', '/quadro/configurar', '/fornecedores', '/cadastro', '/lotes/manual',
   '/usinagens-padrao', '/modelos-desenho', '/importar', '/importacoes', '/auditoria']);
+
+// Telas de serviço da fábrica: no lugar do caminho em letra miúda, um botão grande de volta ao Início da fábrica.
+const EASY_HEAD = new Set(['/apontamento']); // estas já trazem o botão no topo (EasyHead)
+const EASY_BACK = new Set([...EASY_HEAD, '/embalagem', '/outro-lado', '/avarias', '/retalhos', '/lotes', '/ponto', '/chamados/novo', '/manutencao']);
 
 const FS_KEY = 'ui.fs';
 function applyFs(v: string) { document.documentElement.dataset.fs = v; }
@@ -329,6 +335,7 @@ export default function App() {
       ['/documentos', 'Documentos dos projetos', seeDocs],
     ] },
     { key: 'lotes', label: 'Lotes', icon: 'lotes', tab: true, items: [
+      ['/fabrica', 'Início da fábrica', can('lots.view')],
       ['/producao', 'Painel da produção', can('lots.view')],
       ['/lotes/novo', 'Criar lote', can('imports.manage')],
       ['/lotes', 'Lotes', can('lots.view')],
@@ -455,13 +462,15 @@ export default function App() {
         </aside>
       <main className="main">
         <PushBanner />
-        {current && page && (
+        {EASY_BACK.has(loc.pathname) && !EASY_HEAD.has(loc.pathname) && can('lots.view') && <Link to="/fabrica" className="ez-back no-print"><BigIcon name="casa" />Início</Link>}
+        {current && page && loc.pathname !== '/fabrica' && !EASY_BACK.has(loc.pathname) && (
           <div className="crumbs">{page[1] !== current.label && <><span>{current.label}</span><span aria-hidden="true">›</span></>}{isActive(page[0]) ? <b>{page[1]}</b> : <><Link to={page[0]}>{page[1]}</Link><span aria-hidden="true">›</span><b>Detalhe</b></>}</div>
         )}
         <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}>
         <Routes>
           {/* Ao entrar no sistema: Quadro de projetos para quem pode ver; senão Painel da produção ou Visão geral. */}
           <Route path="/" element={can('board.view') ? <Navigate to="/quadro" replace /> : can('lots.view') ? <Dashboard /> : <Navigate to="/gestao" replace />} />
+          <Route path="/fabrica" element={<FactoryHome />} />
           <Route path="/producao" element={<Dashboard />} />
           <Route path="/importar" element={<ImportNew />} />
           <Route path="/importacoes" element={<Imports />} />

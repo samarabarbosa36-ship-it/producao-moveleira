@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { BigIcon } from '../easy';
 import { ErrorBox, Loading } from '../ui';
 import { StageBars } from './StageProgress';
 import { beep } from './Scan';
@@ -36,7 +37,9 @@ export default function CutSheets() {
   const [progress, setProgress] = useState<any | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [hideDone, setHideDone] = useState(false);
+  const [view, setView] = useState<'faltam' | 'cortadas'>('faltam');
+  // Chapa que acabou de ser marcada: sai da lista "Faltam", então o Desfazer fica na faixa verde embaixo.
+  const [last, setLast] = useState<Sheet | null>(null);
 
   const load = () => api.get<LotSheets[]>('/scans/corte/chapas').then(setLots).catch((e) => setErr((e as Error).message));
   useEffect(() => { load(); }, []);
@@ -46,15 +49,16 @@ export default function CutSheets() {
     else setProgress(null);
   }, [current?.lot.id, current?.cut]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pick = (id: string | null) => { setLotId(id); if (id) localStorage.setItem('corte.lote', id); else localStorage.removeItem('corte.lote'); };
+  const pick = (id: string | null) => { setLotId(id); setLast(null); setView('faltam'); if (id) localStorage.setItem('corte.lote', id); else localStorage.removeItem('corte.lote'); };
 
-  const mark = async (s: Sheet, done: boolean) => {
-    if (!done && !window.confirm(`Desmarcar a chapa ${s.index}? As ${s.pieces} peças dela voltam a ficar sem Corte.`)) return;
+  const mark = async (s: Sheet, done: boolean, ask = true) => {
+    if (!done && ask && !window.confirm(`Desmarcar a chapa ${s.index}? As ${s.pieces} peças dela voltam a ficar sem Corte.`)) return;
     setBusy(s.id);
     setErr(null);
     try {
       const r = await api.post<LotSheets>(`/scans/corte/chapas/${s.id}`, { done });
       setLots((ls) => (ls ?? []).map((l) => (l.planId === r.planId ? r : l)));
+      setLast(done ? s : null);
       if (done) beep('ok');
     } catch (e) {
       beep('err');
@@ -66,21 +70,22 @@ export default function CutSheets() {
 
   if (!lots) return <><ErrorBox error={err} /><Loading show /></>;
   if (!lots.length) {
-    return <div className="panel muted">Nenhum lote liberado com plano de corte aprovado. Quando o lote for liberado para produção, as chapas aparecem aqui para marcar.</div>;
+    return <div className="ez-empty">Nenhum lote liberado com plano de corte aprovado. Quando o lote for liberado para produção, as chapas aparecem aqui para marcar.</div>;
   }
 
   if (!current) {
     return (
-      <div className="cs-lots">
+      <div className="ez-lots t-azul">
         {lots.map((l) => {
           const total = l.sheets.length;
-          const pct = total ? Math.round((l.cut / total) * 100) : 0;
+          const left = total - l.cut;
           return (
-            <button key={l.planId} className={`cs-lot${l.cut === total ? ' done' : ''}`} onClick={() => pick(l.lot.id)}>
-              <div className="spread"><b>Lote {l.lot.code}</b>{l.lot.sourceLotId && <span className="badge info">reposição</span>}</div>
-              <div className="muted small">{l.lot.project.code} · {l.lot.project.client ?? l.lot.project.name}</div>
-              <div className="cs-bar"><span style={{ width: `${pct}%` }} /></div>
-              <div className="small"><b>{l.cut}</b> de {total} chapas cortadas</div>
+            <button key={l.planId} className={`ez-lot${left ? '' : ' done'}`} onClick={() => pick(l.lot.id)}>
+              <div className="ez-lot-n">Lote {l.lot.code}</div>
+              <div className="ez-lot-c">{l.lot.project.client ?? l.lot.project.name}{l.lot.sourceLotId && <> <span className="badge info">reposição</span></>}</div>
+              <div className="ez-bar"><span style={{ width: `${total ? (l.cut / total) * 100 : 0}%` }} /></div>
+              <div className="ez-lot-c">{left ? <>Faltam <b>{left}</b> de {total} chapas</> : <b>Tudo cortado</b>}</div>
+              <span className={`ez-btn${left ? '' : ' t-verde'}`}>{left ? <><BigIcon name="corte" />Cortar</> : <><BigIcon name="feito" />Pronto</>}</span>
             </button>
           );
         })}
@@ -88,33 +93,32 @@ export default function CutSheets() {
     );
   }
 
-  const shown = hideDone ? current.sheets.filter((s) => !s.cutAt) : current.sheets;
   const left = current.sheets.length - current.cut;
+  const shown = current.sheets.filter((s) => (view === 'faltam' ? !s.cutAt : s.cutAt));
   return (
     <>
-      <div className="panel">
-        <div className="spread">
-          <div>
-            <button className="link" onClick={() => pick(null)}>← todos os lotes</button>
-            <h2 style={{ margin: '4px 0' }}>Lote {current.lot.code} · {current.lot.project.client ?? current.lot.project.name}</h2>
-            <div className="muted small">Plano v{current.version} · <b>{current.cut}</b> de {current.sheets.length} chapas cortadas{left ? ` · faltam ${left}` : ' · tudo cortado ✓'}</div>
-          </div>
-          <div className="row">
-            <label className="small row" style={{ gap: 6, alignItems: 'center' }}><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> esconder as cortadas</label>
-            <Link to={`/lotes/${current.lot.id}`} className="btn">abrir o lote</Link>
-          </div>
+      <div className="ez-lotbar">
+        <button className="ez-undo" onClick={() => pick(null)}><BigIcon name="voltar" />Lotes</button>
+        <div>
+          <div className="ez-lot-n">Lote {current.lot.code}</div>
+          <div className="ez-lot-c">{current.lot.project.client ?? current.lot.project.name} · <Link to={`/lotes/${current.lot.id}`}>abrir o lote</Link></div>
         </div>
-        {progress && <StageBars progress={progress} />}
+        <div className="ez-left">{left ? <>Faltam <b>{left}</b> de {current.sheets.length}</> : 'Tudo cortado'}</div>
+        <div className="ez-bar"><span style={{ width: `${(current.cut / Math.max(1, current.sheets.length)) * 100}%` }} /></div>
+      </div>
+      <div className="ez-pick" style={{ marginBottom: 16 }} role="group" aria-label="Quais chapas mostrar">
+        <button type="button" className={view === 'faltam' ? 'on' : ''} aria-pressed={view === 'faltam'} onClick={() => setView('faltam')}><BigIcon name="chapa" />Faltam ({left})</button>
+        <button type="button" className={view === 'cortadas' ? 'on' : ''} aria-pressed={view === 'cortadas'} onClick={() => setView('cortadas')}><BigIcon name="feito" />Cortadas ({current.cut})</button>
       </div>
       <ErrorBox error={err} />
-      <div className="cs-grid">
+      <div className="ez-sheets">
         {shown.map((s) => (
           <div key={s.id} className={`cs-card${s.cutAt ? ' cut' : ''}`}>
             <div className="cs-head">
               <span className="cs-num">{s.index}</span>
               <div>
                 <b>{s.material.name}</b>
-                <div className="muted small">{s.pieces} peça(s){s.offcut ? ' · retalho' : ''}</div>
+                <div className="muted">{s.pieces} {s.pieces === 1 ? 'peça' : 'peças'}{s.offcut ? ' · retalho' : ''}</div>
               </div>
             </div>
             {s.glossyUp !== undefined && (
@@ -126,15 +130,22 @@ export default function CutSheets() {
             {s.cutAt ? (
               <div className="cs-done">
                 <div>✓ Cortada{s.cutBy ? ` por ${s.cutBy.split(' ')[0]}` : ''} às {new Date(s.cutAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
-                {can('production.scan') && <button className="link small" disabled={busy === s.id} onClick={() => mark(s, false)}>desmarcar</button>}
+                {can('production.scan') && <button className="ez-undo" disabled={busy === s.id} onClick={() => mark(s, false)}><BigIcon name="desfazer" />Desfazer</button>}
               </div>
             ) : can('production.scan') ? (
-              <button className="cs-btn" disabled={busy === s.id} onClick={() => mark(s, true)}>{busy === s.id ? 'Marcando…' : '✓ Chapa cortada'}</button>
-            ) : <div className="muted small">Falta cortar</div>}
+              <button className="ez-btn wide t-verde" disabled={busy === s.id} onClick={() => mark(s, true)}><BigIcon name="feito" />{busy === s.id ? 'Marcando…' : 'Já cortei'}</button>
+            ) : <div className="muted">Falta cortar</div>}
           </div>
         ))}
-        {!shown.length && <div className="panel muted">Todas as chapas deste lote já foram cortadas.</div>}
       </div>
+      {!shown.length && <div className="ez-empty">{view === 'faltam' ? 'Todas as chapas deste lote já foram cortadas.' : 'Nenhuma chapa cortada ainda.'}</div>}
+      {last && (
+        <div className="ez-toast" role="status">
+          <BigIcon name="feito" />Chapa {last.index} cortada
+          <button className="ez-undo" disabled={busy === last.id} onClick={() => mark(last, false, false)}><BigIcon name="desfazer" />Desfazer</button>
+        </div>
+      )}
+      {progress && <div className="panel" style={{ marginTop: 16 }}><StageBars progress={progress} /></div>}
     </>
   );
 }

@@ -9,6 +9,7 @@ import { MachiningShapes } from '../MachiningView';
 import { faceUp } from '../faceUp';
 import GcodeModal from '../GcodeModal';
 import OffcutPicker from '../lots/OffcutPicker';
+import { BandColors, EdgeBands, EdgeCell, EdgeLegend, bandColors, edgeSummary, screenSides } from './PlanEdges';
 
 const CAN_GENERATE = ['IMPORTADO', 'EM_CONFERENCIA', 'AGUARDANDO_PLANO', 'PLANO_GERADO', 'COM_PENDENCIAS'];
 const PLAN_STATUS: Record<string, [string, string]> = {
@@ -48,9 +49,11 @@ export default function CutPlan() {
   const [showExport, setShowExport] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
   const [machFace, setMachFace] = useState<'' | 'UP' | 'A' | 'B'>('UP');
+  const [tapeOnly, setTapeOnly] = useState(false);
 
   const p = plan.data as any;
   const sheets: any[] = useMemo(() => (p ? p.sheets.filter((s: any) => !material || s.material.id === material) : []), [p, material]);
+  const colors = useMemo(() => bandColors(p?.sheets ?? []), [p]);
   useEffect(() => setSheetIdx(0), [planId, material]);
   const sheet = sheets[Math.min(sheetIdx, sheets.length - 1)];
   useEffect(() => {
@@ -167,6 +170,9 @@ export default function CutPlan() {
     }
   };
   pushRef.current = sel ? push : null;
+
+  // Só fitagem: sem usinagens no desenho.
+  const drawnFace = tapeOnly ? undefined : machFace || undefined;
 
   const afterChange = async (newPlan?: string) => {
     if (newPlan) setSelected(newPlan);
@@ -317,6 +323,13 @@ export default function CutPlan() {
                   </div>
                 </div>
                 <div className="cp-ctl">
+                  <span>Fitas</span>
+                  <div className="seg mini" role="group" aria-label="Fitas">
+                    <button className={tapeOnly ? '' : 'on'} onClick={() => setTapeOnly(false)}>Normal</button>
+                    <button className={tapeOnly ? 'on' : ''} onClick={() => setTapeOnly(true)} title="Mostra só a fitagem: esconde as usinagens e apaga as peças sem fita (também na impressão)">Só fitagem</button>
+                  </div>
+                </div>
+                <div className="cp-ctl">
                   <span>Zoom</span>
                   <div className="zoom">
                     <button aria-label="Diminuir zoom" onClick={() => setZoom(ZOOMS[Math.max(0, ZOOMS.indexOf(zoom) - 1)])}>−</button>
@@ -365,24 +378,25 @@ export default function CutPlan() {
                   <div className="cp-work">
                     <div className="cp-pieces">
                       <h4>Peças da chapa {sheet.index} <span className="muted small">· clique para ver detalhes e fitas</span></h4>
-                      <PieceTable sheet={sheet} hoverId={hover} onHover={setHover} onPiece={editMode ? undefined : setPiece} />
+                      <PieceTable sheet={sheet} colors={colors} hoverId={hover} onHover={setHover} onPiece={editMode ? undefined : setPiece} />
                     </div>
                     <div className="cp-canvas">
-                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed machFace={machFace || undefined} hoverId={hover} onHover={setHover} height={`max(420px, calc(${zoom} * (100vh - 330px)))`}
+                      <SheetSvg sheet={sheet} onPiece={setPiece} detailed colors={colors} tapeOnly={tapeOnly} machFace={drawnFace} hoverId={hover} onHover={setHover} height={`max(420px, calc(${zoom} * (100vh - 330px)))`}
                         edit={editMode ? { selectedId: selPl, onSelect: (pl) => setSelPl(pl.id), onDrop: (pl, x, y) => move(pl, { xMm: x, yMm: y }) } : undefined} />
                     </div>
                   </div>
+                  <EdgeLegend sheet={sheet} colors={colors} />
                   <div className="legend">
-                    <span><i style={{ background: '#e8eefc', borderColor: '#2b3fd1' }} />Peça</span>
+                    <span><i style={{ background: '#e8eefc', borderColor: '#64748b' }} />Peça</span>
+                    {tapeOnly && <span><i style={{ background: '#e5e7eb', borderColor: '#9ca3af' }} />Peça sem fita</span>}
                     <span><i style={{ background: '#fef3c7', borderColor: '#b45309' }} />Peça virada (face B para cima)</span>
-                    <span><i style={{ background: '#d84a4a', borderColor: '#d84a4a' }} />Fita</span>
                     <span><i style={{ background: '#c9cfa3', borderColor: '#6b7040' }} />Retalho que sobra</span>
                     <span><i style={{ background: '#2563eb', borderColor: '#2563eb', borderRadius: '50%' }} />Zero da máquina</span>
-                    {machFace && <HoleLegend />}
-                    {machFace && <><span><i className="lg-hole" />Furo</span><span><i className="lg-groove" />Rasgo</span><span><i className="lg-contour" />Contorno</span><span><i style={{ background: '#d92d20', borderColor: '#d92d20' }} />Fora da peça</span></>}
+                    {drawnFace && <HoleLegend />}
+                    {drawnFace && <><span><i className="lg-hole" />Furo</span><span><i className="lg-groove" />Rasgo</span><span><i className="lg-contour" />Contorno</span><span><i style={{ background: '#d92d20', borderColor: '#d92d20' }} />Fora da peça</span></>}
                     <details>
                       <summary>Como ler o desenho</summary>
-                      Chapa em pé, como fica na máquina: largura na horizontal, comprimento na vertical, origem embaixo à esquerda (igual ao G-code). Em cada peça: número, código e nome; medidas nas bordas{machFace === 'UP' && '. Usinagens do lado que fica para cima: peça com usinagem só na face B vai VIRADA (fundo amarelo)'}{(machFace === 'A' || machFace === 'B') && `. Usinagens da face ${machFace}, como no projeto (sem virar a peça)`}.
+                      Chapa em pé, como fica na máquina: largura na horizontal, comprimento na vertical, origem embaixo à esquerda (igual ao G-code). Em cada peça: número, código e nome; medidas nas bordas. Faixa grossa colorida = lado com fita{drawnFace === 'UP' && '. Usinagens do lado que fica para cima: peça com usinagem só na face B vai VIRADA (fundo amarelo)'}{(drawnFace === 'A' || drawnFace === 'B') && `. Usinagens da face ${machFace}, como no projeto (sem virar a peça)`}.
                     </details>
                   </div>
                 </>
@@ -433,9 +447,9 @@ export default function CutPlan() {
                 </div>
                 {s.material.glossySide && <GlossyPrint up={s.glossyUp} />}
                 <InfoBoxes lot={l} plan={p} sheet={s} />
-                <div className="print-work">
-                  <div><PieceTable sheet={s} /></div>
-                  <div className="print-draw"><SheetSvg sheet={s} detailed print machFace={machFace || undefined} />{machFace && <HoleLegend />}</div>
+                <div className={`print-work${s.placements.length > 16 ? ' dense' : ''}`}>
+                  <div><PieceTable sheet={s} colors={colors} /></div>
+                  <div className="print-draw"><SheetSvg sheet={s} detailed print colors={colors} tapeOnly={tapeOnly} machFace={drawnFace} /><EdgeLegend sheet={s} colors={colors} />{drawnFace && <HoleLegend />}</div>
                 </div>
               </div>
             ))}
@@ -604,9 +618,10 @@ function snap(v: number, size: number, edges: number[], tol: number) {
   return Math.round(best * 10) / 10;
 }
 
-function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, height, print }: {
+function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, height, print, colors, tapeOnly }: {
   sheet: any; detailed?: boolean; onPiece?: (id: string) => void; edit?: EditProps; machFace?: 'UP' | 'A' | 'B';
   hoverId?: string | null; onHover?: (id: string | null) => void; height?: string; print?: boolean;
+  colors?: BandColors; tapeOnly?: boolean;
 }) {
   // Em retrato, como a máquina vê a chapa: largura na horizontal (X da CNC), comprimento na vertical (Y da CNC, para cima),
   // origem no canto de baixo à esquerda. O plano continua guardado com x = comprimento e y = largura;
@@ -618,6 +633,8 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
   // No papel as letras saem maiores (pedido do Michael 10/12: o pessoal não conseguia ler).
   const baseFont = Math.max(L, W) / 60;
   const font = print ? baseFont * 1.35 : baseFont;
+  // Faixa da fita: larga o bastante para ver de longe, sem tomar a peça estreita.
+  const bandOf = (pl: any) => Math.min(Math.max(L, W) / 130, Math.min(Number(pl.lengthMm), Number(pl.widthMm)) / 7);
   const svgRef = useRef<SVGSVGElement>(null);
   const planRef = useRef<SVGGElement>(null);
   const [drag, setDrag] = useState<{ pl: any; ox: number; oy: number; x: number; y: number; moved: boolean; ok?: boolean } | null>(null);
@@ -672,7 +689,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
           const x = Number(pl.xMm), y = Number(pl.yMm), w = Number(pl.lengthMm), h = Number(pl.widthMm);
           const pc = pl.piece;
           const flipped = faceUp(pc.machining) === 'B';
-          const short = Math.min(w, h);
+          const pcClass = `pc${flipped ? ' flip' : ''}${tapeOnly && !edgeSummary(pc) ? ' no-tape' : ''}`;
           return (
             <g key={pl.id} onClick={!edit && onPiece ? () => onPiece(pl.piece.id) : undefined}
               onPointerDown={edit ? (e) => startDrag(e, pl) : undefined}
@@ -680,11 +697,11 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
               className={`${onPiece || edit ? 'clickable' : ''}${edit?.selectedId === pl.id || hoverId === pl.id ? ' selected' : ''}${drag?.pl.id === pl.id ? ' dragging' : ''}`}>
               {pl.outline ? (
                 // Formato real (peça em L, canto cortado): o canto que sobra fica livre para outras peças.
-                <polygon points={pl.outline.map((q: number[]) => q.join(',')).join(' ')} className={`pc${flipped ? ' flip' : ''}`}>
+                <polygon points={pl.outline.map((q: number[]) => q.join(',')).join(' ')} className={pcClass}>
                   {detailed && <title>{pieceTitle(pl)}</title>}
                 </polygon>
               ) : (
-                <rect x={x} y={y} width={w} height={h} className={`pc${flipped ? ' flip' : ''}`}>
+                <rect x={x} y={y} width={w} height={h} className={pcClass}>
                   {detailed && <title>{pieceTitle(pl)}</title>}
                 </rect>
               )}
@@ -693,7 +710,7 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
               )}
               {detailed && (
                 <g clipPath={pl.outline ? `url(#clip-${pl.id})` : undefined}>
-                  <Edges pl={pl} flipped={flipped} x={x} y={y} w={w} h={h} t={Math.min(Math.max(L, W) / 320, short / 5)} />
+                  <EdgeBands pl={pl} flipped={flipped} t={bandOf(pl)} colors={colors} />
                 </g>
               )}
               {detailed && machFace && (
@@ -726,42 +743,59 @@ function SheetSvg({ sheet, detailed, onPiece, edit, machFace, hoverId, onHover, 
       {detailed && sheet.placements.map((pl: any, i: number) => {
         // Formato real: número e nome no maior retângulo do formato (o meio do retângulo pode ser o canto vazio).
         const big = pl.parts?.length ? pl.parts.reduce((m: R, q: R) => (q.length * q.width > m.length * m.width ? q : m)) : null;
-        const r = big ? scr(big.x, big.y, big.length, big.width) : scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));
         const pc = pl.piece;
+        const taped = screenSides(pl, faceUp(pc.machining) === 'B');
+        const band = bandOf(pl);
+        const r = big ? scr(big.x, big.y, big.length, big.width) : scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));
+        const strip = Math.min(r.sw, r.sh); // largura da tira, com a fita
+        if (!big) {
+          // Os textos ficam no espaço livre, sem encostar nas faixas de fita.
+          if (taped.left) { r.sx += band; r.sw -= band; }
+          if (taped.right) r.sw -= band;
+          if (taped.top) { r.sy += band; r.sh -= band; }
+          if (taped.bottom) r.sh -= band;
+        }
         const num = `${sheet.index}.${i + 1}`;
         const flipped = faceUp(pc.machining) === 'B';
         const vertical = r.sh > r.sw * 1.15;
         const long = vertical ? r.sh : r.sw;
         const short = vertical ? r.sw : r.sh;
         const cx = r.sx + r.sw / 2, cy = r.sy + r.sh / 2;
-        const rot = vertical ? `rotate(-90 ${cx} ${cy})` : undefined;
         const op = machFace ? 0.5 : 1;
         // Como no Dinabox: número grande no meio, medidas nas bordas (de baixo = horizontal, da esquerda = vertical).
         const name = pc.name.length > 28 ? `${pc.name.slice(0, 27)}…` : pc.name;
-        const sub = [`${pc.externalId}${pc.pieceCode ? ` · ${pc.pieceCode}` : ''}`, name];
+        const sub = [`${pc.externalId}${pc.pieceCode ? ` · ${pc.pieceCode}` : ''}`];
+        const tape = edgeSummary(pc);
+        // Só fitagem: a fita no lugar do nome (o nome está na lista), para a letra sair maior.
+        sub.push(!tapeOnly ? name : tape ? `Fita ${tape}` : 'Sem fita');
         if (flipped) sub.push('VIRADA');
         const fsSub = Math.min(font * 0.8, (short * 0.42) / (sub.length * 1.25 + 0.6), (long * 0.86) / (Math.max(...sub.map((t) => t.length)) * 0.56));
         const showSub = fsSub > font * 0.28;
+        // Com código e nome, o texto sobe (ou vai para a direita, se em pé) para não ficar em cima da medida da borda.
+        const off = showSub ? Math.min(baseFont * 0.85, r.sw * 0.12, r.sh * 0.12) * 0.75 : 0;
+        const tx = vertical ? cx + off * 0.4 : cx, ty = vertical ? cy : cy - off;
+        const rot = vertical ? `rotate(-90 ${tx} ${ty})` : undefined;
         // Peça estreita (tira) não mostra código/nome: o número usa quase toda a largura dela, para ler no papel
         // (Michael 15/12: "ainda está saindo piquininho as peças menores").
-        const fsNum = Math.min(font * 1.5, short * (showSub ? 0.24 : 0.8), (long * 0.5) / (num.length * 0.6));
+        const fsNum = Math.min(font * 1.5, showSub ? short * 0.24 : Math.min(strip * 0.8, short * 0.95), (long * 0.5) / (num.length * 0.6));
         const fsDim = Math.min(baseFont * 0.85, r.sw * 0.12, r.sh * 0.12);
         const pad = fsDim * 0.6;
+        const padB = pad + (big && taped.bottom ? band : 0), padL = pad + (big && taped.left ? band : 0);
         const full = scr(Number(pl.xMm), Number(pl.yMm), Number(pl.lengthMm), Number(pl.widthMm));
         const hDim = fmtMm(full.sw), vDim = fmtMm(full.sh); // medidas da peça (retângulo do CSV), mesmo no formato real
         return (
           <g key={`t${pl.id}`} opacity={op}>
-            <text x={cx} y={cy} fontSize={fsNum} textAnchor="middle" dominantBaseline="middle" fontWeight={700} transform={rot}
+            <text x={tx} y={ty} fontSize={fsNum} textAnchor="middle" dominantBaseline="middle" fontWeight={700} transform={rot}
               dy={showSub ? -(sub.length * fsSub * 1.25) / 2 : 0}>{num}</text>
             {showSub && (
-              <text x={cx} y={cy} fontSize={fsSub} textAnchor="middle" transform={rot}>
-                {sub.map((t, j) => <tspan key={j} x={cx} dy={j === 0 ? fsNum * 0.55 + fsSub * 0.6 : fsSub * 1.25} fontWeight={t === 'VIRADA' ? 700 : 400}>{t}</tspan>)}
+              <text x={tx} y={ty} fontSize={fsSub} textAnchor="middle" transform={rot}>
+                {sub.map((t, j) => <tspan key={j} x={tx} dy={j === 0 ? fsNum * 0.55 + fsSub * 0.6 : fsSub * 1.25} fontWeight={t === 'VIRADA' || (tapeOnly && t.startsWith('Fita ')) ? 700 : 400}>{t}</tspan>)}
               </text>
             )}
             {fsDim > baseFont * 0.25 && (
               <>
-                <text x={cx} y={r.sy + r.sh - pad} fontSize={fsDim} textAnchor="middle" className="dim">{hDim}</text>
-                <text x={r.sx + pad} y={cy} fontSize={fsDim} textAnchor="middle" dominantBaseline="hanging" className="dim" transform={`rotate(-90 ${r.sx + pad} ${cy})`}>{vDim}</text>
+                <text x={cx} y={r.sy + r.sh - padB} fontSize={fsDim} textAnchor="middle" className="dim">{hDim}</text>
+                <text x={r.sx + padL} y={cy} fontSize={fsDim} textAnchor="middle" dominantBaseline="hanging" className="dim" transform={`rotate(-90 ${r.sx + padL} ${cy})`}>{vDim}</text>
               </>
             )}
           </g>
@@ -785,10 +819,10 @@ function machTransform(pl: any, x: number, y: number, w: number, h: number) {
 }
 
 /** Lista das peças da chapa, ao lado do desenho (como no Dinabox). */
-function PieceTable({ sheet, hoverId, onHover, onPiece }: { sheet: any; hoverId?: string | null; onHover?: (id: string | null) => void; onPiece?: (id: string) => void }) {
+function PieceTable({ sheet, colors, hoverId, onHover, onPiece }: { sheet: any; colors: BandColors; hoverId?: string | null; onHover?: (id: string | null) => void; onPiece?: (id: string) => void }) {
   return (
     <table className="cp-ptable">
-      <thead><tr><th>Nº</th><th>Código</th><th>Peça</th><th className="num">C</th><th className="num">L</th><th title="Face para cima na máquina">F</th></tr></thead>
+      <thead><tr><th>Nº</th><th>Código</th><th>Peça</th><th className="num">C</th><th className="num">L</th><th>Fita</th><th title="Face para cima na máquina">F</th></tr></thead>
       <tbody>
         {sheet.placements.map((pl: any, i: number) => {
           const pc = pl.piece;
@@ -798,9 +832,10 @@ function PieceTable({ sheet, hoverId, onHover, onPiece }: { sheet: any; hoverId?
               onClick={onPiece ? () => onPiece(pc.id) : undefined} style={onPiece ? { cursor: 'pointer' } : undefined}>
               <td><b>{sheet.index}.{i + 1}</b></td>
               <td>{pc.externalId}</td>
-              <td>{pc.pieceCode ? `${pc.pieceCode} - ` : ''}{pc.name}{pc.moduleCode ? <span className="muted"> · {pc.moduleCode}</span> : null}</td>
+              <td className="nm">{pc.pieceCode ? `${pc.pieceCode} - ` : ''}{pc.name}{pc.moduleCode ? <span className="muted"> · {pc.moduleCode}</span> : null}</td>
               <td className="num">{fmtMm(pc.lengthMm)}</td>
               <td className="num">{fmtMm(pc.widthMm)}</td>
+              <td><EdgeCell pl={pl} flipped={up === 'B'} colors={colors} /></td>
               <td>{up === 'B' ? <b className="warn-text">B</b> : 'A'}</td>
             </tr>
           );
@@ -897,36 +932,6 @@ function InfoBoxes({ lot, plan, sheet }: { lot: any; plan: any; sheet: any }) {
         <div>{sheet.placements.length} peças · {(sheet.offcuts ?? []).length} retalho(s)</div>
       </div>
     </div>
-  );
-}
-
-const hasEdge = (v?: string | null) => !!v && v.trim() !== '';
-
-/** Fitas no sistema do plano (peça deitada): top/bottom = lados do comprimento, left/right = lados da largura. */
-function pieceSides(p: any) {
-  return { top: p.edgeLeft, bottom: p.edgeRight, left: p.edgeBottom, right: p.edgeTop };
-}
-
-/** Lados com fita, no sistema do plano (ver pieceSides). Com a peça girada 90°, os lados giram junto. */
-function Edges({ pl, flipped, x, y, w, h, t }: { pl: any; flipped?: boolean; x: number; y: number; w: number; h: number; t: number }) {
-  // No Speedy a peça fica em pé (X = largura, Y = comprimento): Left/Right são os lados do COMPRIMENTO e
-  // Bottom/Top os da LARGURA. No plano a peça é guardada deitada (x = comprimento, y = largura, como o desenho
-  // das usinagens): y = 0 é o Left do Speedy, y = largura o Right, x = 0 o Bottom, x = comprimento o Top.
-  const e = pieceSides(pl.piece);
-  // Peça virada (em torno do comprimento): os dois lados do comprimento trocam.
-  const pc = flipped ? { ...e, top: e.bottom, bottom: e.top } : e;
-  const turned = pl.rotated
-    ? { top: pc.right, right: pc.bottom, bottom: pc.left, left: pc.top }
-    : pc;
-  // Girada 180°: cada lado vai para o oposto.
-  const side = pl.turned ? { top: turned.bottom, bottom: turned.top, left: turned.right, right: turned.left } : turned;
-  return (
-    <>
-      {hasEdge(side.top) && <rect x={x} y={y} width={w} height={t} className="edge" />}
-      {hasEdge(side.bottom) && <rect x={x} y={y + h - t} width={w} height={t} className="edge" />}
-      {hasEdge(side.left) && <rect x={x} y={y} width={t} height={h} className="edge" />}
-      {hasEdge(side.right) && <rect x={x + w - t} y={y} width={t} height={h} className="edge" />}
-    </>
   );
 }
 

@@ -57,6 +57,7 @@ export const PERMISSIONS = {
   'results.view': 'Ver o custo real × orçado e a margem de cada projeto (só Administrador por padrão)',
   'results.manage': 'Lançar custos do projeto à mão (mão de obra, frete, terceirizado...)',
   'ponto.view': 'Ver o ponto e o relatório do dia de todas as pessoas (cada um sempre vê o próprio) (só Administrador por padrão)',
+  'ratings.view': 'Ver as avaliações e ideias que cada pessoa deu para o sistema (só Administrador por padrão)',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;

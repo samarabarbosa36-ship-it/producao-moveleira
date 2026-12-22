@@ -63,6 +63,7 @@ const OtherSide = lazyPage(() => import('./pages/OtherSide'));
 import { Icon } from './icons';
 import { BigIcon } from './easy';
 import { PushBanner } from './push';
+import DailyRating from './ratings/DailyRating';
 const LabelTemplates = lazyPage(() => import('./labels/LabelTemplates'));
 const LabelEditor = lazyPage(() => import('./labels/LabelEditor'));
 const LabelPrint = lazyPage(() => import('./labels/LabelPrint'));
@@ -101,6 +102,7 @@ const Clients = lazyPage(() => import('./crm/Clients'));
 const ClientDetail = lazyPage(() => import('./crm/ClientDetail'));
 const Conversations = lazyPage(() => import('./crm/Chat'));
 const Ponto = lazyPage(() => import('./ponto/Ponto'));
+const Ratings = lazyPage(() => import('./ratings/Ratings'));
 const PontoTeam = lazyPage(() => import('./ponto/PontoTeam'));
 const FollowUps = lazyPage(() => import('./crm/FollowUps'));
 const Agenda = lazyPage(() => import('./agenda/Agenda'));
@@ -144,7 +146,7 @@ const NAV_ICON: Record<string, string> = {
   '/fabrica': '🏠', '/producao': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
   '/avarias': '⚠️', '/produtividade': '⏱️', '/manutencao': '🛠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
   '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/backup': '💾', '/configuracoes/empresas': '🏢',
-  '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂',
+  '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂', '/avaliacoes': '⭐',
 };
 const NAV_EXTRA = new Set(['/quadro/concluidos', '/quadro/arquivados', '/quadro/configurar', '/fornecedores', '/cadastro', '/lotes/manual',
   '/usinagens-padrao', '/modelos-desenho', '/importar', '/importacoes', '/auditoria']);
@@ -282,7 +284,7 @@ export default function App() {
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.
-  if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <Suspense fallback={<PageLoading />}><MobileApp /></Suspense>;
+  if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <Suspense fallback={<PageLoading />}><MobileApp /><DailyRating /></Suspense>;
 
   const seeDocs = can('board.view') || seeTickets || can('service.view') || can('agenda.view');
   // Navegação por módulos: abas no topo; o menu do lado mostra só as telas do módulo aberto.
@@ -361,6 +363,7 @@ export default function App() {
       ['/usuarios', 'Usuários', can('users.manage')],
       ['/auditoria', 'Auditoria', can('audit.view')],
       ['/perfil', 'Meu perfil', true],
+      ['/avaliacoes', 'Avaliação do sistema', true],
     ] },
   ];
   const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : to === '/cancelamentos' ? cancelPending : 0);
@@ -384,6 +387,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <DailyRating />
       <header className="topbar">
         <button type="button" className="mob-menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir o menu" aria-expanded={drawer}>
           <span aria-hidden="true">☰</span><span>Menu</span>{visible.reduce((n, m) => n + modCount(m), 0) > 0 && <span className="nav-count">{visible.reduce((n, m) => n + modCount(m), 0)}</span>}
@@ -534,6 +538,7 @@ export default function App() {
           <Route path="/crm/clientes/:id" element={<CompanyGate><ClientDetail /></CompanyGate>} />
           <Route path="/crm/conversas" element={<CompanyGate><Conversations /></CompanyGate>} />
           <Route path="/crm/retornos" element={<CompanyGate><FollowUps /></CompanyGate>} />
+          <Route path="/avaliacoes" element={<Ratings />} />
           <Route path="/ponto" element={<Ponto />} />
           <Route path="/ponto/equipe" element={<PontoTeam />} />
           <Route path="/ponto/equipe/:userId" element={<Ponto />} />

@@ -75,6 +75,7 @@ model User {
   pushSubscriptions  PushSubscription[]
   timePunches        TimePunch[]
   dayReports         DayReport[]
+  systemRatings      SystemRating[]
 }
 
 model AuditLog {
@@ -2004,6 +2005,25 @@ model DayReport {
   pending   String? // o que ficou para o próximo dia
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@unique([userId, day])
+  @@index([day])
+}
+
+// ---------- Avaliação diária do sistema ----------
+
+// Uma linha por pessoa por dia, criada quando a telinha aparece (é o que garante que ela só abre uma vez no dia,
+// em qualquer aparelho). Sem answeredAt = viu e não respondeu.
+model SystemRating {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  day        DateTime  @db.Date // dia no horário de Brasília
+  stars      Int? // 1 a 5
+  problem    String? // o que atrapalhou
+  idea       String? // ideia para melhorar
+  answeredAt DateTime?
+  createdAt  DateTime  @default(now())
 
   @@unique([userId, day])
   @@index([day])

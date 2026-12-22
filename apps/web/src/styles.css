@@ -2578,45 +2578,56 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .cam-out { background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; border-radius: 6px; padding: 6px 8px; margin: 6px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
 
 /* Ponto e relatório do dia */
-.pt-tabs { display: flex; gap: 6px; margin: 8px 0 12px; }
-.pt-clock { display: flex; flex-wrap: wrap; gap: 20px 36px; align-items: center; margin-bottom: 14px; }
-.pt-now { text-align: center; }
-.pt-hour { font-size: calc(38px * var(--fs)); font-weight: 700; font-variant-numeric: tabular-nums; }
-.pt-btn { display: flex; flex-direction: column; align-items: center; min-width: 230px; padding: 14px 24px; font-size: calc(20px * var(--fs)); font-weight: 700; }
-.pt-btn small { font-size: calc(13px * var(--fs)); font-weight: 500; }
-.pt-day { flex: 1 1 260px; }
-.pt-list { list-style: none; margin: 0; padding: 0; }
-.pt-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.pt-list li > span:first-child { min-width: 70px; }
-.pt-list b { font-size: calc(18px * var(--fs)); font-variant-numeric: tabular-nums; }
-.pt-total { margin: 10px 0; font-size: calc(16px * var(--fs)); }
-.pt-times { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; margin-right: 8px; }
-.pt-time.manual { color: var(--warn); }
-.pt-item { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 8px; margin: 10px 0; align-items: start; }
-.pt-sug { margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius); }
-.pt-sug-i { display: block; width: 100%; text-align: left; margin-top: 6px; white-space: normal; }
-.pt-read li { padding: 4px 0; }
+.pto-tabs { display: flex; gap: 6px; margin: 8px 0 12px; }
+.pto-clock { display: flex; flex-wrap: wrap; gap: 20px 36px; align-items: center; margin-bottom: 14px; }
+.pto-now { text-align: center; }
+.pto-hour { font-size: calc(38px * var(--fs)); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pto-btn { display: flex; flex-direction: column; align-items: center; min-width: 230px; padding: 14px 24px; font-size: calc(20px * var(--fs)); font-weight: 700; }
+.pto-btn small { font-size: calc(13px * var(--fs)); font-weight: 500; }
+.pto-day { flex: 1 1 260px; }
+.pto-list { list-style: none; margin: 0; padding: 0; }
+.pto-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.pto-list li > span:first-child { min-width: 70px; }
+.pto-list b { font-size: calc(18px * var(--fs)); font-variant-numeric: tabular-nums; }
+.pto-total { margin: 10px 0; font-size: calc(16px * var(--fs)); }
+.pto-times { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; margin-right: 8px; }
+.pto-time.manual { color: var(--warn); }
+.pto-item { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 8px; margin: 10px 0; align-items: start; }
+.pto-sug { margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius); }
+.pto-sug-i { display: block; width: 100%; text-align: left; margin-top: 6px; white-space: normal; }
+.pto-read li { padding: 4px 0; }
 @media (max-width: 640px) {
-  .pt-now, .pt-btn { width: 100%; }
-  .pt-item { grid-template-columns: minmax(0, 1fr) auto; }
-  .pt-item textarea { grid-column: 1 / -1; }
+  .pto-now, .pto-btn { width: 100%; }
+  .pto-item { grid-template-columns: minmax(0, 1fr) auto; }
+  .pto-item textarea { grid-column: 1 / -1; }
 }
-.pt-sheet { color: #000; background: #fff; font-size: 13px; line-height: 1.4; }
-.pt-head { display: flex; align-items: center; justify-content: space-between; gap: 10mm; border-bottom: 2px solid #000; padding-bottom: 4mm; margin-bottom: 4mm; text-align: right; }
-.pt-head img { height: 24mm; width: auto; }
-.pt-head h1 { font-size: 20px; margin: 0; color: #000; }
-.pt-sheet h2 { font-size: 14px; margin: 5mm 0 2mm; color: #000; }
-.pt-facts, .pt-table { width: 100%; border-collapse: collapse; }
-.pt-facts th, .pt-facts td { text-align: left; padding: 1mm 2mm 1mm 0; }
-.pt-sheet .pt-facts th { width: 32mm; font-weight: 600; color: #000; background: none; }
-.pt-table th, .pt-table td { border: 1px solid #555; padding: 1.5mm 2mm; text-align: left; vertical-align: top; color: #000; overflow-wrap: anywhere; }
-.pt-table th { background: #eee; }
-.pt-table tr { break-inside: avoid; }
-.pt-act td, .pt-pre { white-space: pre-wrap; }
-.pt-month .pt-table { margin-top: 3mm; font-size: 11px; }
-.pt-month .pt-table th, .pt-month .pt-table td { padding: .8mm 2mm; white-space: pre-wrap; }
-.pt-notes { margin: 2mm 0 0; padding: 0; list-style: none; font-size: 11px; }
-.pt-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 16mm; margin-top: 18mm; break-inside: avoid; text-align: center; }
-.pt-sign div { border-top: 1px solid #000; padding-top: 1.5mm; }
-.pt-legal { font-size: 10px; margin-top: 6mm; }
+/* Folha A4. O prefixo pto- é só do ponto: pt- é do portal do cliente (portal.css), que carrega junto. */
+.pto-sheet { color: #111; background: #fff; font-size: 13px; line-height: 1.45; print-color-adjust: exact; -webkit-print-color-adjust: exact; padding: 2mm; }
+.pto-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 2px solid #111; padding-bottom: 4mm; margin-bottom: 5mm; }
+.pto-head img { height: 24mm; width: auto; }
+.pto-head > div { text-align: right; }
+.pto-head h1 { font-size: 24px; margin: 0; color: #111; }
+.pto-sheet h2 { font-size: 14px; margin: 7mm 0 2.5mm; color: #111; break-after: avoid; }
+.pto-sheet p { margin: 2mm 0 0; }
+.pto-facts, .pto-hours { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3mm; }
+.pto-facts > div, .pto-hours > div { background: #f3f4f6; border-radius: 2mm; padding: 2.5mm 3.5mm; }
+.pto-facts span, .pto-hours span { display: block; font-size: 11px; color: #4b5563; }
+.pto-facts b { font-size: 14px; }
+.pto-hours { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pto-hours > div { text-align: center; }
+.pto-hours b { font-size: 19px; font-variant-numeric: tabular-nums; }
+.pto-hours > .pto-sum { background: #111; color: #fff; }
+.pto-hours > .pto-sum span { color: #e5e7eb; }
+.pto-table { width: 100%; border-collapse: collapse; background: none; }
+.pto-sheet .pto-table th { position: static; background: none; color: #4b5563; font-size: 11px; text-transform: none; letter-spacing: 0; border-bottom: 1.5px solid #111; padding: 1mm 2mm; }
+.pto-sheet .pto-table td { border-bottom: 1px solid #d1d5db; padding: 2.2mm 2mm; color: #111; background: none; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pto-table tr { break-inside: avoid; }
+.pto-pre { white-space: pre-wrap; }
+.pto-sheet.pto-month .pto-table { margin-top: 5mm; font-size: 12px; }
+.pto-sheet.pto-month .pto-table td { padding: .75mm 2mm; font-variant-numeric: tabular-nums; }
+.pto-notes { margin: 2.5mm 0 0; padding: 0; list-style: none; font-size: 11px; color: #4b5563; }
+.pto-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 18mm; margin-top: 24mm; break-inside: avoid; text-align: center; }
+.pto-month .pto-sign { margin-top: 15mm; }
+.pto-sign div { border-top: 1px solid #111; padding-top: 1.5mm; }
+.pto-sheet .pto-legal { font-size: 10px; color: #4b5563; margin-top: 6mm; text-align: center; }
 @media print { .push-banner, .m-head, .m-push, .mob-tabbar { display: none !important; } }

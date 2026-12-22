@@ -18,8 +18,8 @@ export const missing = (s: Sum, day: string, today: string) => !!s.openAt && day
 export function PunchTimes({ s }: { s: Sum }) {
   if (!s.punches.length) return <span className="muted">—</span>;
   return (
-    <span className="pt-times">
-      {s.punches.map((p, i) => <span key={p.id} className={`pt-time${p.manual ? ' manual' : ''}`} title={`${punchLabel(i)}${p.manual ? ` · ajuste: ${p.reason}` : ''}`}>{p.time}{p.manual && ' *'}</span>)}
+    <span className="pto-times">
+      {s.punches.map((p, i) => <span key={p.id} className={`pto-time${p.manual ? ' manual' : ''}`} title={`${punchLabel(i)}${p.manual ? ` · ajuste: ${p.reason}` : ''}`}>{p.time}{p.manual && ' *'}</span>)}
     </span>
   );
 }

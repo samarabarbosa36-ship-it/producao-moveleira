@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import Profile from '../pages/Profile';
+import Ponto from '../ponto/Ponto';
 import { PushBanner } from '../push';
 import { addDays, AgendaMeta, dayLabel, Ev, KIND_ICON, mapsUrl, onDay, today, useAgendaMeta } from '../agenda/common';
 import { EventPhotos } from '../agenda/photos';
@@ -26,6 +27,7 @@ export default function MobileApp() {
     <div className="m-app">
       <header className="m-head">
         <Link to="/celular" className="m-brand"><img src="/logo.png" alt="" /><span>Minha agenda</span></Link>
+        <Link to="/celular/ponto" className="m-user" style={{ whiteSpace: 'nowrap' }}>⏰ Ponto</Link>
         <Link to="/celular/perfil" className="m-user">{me?.name.split(/\s+/)[0]}</Link>
         <button className="m-out" onClick={logout}>Sair</button>
       </header>
@@ -33,6 +35,7 @@ export default function MobileApp() {
       <Routes>
         <Route path="/celular" element={<MobileList />} />
         <Route path="/celular/perfil" element={<div className="m-body"><Profile /></div>} />
+        <Route path="/celular/ponto" element={<div className="m-body"><Link to="/celular" className="no-print">← Minha agenda</Link><Ponto /></div>} />
         <Route path="/celular/:id" element={<MobileEvent />} />
         <Route path="*" element={<Navigate to="/celular" replace />} />
       </Routes>

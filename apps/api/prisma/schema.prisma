@@ -73,6 +73,8 @@ model User {
   scheduleFiles      ScheduleFile[]         @relation("ScheduleFileBy")
   companyAccess      CompanyAccess[]
   pushSubscriptions  PushSubscription[]
+  timePunches        TimePunch[]
+  dayReports         DayReport[]
 }
 
 model AuditLog {
@@ -1970,4 +1972,39 @@ model ClientMessage {
 
   @@index([clientId, at])
   @@index([at])
+}
+
+// ---------- Ponto (controle interno) e relatório do dia ----------
+
+// Batida de ponto. Nunca é alterada nem apagada: a errada fica cancelada, com o motivo.
+// Só uma batida válida por pessoa por minuto (índice único parcial na migração).
+model TimePunch {
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id])
+  day          DateTime  @db.Date // dia no horário de Brasília
+  at           DateTime // hora da batida, sem os segundos
+  manual       Boolean   @default(false) // lançada depois, com motivo
+  reason       String?
+  cancelledAt  DateTime?
+  cancelReason String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, day])
+  @@index([day])
+}
+
+model DayReport {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  day       DateTime @db.Date
+  // Atividades do dia: [{text, ref}] (ref = cliente ou projeto)
+  items     Json
+  pending   String? // o que ficou para o próximo dia
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, day])
+  @@index([day])
 }

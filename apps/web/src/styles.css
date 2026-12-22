@@ -2576,3 +2576,47 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .cam-snap text { fill: #7c3aed; font-weight: 700; }
 .cam-vec.out { stroke: #dc2626; stroke-dasharray: 6 4; }
 .cam-out { background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; border-radius: 6px; padding: 6px 8px; margin: 6px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+
+/* Ponto e relatório do dia */
+.pt-tabs { display: flex; gap: 6px; margin: 8px 0 12px; }
+.pt-clock { display: flex; flex-wrap: wrap; gap: 20px 36px; align-items: center; margin-bottom: 14px; }
+.pt-now { text-align: center; }
+.pt-hour { font-size: calc(38px * var(--fs)); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pt-btn { display: flex; flex-direction: column; align-items: center; min-width: 230px; padding: 14px 24px; font-size: calc(20px * var(--fs)); font-weight: 700; }
+.pt-btn small { font-size: calc(13px * var(--fs)); font-weight: 500; }
+.pt-day { flex: 1 1 260px; }
+.pt-list { list-style: none; margin: 0; padding: 0; }
+.pt-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.pt-list li > span:first-child { min-width: 70px; }
+.pt-list b { font-size: calc(18px * var(--fs)); font-variant-numeric: tabular-nums; }
+.pt-total { margin: 10px 0; font-size: calc(16px * var(--fs)); }
+.pt-times { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-variant-numeric: tabular-nums; margin-right: 8px; }
+.pt-time.manual { color: var(--warn); }
+.pt-item { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 8px; margin: 10px 0; align-items: start; }
+.pt-sug { margin-top: 14px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: var(--radius); }
+.pt-sug-i { display: block; width: 100%; text-align: left; margin-top: 6px; white-space: normal; }
+.pt-read li { padding: 4px 0; }
+@media (max-width: 640px) {
+  .pt-now, .pt-btn { width: 100%; }
+  .pt-item { grid-template-columns: minmax(0, 1fr) auto; }
+  .pt-item textarea { grid-column: 1 / -1; }
+}
+.pt-sheet { color: #000; background: #fff; font-size: 13px; line-height: 1.4; }
+.pt-head { display: flex; align-items: center; justify-content: space-between; gap: 10mm; border-bottom: 2px solid #000; padding-bottom: 4mm; margin-bottom: 4mm; text-align: right; }
+.pt-head img { height: 24mm; width: auto; }
+.pt-head h1 { font-size: 20px; margin: 0; color: #000; }
+.pt-sheet h2 { font-size: 14px; margin: 5mm 0 2mm; color: #000; }
+.pt-facts, .pt-table { width: 100%; border-collapse: collapse; }
+.pt-facts th, .pt-facts td { text-align: left; padding: 1mm 2mm 1mm 0; }
+.pt-sheet .pt-facts th { width: 32mm; font-weight: 600; color: #000; background: none; }
+.pt-table th, .pt-table td { border: 1px solid #555; padding: 1.5mm 2mm; text-align: left; vertical-align: top; color: #000; overflow-wrap: anywhere; }
+.pt-table th { background: #eee; }
+.pt-table tr { break-inside: avoid; }
+.pt-act td, .pt-pre { white-space: pre-wrap; }
+.pt-month .pt-table { margin-top: 3mm; font-size: 11px; }
+.pt-month .pt-table th, .pt-month .pt-table td { padding: .8mm 2mm; white-space: pre-wrap; }
+.pt-notes { margin: 2mm 0 0; padding: 0; list-style: none; font-size: 11px; }
+.pt-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 16mm; margin-top: 18mm; break-inside: avoid; text-align: center; }
+.pt-sign div { border-top: 1px solid #000; padding-top: 1.5mm; }
+.pt-legal { font-size: 10px; margin-top: 6mm; }
+@media print { .push-banner, .m-head, .m-push, .mob-tabbar { display: none !important; } }

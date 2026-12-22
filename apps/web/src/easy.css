@@ -153,9 +153,14 @@ button { padding: 9px 16px; }
 a.btn, a.button { padding: 9px 16px; font-weight: 700; }
 button.primary, a.btn.primary, a.button.primary { font-weight: 800; font-size: calc(15.5px * var(--fs)); background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 3px 0 rgba(0,0,0,.22); }
 button.primary:active:not(:disabled), a.btn.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.22); }
-button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-weight: 700; }
-button.danger:hover:not(:disabled) { background: #991b1b; border-color: #991b1b; }
+/* Apagar chama atenção como perigo, mas sem parecer o botão principal da tela. */
+button.danger { background: var(--err-soft); border-color: var(--err); color: var(--err); font-weight: 700; }
+button.danger:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; color: #fff; }
 button.link { border: 0; padding: 0; text-decoration: underline; }
+td button.link { border: 2px solid var(--dk-bd-cbd5e1, #cbd5e1); padding: 5px 12px; text-decoration: none; font-weight: 700; }
+td button.link.err-text { border-color: var(--err); }
+.seg.mini button { padding: 7px 13px; font-size: calc(13.5px * var(--fs)); }
+.cp-main .seg.mini button { padding: 4px 10px; font-size: calc(12px * var(--fs)); }
 td button, td a.btn { white-space: nowrap; }
 button.small, .btn.small, a.btn.small, button.small-btn { padding: 7px 12px; font-size: calc(13.5px * var(--fs)); }
 .modal .actions button { min-height: calc(46px * var(--fs)); padding: 8px 22px; }
@@ -179,3 +184,21 @@ input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; accent-
 .ov-kpi.warn { background: var(--warn-soft); border-color: #f59e0b; }
 .ov-kpi.on { outline-width: 4px; }
 @media (max-width: 640px) { .ez-acts { width: 100%; } .ez-acts .ez-btn { flex: 1; } }
+@media (max-width: 640px) {
+  .ez-tile-n { top: 8px; right: 8px; padding: 3px 9px; border-radius: 10px; }
+  .ez-tile-n b { font-size: calc(17px * var(--fs)); }
+  .ez-tile-n small { display: none; }
+  .ez-head { gap: 10px; }
+  .ez-head .ez-back { min-height: 0; padding: 9px 14px 9px 10px; font-size: calc(15px * var(--fs)); }
+  .ez-badge { width: calc(42px * var(--fs)); height: calc(42px * var(--fs)); border-radius: 11px; }
+  .ez-badge .ez-ico { font-size: calc(27px * var(--fs)); }
+  .ez-head h1 { flex: 1; font-size: calc(18px * var(--fs)); line-height: 1.15; }
+  .ez-head-acts { width: 100%; }
+  .ez-head-acts .ez-pick { flex: 1; flex-wrap: nowrap; }
+  .ez-head-acts .ez-pick button { flex: 1; justify-content: center; padding: 8px; font-size: calc(15px * var(--fs)); }
+  .stock-panel > .stock-tabs { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; }
+}
+/* Modo noturno: as cores fortes somem no fundo escuro quando viram contorno ou desenho. */
+:root[data-theme="dark"] .ez-stage:not(.on):not(:hover) .ez-ico, :root[data-theme="dark"] .ez-scanbox > .ez-ico { color: var(--t-soft); }
+:root[data-theme="dark"] .ez-back { background: #475569; }
+:root[data-theme="dark"] .ez-pick button.on, :root[data-theme="dark"] .ez-pick button.on:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }

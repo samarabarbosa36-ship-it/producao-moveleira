@@ -119,7 +119,7 @@ export default function PackingProject() {
     <div>
       <div className="spread">
         <div>
-          <Link className="ez-back" to={tab === 'carregar' ? '/embalagem?fazer=carregar' : '/embalagem'}><BigIcon name="voltar" />← Voltar</Link>
+          <Link className="ez-back" to={tab === 'carregar' ? '/embalagem?fazer=carregar' : '/embalagem'}><BigIcon name="voltar" />Voltar</Link>
           <h1 style={{ margin: '2px 0' }}>{data.project.code} {data.project.name}</h1>
           <div className="muted">{data.project.client}</div>
         </div>

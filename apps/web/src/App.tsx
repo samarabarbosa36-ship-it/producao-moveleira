@@ -98,6 +98,8 @@ const Funnel = lazyPage(() => import('./crm/Funnel'));
 const Clients = lazyPage(() => import('./crm/Clients'));
 const ClientDetail = lazyPage(() => import('./crm/ClientDetail'));
 const Conversations = lazyPage(() => import('./crm/Chat'));
+const Ponto = lazyPage(() => import('./ponto/Ponto'));
+const PontoTeam = lazyPage(() => import('./ponto/PontoTeam'));
 const FollowUps = lazyPage(() => import('./crm/FollowUps'));
 const Agenda = lazyPage(() => import('./agenda/Agenda'));
 const MyAgenda = lazyPage(() => import('./agenda/Agenda').then((x) => ({ default: x.MyAgenda })));
@@ -134,7 +136,7 @@ const ROLE_LABEL: Record<string, string> = {
 const NAV_ICON: Record<string, string> = {
   '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/comissoes': '🤝', '/fluxo-caixa': '📈', '/resultados': '⚖️',
   '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
-  '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/crm/conversas': '💬', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
+  '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/crm/conversas': '💬', '/ponto': '⏰', '/ponto/equipe': '🕒', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
   '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
   '/producao': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
@@ -302,6 +304,8 @@ export default function App() {
       ['/crm/retornos', 'Meus retornos', can('crm.view')],
       ['/crm/clientes', 'Clientes', can('crm.view')],
       ['/crm/conversas', 'Conversas', can('crm.view')],
+      ['/ponto', 'Meu ponto e relatório', true],
+      ['/ponto/equipe', 'Ponto da equipe', can('ponto.view')],
       ['/medicao', 'Medição', can('board.manage')],
       ['/orcamentos', 'Orçamentos', can('crm.view') && can('board.values')],
       ['/assistencia', 'Assistência', can('service.view')],
@@ -353,7 +357,7 @@ export default function App() {
     ] },
   ];
   const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : to === '/cancelamentos' ? cancelPending : 0);
-  const EXACT = new Set(['/', '/quadro', '/agenda', '/assistencia', '/configuracoes', '/crm', '/gestao']);
+  const EXACT = new Set(['/', '/quadro', '/agenda', '/assistencia', '/configuracoes', '/crm', '/gestao', '/ponto']);
   const isActive = (to: string) => (to === '/lotes' ? loc.pathname.startsWith('/lotes') && loc.pathname !== '/lotes/manual' && loc.pathname !== '/lotes/novo' : EXACT.has(to) ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   // Módulo da tela atual: a tela mais específica (caminho mais longo) que bate com o endereço.
   const visible = modules.map((m) => ({ ...m, items: m.items.filter(([, , show]) => show) })).filter((m) => m.items.length);
@@ -521,6 +525,9 @@ export default function App() {
           <Route path="/crm/clientes/:id" element={<CompanyGate><ClientDetail /></CompanyGate>} />
           <Route path="/crm/conversas" element={<CompanyGate><Conversations /></CompanyGate>} />
           <Route path="/crm/retornos" element={<CompanyGate><FollowUps /></CompanyGate>} />
+          <Route path="/ponto" element={<Ponto />} />
+          <Route path="/ponto/equipe" element={<PontoTeam />} />
+          <Route path="/ponto/equipe/:userId" element={<Ponto />} />
           <Route path="/agenda" element={<Agenda />} />
           <Route path="/agenda/minha" element={<MyAgenda />} />
           <Route path="/assistencia" element={<ServiceList />} />

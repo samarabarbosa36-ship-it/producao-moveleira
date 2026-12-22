@@ -5,6 +5,8 @@
  * Importante: o repositório é público. Nada de CNPJ, CPF, conta ou PIX aqui: esses dados ficam no contrato
  * padrão de cada empresa (Configurações › Contrato padrão), gravado no banco.
  */
+import { footerImg, imagesReady, imgRatio } from './files';
+import { Look, lookCss } from './look';
 import { Doc, fd, Item, NEN, INT0, num, Options, Pag, pay, payC, r2, R, tdy, tot, Versao } from './model';
 
 export type Clausula = { t: string; b: string };
@@ -242,9 +244,9 @@ function garHTML(c: CtState, T: Template) {
 
 export type Block = { h: string; keep?: boolean };
 /** O contrato em blocos (o gerador de páginas não corta um bloco no meio; título de cláusula fica com a 1ª linha). */
-export function ctBlocks(d: Doc, c: CtState, T: Template, cliente: string, logo: string): Block[] {
+export function ctBlocks(d: Doc, c: CtState, T: Template, cliente: string, logo: string | null): Block[] {
   const E = T.emp, vars = ctVars(d, c, T, cliente), B: Block[] = [], pj = isPJ(d);
-  B.push({ h: `<img class="lgc" alt="" src="${esc(logo)}"><h1>${esc(T.titulo)}</h1>` });
+  B.push({ h: `${logo ? `<img class="lgc" alt="" src="${esc(logo)}">` : ''}<h1>${esc(T.titulo)}</h1>` });
   B.push({ h: `<p><span class="pl">CONTRATANTE:</span> ${esc(cliente || BL)}, ${pj ? 'pessoa jurídica inscrita no CNPJ' : 'inscrito(a) no CPF'} sob o nº ${esc(d.doc || BL)}, ${tendOf(d) === 'Comercial' ? 'com endereço comercial em' : 'residente em'} ${esc(d.end || BL)}${pj ? `, neste ato representada por ${esc(d.rep || BL)}, CPF nº ${esc(d.repdoc || BL)}` : ''}.</p>` });
   B.push({ h: `<p><span class="pl">CONTRATADA:</span> ${esc(E.nome || BL)}, inscrita no CNPJ sob o nº ${esc(E.cnpj || BL)}, com sede em ${esc(E.end || BL)}, neste ato representada por ${esc(E.rep || BL)}, CPF nº ${esc(E.repdoc || BL)}.</p>` });
   if (T.abertura) B.push({ h: `<p>${esc(T.abertura)}</p>` });
@@ -279,20 +281,31 @@ export function ctMsg(d: Doc, c: CtState, cliente: string, empresa: string) {
 export const ctFileName = (cliente: string, c: CtState) => ('Contrato - ' + (cliente || 'cliente') + ' - ' + fd(c.data).replace(/\//g, '-')).replace(/[\\/:*?"<>|]/g, '');
 
 /** Páginas A4 do contrato (rodapé com rubricas e número da página). O anexo é montado à parte. */
-export async function ctSheets(host: HTMLElement, B: Block[]) {
+export async function ctSheets(host: HTMLElement, B: Block[], look: Look) {
   if (document.fonts?.ready) await document.fonts.ready;
+  // Papel timbrado: o cabeçalho e o rodapé da empresa saem em todas as folhas.
+  const side = 40, inner = 794 - 2 * side;
+  const bh = Math.ceil((await imgRatio(look.banner)) * inner), fh = Math.ceil((await imgRatio(look.footer)) * inner);
+  const topY = bh ? 24 + bh + 18 : 54, botY = fh ? fh + 22 : 26;
   const out: [HTMLElement, HTMLElement][] = [];
   let i = 0, guard = 0;
   const mk = () => {
     const sh = document.createElement('div');
     sh.className = 'mdq-sheet';
-    sh.style.cssText = 'width:794px;height:1122px;padding:54px 64px 0;background:#fff;box-sizing:border-box;position:relative;overflow:hidden';
+    sh.style.cssText = `width:794px;height:1122px;padding:${topY}px 64px 0;background:#fff;box-sizing:border-box;position:relative;overflow:hidden`;
+    if (look.banner && bh) {
+      const b = document.createElement('img');
+      b.src = look.banner;
+      b.style.cssText = `position:absolute;left:${side}px;top:24px;width:${inner}px;display:block`;
+      sh.appendChild(b);
+    }
+    if (look.footer && fh) sh.appendChild(footerImg(look.footer, side));
     const ct = document.createElement('div');
     ct.className = 'mdq-ctd';
-    ct.style.cssText = 'height:1000px;overflow:hidden';
+    ct.style.cssText = `${lookCss(look)};height:${1122 - topY - botY - 42}px;overflow:hidden`;
     sh.appendChild(ct);
     const ft = document.createElement('div');
-    ft.style.cssText = 'position:absolute;left:64px;right:64px;bottom:26px;display:flex;justify-content:space-between;font:400 10px Raleway,sans-serif;color:#737373;border-top:1px solid #ddd;padding-top:6px';
+    ft.style.cssText = `position:absolute;left:64px;right:64px;bottom:${botY}px;display:flex;justify-content:space-between;font:400 10px Inter,sans-serif;color:#737373;border-top:1px solid #ddd;padding-top:6px`;
     sh.appendChild(ft);
     host.appendChild(sh);
     return [sh, ct, ft] as const;
@@ -311,5 +324,6 @@ export async function ctSheets(host: HTMLElement, B: Block[]) {
     }
   }
   out.forEach(([, ft], k) => { ft.innerHTML = `<span>Rubricas: ________ ________</span><span>Contrato · página ${k + 1} de ${out.length}</span>`; });
+  await imagesReady(host);
   return out.map((x) => x[0]);
 }

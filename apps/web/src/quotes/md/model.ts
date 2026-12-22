@@ -5,6 +5,7 @@
  */
 
 import type { CalcAmb, CalcCfg } from '../calc/calcModel';
+import type { Look } from './look';
 
 export type Porta = { tipo: string; mat: string; acab: string; dob: string; amort: boolean; acess: string };
 export type Acc = { n: string; v: string; q: string };
@@ -29,6 +30,8 @@ export type Doc = {
 export type Options = {
   ext: string[]; pad: string[]; pux: string[]; acc: { n: string; v: string }[]; alu: string[]; pay: Pag[]; prz: string[];
   hdr: string; logo?: string; logoLight?: string; ct?: unknown;
+  /** Visual da empresa (cores, letras, cabeçalho e rodapé). Vazio = o modelo padrão dela. */
+  look?: Look;
   /** Preços e fator da calculadora por módulos. */
   calc?: Partial<CalcCfg>;
 };
@@ -43,7 +46,6 @@ export const MATP = ['MDF', 'Alumínio com vidro'];
 export const FITA = ['Não informar', 'Fita ABS 1mm com colagem PO a quente', 'Fita PVC 0,45mm com colagem PO'];
 export const MT = ['%', 'R$', 'R$ por parcela', 'Saldo restante'];
 export const PRZB = 'PRAZO DE ENTREGA 60 DIAS ÚTEIS, + PRAZO DE MONTAGEM 5 DIAS ÚTEIS PARA CADA AMBIENTE EM MÉDIA';
-export const HDR: [string, string][] = [['Areia', '#eae5dc'], ['Cinza', '#737373'], ['Preto', '#000000'], ['Terracota', '#975243'], ['Azul petróleo', '#374c5b'], ['Branco', '#ffffff']];
 
 /** Listas que já vêm cadastradas (todas podem ser renomeadas ou excluídas em Configurações). */
 export const DEFAULT_OPTIONS: Options = {
@@ -87,7 +89,7 @@ export function withDefaults(o: Partial<Options> | null | undefined): Options {
   const x = (o ?? {}) as Partial<Options>;
   return {
     ext: x.ext ?? DEFAULT_OPTIONS.ext, pad: x.pad ?? DEFAULT_OPTIONS.pad, pux: x.pux ?? DEFAULT_OPTIONS.pux, acc: x.acc ?? [], alu: x.alu ?? [],
-    pay: x.pay ?? DEFAULT_OPTIONS.pay, prz: x.prz ?? DEFAULT_OPTIONS.prz, hdr: x.hdr || DEFAULT_OPTIONS.hdr, logo: x.logo, logoLight: x.logoLight, ct: x.ct, calc: x.calc,
+    pay: x.pay ?? DEFAULT_OPTIONS.pay, prz: x.prz ?? DEFAULT_OPTIONS.prz, hdr: x.hdr || DEFAULT_OPTIONS.hdr, logo: x.logo, logoLight: x.logoLight, ct: x.ct, calc: x.calc, look: x.look,
   };
 }
 
@@ -172,29 +174,40 @@ export function calcF(f: Pag, t: number) {
   return h + (t ? ` · o cliente paga ${R(y.tc)} no total.` : '');
 }
 
-/** Texto de cada ambiente na proposta (em maiúsculas, como no app original). */
-export function desc(i: Item) {
-  const ex = [i.ext].concat(i.exts ?? []).filter((x) => x && x !== NEN).map(U);
+/** Texto guardado todo em maiúsculas (resumo da calculadora) para letras normais, mantendo as siglas. */
+export function soft(s: string) {
+  if (s.length < 4 || s !== s.toUpperCase()) return s;
+  return s.toLowerCase()
+    .replace(/\b(mdf|mdp|led|abs|pvc|tv|tx|cnc|rgb)\b/g, (x) => x.toUpperCase())
+    .replace(/(\d)x(?=\d)/g, '$1 × ')
+    .replace(/(^|[;.] | - )(\p{L})/gu, (_m, a, b) => a + b.toUpperCase());
+}
+
+/** Texto de cada ambiente na proposta: em maiúsculas, como no app original, ou em letras normais. */
+export function desc(i: Item, caps = true) {
+  const k = caps ? U : (s: unknown) => soft(String(s ?? '').trim());
+  const ex = [i.ext].concat(i.exts ?? []).filter((x) => x && x !== NEN).map(k);
   const hi = !!i.int && i.int !== INT0 && i.int !== NEN && i.int !== i.ext;
-  const f1 = ex.length ? 'MDF ' + ex.join(' E ') + (hi ? ' (INTERNO ' + U(i.int) + ')' : '') : hi ? 'INTERNO ' + U(i.int) : '';
+  const f1 = ex.length ? 'MDF ' + ex.join(' e ') + (hi ? ' (interno ' + k(i.int) + ')' : '') : hi ? 'Interno ' + k(i.int) : '';
   const p = f1 ? [f1] : [];
-  if (i.fita && i.fita !== FITA[0]) p.push(U(i.fita));
-  if (i.pad && i.pad !== NEN) p.push(U(i.pad));
-  i.gavs.forEach((g) => { if (g !== COR[0]) p.push('GAVETAS COM ' + U(g)); });
+  if (i.fita && i.fita !== FITA[0]) p.push(k(i.fita));
+  if (i.pad && i.pad !== NEN) p.push(k(i.pad));
+  i.gavs.forEach((g) => { if (g !== COR[0]) p.push('Gavetas com ' + (caps ? g : g.charAt(0).toLowerCase() + g.slice(1))); });
   i.portas.forEach((o) => {
     if (o.tipo === PT[0]) return;
-    let t = (o.tipo === PT[1] ? 'PORTAS DE GIRO' : o.tipo === PT[2] ? 'PORTAS DE CORRER' : 'PORTAS BASCULANTES') + (o.mat === MATP[1] ? ' COM ESQUADRIA DE ALUMÍNIO E VIDRO' + (o.acab ? ' (' + U(o.acab) + ')' : '') : '');
-    if (o.tipo === PT[1] && o.dob !== DOB[0]) t += ', DOBRADIÇAS ' + U(o.dob);
-    if (o.tipo === PT[2] && o.amort) t += ', COM ABERTURA E FECHAMENTO AMORTECIDOS';
-    if (o.tipo === PT[3] && o.acess) t += ', ' + U(o.acess);
+    let t = (o.tipo === PT[1] ? 'Portas de giro' : o.tipo === PT[2] ? 'Portas de correr' : 'Portas basculantes') + (o.mat === MATP[1] ? ' com esquadria de alumínio e vidro' + (o.acab ? ' (' + k(o.acab) + ')' : '') : '');
+    if (o.tipo === PT[1] && o.dob !== DOB[0]) t += ', dobradiças ' + k(o.dob);
+    if (o.tipo === PT[2] && o.amort) t += ', com abertura e fechamento amortecidos';
+    if (o.tipo === PT[3] && o.acess) t += ', ' + k(o.acess);
     p.push(t);
   });
-  if (i.puxs.length) p.push('PUXADORES ' + i.puxs.map(U).join(' E '));
-  if (i.led && i.led !== LED[0]) p.push(U(i.led));
-  if (i.ext2) p.push(U(i.ext2));
+  if (i.puxs.length) p.push('Puxadores ' + i.puxs.map(k).join(' e '));
+  if (i.led && i.led !== LED[0]) p.push(k(i.led));
+  if (i.ext2) p.push(k(i.ext2));
   const ac = (i.accs ?? []).filter((x) => x.n && num(x.q) > 0);
-  if (ac.length) p.push('ACESSÓRIOS: ' + ac.map((x) => num(x.q) + 'X ' + U(x.n)).join(', '));
-  return { n: U(i.amb), r: p.join(' - ') };
+  if (ac.length) p.push('Acessórios: ' + ac.map((x) => num(x.q) + 'x ' + k(x.n)).join(', '));
+  const r = p.join(' - ');
+  return { n: k(i.amb), r: caps ? U(r) : r };
 }
 
 export function until(d: Doc, v: Versao) {

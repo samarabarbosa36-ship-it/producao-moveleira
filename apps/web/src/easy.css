@@ -160,7 +160,7 @@ button.link { border: 0; padding: 0; text-decoration: underline; }
 td button.link { border: 2px solid var(--dk-bd-cbd5e1, #cbd5e1); padding: 5px 12px; text-decoration: none; font-weight: 700; }
 td button.link.err-text { border-color: var(--err); }
 .seg.mini button { padding: 7px 13px; font-size: calc(13.5px * var(--fs)); }
-.cp-main .seg.mini button { padding: 4px 10px; font-size: calc(12px * var(--fs)); }
+.cp-main .seg.mini button, .cp-side .seg.mini button { padding: 4px 10px; font-size: calc(12px * var(--fs)); }
 td button, td a.btn { white-space: nowrap; }
 button.small, .btn.small, a.btn.small, button.small-btn { padding: 7px 12px; font-size: calc(13.5px * var(--fs)); }
 .modal .actions button { min-height: calc(46px * var(--fs)); padding: 8px 22px; }

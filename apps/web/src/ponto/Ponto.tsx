@@ -19,9 +19,9 @@ export default function Ponto() {
   const month = sp.get('mes');
   const q = userId ? `&usuario=${userId}` : '';
   return (
-    <div className="pt-page">
+    <div className="pto-page">
       {userId && <Link className="no-print" to={`/ponto/equipe${day ? `?dia=${day}` : ''}`}>← Ponto da equipe</Link>}
-      <div className="pt-tabs no-print" role="group" aria-label="Ver por">
+      <div className="pto-tabs no-print" role="group" aria-label="Ver por">
         <button className={month ? '' : 'primary'} onClick={() => setSp({})}>Dia</button>
         <button className={month ? 'primary' : ''} onClick={() => setSp({ mes: (day || localMonth()).slice(0, 7) })}>Mês</button>
       </div>
@@ -76,16 +76,16 @@ function DayView({ day, q, own, onDay }: { day: string; q: string; own: boolean;
           </div>
         </div>
         <ErrorBox error={err || error} />
-        <div className="panel pt-clock">
+        <div className="panel pto-clock">
           {own && isToday && (
-            <div className="pt-now">
-              <div className="pt-hour">{new Date(now).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })}</div>
-              <button className="primary pt-btn" disabled={busy} onClick={punch}>⏰ Bater ponto<small>{punchLabel(d.punches.length)}</small></button>
+            <div className="pto-now">
+              <div className="pto-hour">{new Date(now).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })}</div>
+              <button className="primary pto-btn" disabled={busy} onClick={punch}>⏰ Bater ponto<small>{punchLabel(d.punches.length)}</small></button>
             </div>
           )}
-          <div className="pt-day">
+          <div className="pto-day">
             {d.punches.length ? (
-              <ol className="pt-list">
+              <ol className="pto-list">
                 {d.punches.map((p, i) => (
                   <li key={p.id}>
                     <span>{punchLabel(i)}</span><b>{p.time}</b>
@@ -95,7 +95,7 @@ function DayView({ day, q, own, onDay }: { day: string; q: string; own: boolean;
                 ))}
               </ol>
             ) : <p className="muted">Nenhuma batida neste dia.</p>}
-            <div className="pt-total">Total do dia: <b>{hm(d.minutes + running)}</b>{running > 0 && <span className="muted"> (contando agora)</span>}</div>
+            <div className="pto-total">Total do dia: <b>{hm(d.minutes + running)}</b>{running > 0 && <span className="muted"> (contando agora)</span>}</div>
             {missing(d, d.day, d.today) && <div className="alert warn">Falta uma batida neste dia. O total conta só os pares completos.</div>}
             {d.cancelled.map((p) => <div key={p.id} className="muted small"><s>{p.time}</s> cancelada: {p.cancelReason}</div>)}
             {own && <button className="small-btn" onClick={() => setAdjusting(true)}>+ Esqueci de bater</button>}
@@ -161,7 +161,7 @@ function Report({ d, own, flush, onSaved }: { d: Day; own: boolean; flush: { cur
     return (
       <div className="panel">
         <h2 style={{ marginTop: 0 }}>O que fez no dia</h2>
-        {d.report?.items.length ? <ol className="pt-read">{d.report.items.map((i, k) => <li key={k}>{i.text}{i.ref && <span className="muted"> · {i.ref}</span>}</li>)}</ol> : <p className="muted">Nenhuma atividade escrita.</p>}
+        {d.report?.items.length ? <ol className="pto-read">{d.report.items.map((i, k) => <li key={k}>{i.text}{i.ref && <span className="muted"> · {i.ref}</span>}</li>)}</ol> : <p className="muted">Nenhuma atividade escrita.</p>}
         {d.report?.pending && <><h3>Pendências para o próximo dia</h3><p style={{ whiteSpace: 'pre-wrap' }}>{d.report.pending}</p></>}
       </div>
     );
@@ -174,7 +174,7 @@ function Report({ d, own, flush, onSaved }: { d: Day; own: boolean; flush: { cur
       <div className="spread"><h2 style={{ margin: 0 }}>O que fiz no dia</h2>
         <span className="muted small" role="status">{state === 'saving' ? 'Gravando…' : state === 'saved' ? '✓ Gravado' : state || 'Grava sozinho'}</span></div>
       {items.map((i, k) => (
-        <div className="pt-item" key={k}>
+        <div className="pto-item" key={k}>
           <textarea rows={2} maxLength={1000} aria-label={`Atividade ${k + 1}`} placeholder="O que você fez?" value={i.text} onChange={(e) => set(k, { text: e.target.value })} />
           <input maxLength={150} aria-label={`Cliente ou projeto da atividade ${k + 1}`} placeholder="Cliente ou projeto (opcional)" value={i.ref ?? ''} onChange={(e) => set(k, { ref: e.target.value || null })} />
           <button aria-label={`Tirar atividade ${k + 1}`} title="Tirar" onClick={() => change(items.length > 1 ? items.filter((_, n) => n !== k) : [EMPTY])}>✕</button>
@@ -182,9 +182,9 @@ function Report({ d, own, flush, onSaved }: { d: Day; own: boolean; flush: { cur
       ))}
       <button onClick={() => change([...items, EMPTY])}>+ Atividade</button>
       {left.length > 0 && (
-        <div className="pt-sug">
+        <div className="pto-sug">
           <div className="spread"><b>O sistema registrou neste dia no seu nome</b>{left.length > 1 && <button className="link" onClick={() => add(left)}>colocar todas</button>}</div>
-          {left.map((s, k) => <button key={k} className="pt-sug-i" onClick={() => add([s])}>+ {s.text}{s.ref && <span className="muted"> · {s.ref}</span>}</button>)}
+          {left.map((s, k) => <button key={k} className="pto-sug-i" onClick={() => add([s])}>+ {s.text}{s.ref && <span className="muted"> · {s.ref}</span>}</button>)}
         </div>
       )}
       <label className="f" style={{ marginTop: 14 }}>Pendências para o próximo dia

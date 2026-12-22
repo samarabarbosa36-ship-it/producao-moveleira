@@ -110,8 +110,8 @@ export class ScansService {
         sheets: {
           orderBy: { index: 'asc' },
           select: {
-            id: true, index: true, lengthMm: true, widthMm: true, cutAt: true, offcutId: true,
-            cutBy: { select: { name: true } }, material: { select: { name: true, code: true } },
+            id: true, index: true, lengthMm: true, widthMm: true, cutAt: true, offcutId: true, glossyUp: true,
+            cutBy: { select: { name: true } }, material: { select: { name: true, code: true, glossySide: true } },
             placements: { select: { xMm: true, yMm: true, lengthMm: true, widthMm: true, piece: { select: { externalId: true, name: true } } } },
           },
         },
@@ -122,7 +122,7 @@ export class ScansService {
       cut: p.sheets.filter((s) => s.cutAt).length,
       sheets: p.sheets.map((s) => ({
         id: s.id, index: s.index, lengthMm: Number(s.lengthMm), widthMm: Number(s.widthMm), cutAt: s.cutAt, cutBy: s.cutBy?.name ?? null,
-        offcut: !!s.offcutId, material: s.material, pieces: s.placements.length,
+        offcut: !!s.offcutId, material: s.material, glossyUp: s.material.glossySide ? s.glossyUp : undefined, pieces: s.placements.length,
         placements: s.placements.map((x) => ({ x: Number(x.xMm), y: Number(x.yMm), l: Number(x.lengthMm), w: Number(x.widthMm), code: x.piece.externalId, name: x.piece.name })),
       })),
     }));

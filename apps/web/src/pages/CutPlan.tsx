@@ -92,6 +92,10 @@ export default function CutPlan() {
   const toggleCheck = async (s: any) => {
     const wasChecked = checkedByMe(s);
     setErr(null);
+    if (!wasChecked && s.material.glossySide && s.glossyUp == null) {
+      setErr(`Chapa ${s.index}: escolha antes se o lado brilhante fica PARA CIMA ou PARA BAIXO na mesa da CNC.`);
+      return;
+    }
     try {
       await api.post(`/cut-plans/${planId}/sheets/${s.index}/check`, { checked: !wasChecked });
       await plan.reload();
@@ -104,6 +108,18 @@ export default function CutPlan() {
       setErr((e as Error).message);
     }
   };
+  // Lado brilhante na mesa da CNC (Michael 22/12): pode mudar até depois de aprovado (a fábrica decide na hora).
+  const canGloss = !!p && (p.status === 'RASCUNHO' || p.status === 'APROVADO') && can('cutplans.manage');
+  const setGlossy = async (s: any, up: boolean | null, all: boolean) => {
+    setErr(null);
+    try {
+      await api.post(`/cut-plans/${planId}/sheets/${s.index}/glossy`, { up, all });
+      await plan.reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  const glossMissing = p ? p.sheets.filter((s: any) => s.material.glossySide && s.glossyUp == null) : [];
   const selIdx = sheet ? sheet.placements.findIndex((x: any) => x.id === selPl) : -1;
   const sel = selIdx >= 0 ? sheet.placements[selIdx] : null;
   const move = async (pl: any, body: Record<string, unknown>) => {
@@ -227,6 +243,12 @@ export default function CutPlan() {
             <button className="link" onClick={() => setShowSummary(true)}>Resumo por material</button>
           </div>
 
+          {glossMissing.length > 0 && (p.status === 'RASCUNHO' || p.status === 'APROVADO') && (
+            <div className="alert warn no-print cp-check-banner">
+              <div>✨ <b>{glossMissing.length} chapa{glossMissing.length > 1 ? 's' : ''} de material com lado brilhante sem escolha</b> de brilhante para cima ou para baixo na CNC (chapa{glossMissing.length > 1 ? 's' : ''} {glossMissing.slice(0, 12).map((x: any) => x.index).join(', ')}{glossMissing.length > 12 ? '…' : ''}).</div>
+              <button className="primary" onClick={() => goToSheet(glossMissing[0])}>Ir para a chapa {glossMissing[0].index} →</button>
+            </div>
+          )}
           {canApprove && p.sheets.length > 0 && (
             checkedCount < p.sheets.length ? (
               <div className="alert warn no-print cp-check-banner">
@@ -276,6 +298,7 @@ export default function CutPlan() {
                   )}
                 </div>
               )}
+              {sheet?.material.glossySide && <GlossyBar sheet={sheet} sameMaterial={p.sheets.filter((x: any) => x.material.id === sheet.material.id).length} canSet={canGloss} onSet={setGlossy} />}
               <div className="cp-tools">
                 <label className="cp-ctl">
                   <span>Material</span>
@@ -400,7 +423,7 @@ export default function CutPlan() {
           {/* Impressão: uma chapa por página A4 em pé, no estilo do Dinabox. */}
           <div className="print-only">
             {p.sheets.map((s: any) => (
-              <div key={s.id} className="print-sheet">
+              <div key={s.id} className={`print-sheet${s.material.glossySide ? ' gloss' : ''}`}>
                 <div className="print-head">
                   <img src="/logo.png" alt="" />
                   <div>
@@ -408,6 +431,7 @@ export default function CutPlan() {
                     <div className="small">Gerado por {p.createdBy.name} em {fmtDate(p.createdAt)} · {p.approvedBy ? <>Aprovado por <b>{p.approvedBy.name}</b> em {fmtDate(p.approvedAt)}</> : <b>NÃO APROVADO</b>}</div>
                   </div>
                 </div>
+                {s.material.glossySide && <GlossyPrint up={s.glossyUp} />}
                 <InfoBoxes lot={l} plan={p} sheet={s} />
                 <div className="print-work">
                   <div><PieceTable sheet={s} /></div>
@@ -798,6 +822,56 @@ function HoleLegend() {
   );
 }
 
+/** Peças da chapa com furo ou rasgo que não atravessa na face que fica para cima: essa furação sai no lado de cima. */
+function topDrilled(sheet: any): number {
+  let n = 0;
+  for (const pl of sheet.placements) {
+    const m = pl.piece.machining;
+    if (!m || typeof m !== 'object') continue;
+    const ops = (m as any)[faceUp(m)];
+    if (!Array.isArray(ops)) continue;
+    const th = Number(pl.piece.thicknessMm ?? sheet.material.thicknessMm);
+    if (ops.some((op: any) => /^[FR]/.test(String(op?.t ?? '')) && !(typeof op.z === 'number' && op.z * 10 >= th - 0.01))) n++;
+  }
+  return n;
+}
+
+/** Escolha do lado brilhante da chapa na mesa da CNC (material marcado com lado brilhante). */
+function GlossyBar({ sheet, sameMaterial, canSet, onSet }: { sheet: any; sameMaterial: number; canSet: boolean; onSet: (s: any, up: boolean | null, all: boolean) => Promise<void> }) {
+  const [all, setAll] = useState(false);
+  const up = sheet.glossyUp;
+  const holes = topDrilled(sheet);
+  return (
+    <div className={`gloss-bar${up == null ? ' need' : ''}`}>
+      <div className="gloss-title">✨ Lado brilhante na mesa da CNC</div>
+      {canSet ? (
+        <div className="seg gloss-seg" role="group" aria-label="Lado brilhante">
+          <button className={up === true ? 'on' : ''} onClick={() => onSet(sheet, true, all)}>⬆ Para cima</button>
+          <button className={up === false ? 'on' : ''} onClick={() => onSet(sheet, false, all)}>⬇ Para baixo</button>
+        </div>
+      ) : (
+        <b>{up == null ? 'Não escolhido' : up ? '⬆ Para cima' : '⬇ Para baixo'}</b>
+      )}
+      {canSet && sameMaterial > 1 && (
+        <label className="small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> aplicar nas {sameMaterial} chapas de {sheet.material.name}</label>
+      )}
+      <span className="small muted">
+        {up == null ? 'Escolha antes de conferir a chapa. ' : ''}
+        {holes > 0 ? <>A furação que não atravessa ({holes} peça{holes > 1 ? 's' : ''}) sai no lado de <b>CIMA</b>.</> : 'Nenhuma peça desta chapa tem furação que não atravessa.'}
+      </span>
+    </div>
+  );
+}
+
+/** Aviso grande no plano impresso para o operador da CNC. */
+function GlossyPrint({ up }: { up: boolean | null }) {
+  return (
+    <div className={`print-gloss${up == null ? ' none' : ''}`}>
+      {up == null ? 'LADO BRILHANTE: NÃO ESCOLHIDO — PERGUNTE ANTES DE CORTAR' : up ? '⬆ LADO BRILHANTE PARA CIMA ⬆' : '⬇ LADO BRILHANTE PARA BAIXO ⬇'}
+    </div>
+  );
+}
+
 /** Quadros de informação do topo (Lote · Material · Chapa), como no Dinabox. */
 function InfoBoxes({ lot, plan, sheet }: { lot: any; plan: any; sheet: any }) {
   const area = Number(sheet.lengthMm) * Number(sheet.widthMm);
@@ -814,6 +888,7 @@ function InfoBoxes({ lot, plan, sheet }: { lot: any; plan: any; sheet: any }) {
         <div><b>{sheet.material.name}</b></div>
         <div>Espessura: {fmtMm(sheet.material.thicknessMm)} mm</div>
         <div>{GRAIN[sheet.material.grain] ?? ''}</div>
+        {sheet.material.glossySide && <div><b>{sheet.glossyUp == null ? '✨ Brilhante: NÃO ESCOLHIDO' : `✨ Brilhante para ${sheet.glossyUp ? 'CIMA' : 'BAIXO'}`}</b></div>}
       </div>
       <div>
         <h4>Chapa {sheet.index} de {plan.sheets.length}{sheet.offcut ? <span className="badge ok" style={{ marginLeft: 6 }}>Retalho {sheet.offcut.code}</span> : null}</h4>

@@ -146,7 +146,7 @@ export class CutPlansService {
         sheets: {
           orderBy: { index: 'asc' },
           include: {
-            material: { select: { id: true, code: true, name: true, grain: true, thicknessMm: true } },
+            material: { select: { id: true, code: true, name: true, grain: true, thicknessMm: true, glossySide: true } },
             offcut: { select: { id: true, code: true, status: true, location: true } },
             checkedBy: { select: { id: true, name: true } },
             placements: {
@@ -479,7 +479,13 @@ export class CutPlansService {
           throw new BadRequestException(`O lote está em "${LOT_STATUS_LABELS[plan.lot.status]}"; aprove quando estiver em "Plano de corte gerado".`);
         }
         // Michael 21/12: quem aprova tem que ter conferido todas as chapas (abrir cada uma e marcar "Conferi esta chapa").
-        const allSheets = await tx.cutPlanSheet.findMany({ where: { planId }, select: { index: true, checkedById: true }, orderBy: { index: 'asc' } });
+        const allSheets = await tx.cutPlanSheet.findMany({
+          where: { planId }, select: { index: true, checkedById: true, glossyUp: true, material: { select: { glossySide: true } } }, orderBy: { index: 'asc' },
+        });
+        const noGloss = allSheets.filter((s) => s.material.glossySide && s.glossyUp === null).map((s) => s.index);
+        if (noGloss.length) {
+          throw new BadRequestException(`Escolha se o lado brilhante fica para cima ou para baixo na chapa ${noGloss.slice(0, 12).join(', ')}${noGloss.length > 12 ? '…' : ''}.`);
+        }
         const missing = allSheets.filter((s) => s.checkedById !== me.id).map((s) => s.index);
         if (missing.length) {
           const list = missing.length > 12 ? `${missing.slice(0, 12).join(', ')}…` : missing.join(', ');
@@ -538,14 +544,42 @@ export class CutPlansService {
     );
   }
 
+  /**
+   * Lado brilhante na mesa da CNC (Michael 22/12): { up: true | false | null, all?: true }.
+   * all = vale para todas as chapas do mesmo material neste plano. Pode mudar também depois de aprovado
+   * (a fábrica decide na hora de cortar), mas não em plano substituído.
+   */
+  async setGlossy(planId: string, index: number, body: any, me: AuthUser) {
+    const up = body?.up;
+    if (up !== true && up !== false && up !== null) throw new BadRequestException('Escolha "para cima" ou "para baixo".');
+    const plan = await this.prisma.cutPlan.findUnique({ where: { id: planId }, select: { id: true, status: true, lotId: true } });
+    if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
+    if (plan.status !== 'RASCUNHO' && plan.status !== 'APROVADO') throw new BadRequestException('Este plano foi substituído por uma versão mais nova.');
+    const sheet = await this.prisma.cutPlanSheet.findUnique({
+      where: { planId_index: { planId, index } }, select: { id: true, materialId: true, material: { select: { name: true, glossySide: true } } },
+    });
+    if (!sheet) throw new NotFoundException('Chapa não encontrada neste plano.');
+    if (!sheet.material.glossySide) throw new BadRequestException(`O material ${sheet.material.name} não está marcado com lado brilhante (Materiais).`);
+    const where = body?.all ? { planId, materialId: sheet.materialId } : { id: sheet.id };
+    const r = await this.prisma.cutPlanSheet.updateMany({ where, data: { glossyUp: up } });
+    const txt = up === null ? 'não escolhido' : up ? 'para cima' : 'para baixo';
+    await this.audit.log({ userId: me.id, action: 'lado_brilhante', entity: 'cut_plan', entityId: planId, details: { chapa: index, todas: !!body?.all, brilhante: txt } });
+    return { ok: true, updated: r.count };
+  }
+
   /** Marca (ou desmarca) a chapa como conferida por quem vai aprovar. Só em plano ainda não aprovado. */
   async checkSheet(planId: string, index: number, body: any, me: AuthUser) {
     const checked = body?.checked !== false;
     const plan = await this.prisma.cutPlan.findUnique({ where: { id: planId }, select: { id: true, status: true, version: true, lot: { select: { status: true } } } });
     if (!plan) throw new NotFoundException('Plano de corte não encontrado.');
     if (plan.status !== 'RASCUNHO') throw new BadRequestException('Este plano já foi aprovado ou substituído.');
-    const sheet = await this.prisma.cutPlanSheet.findUnique({ where: { planId_index: { planId, index } }, select: { id: true } });
+    const sheet = await this.prisma.cutPlanSheet.findUnique({
+      where: { planId_index: { planId, index } }, select: { id: true, glossyUp: true, material: { select: { glossySide: true } } },
+    });
     if (!sheet) throw new NotFoundException('Chapa não encontrada neste plano.');
+    if (checked && sheet.material.glossySide && sheet.glossyUp === null) {
+      throw new BadRequestException('Este material tem lado brilhante: escolha antes se o brilhante fica para cima ou para baixo na mesa da CNC.');
+    }
     await this.prisma.cutPlanSheet.update({
       where: { id: sheet.id },
       data: checked ? { checkedAt: new Date(), checkedById: me.id } : { checkedAt: null, checkedById: null },
@@ -628,7 +662,7 @@ export class CutPlansService {
     const sheet = await this.prisma.cutPlanSheet.findFirst({
       where: { planId, index: sheetIndex },
       include: {
-        material: { select: { name: true, thicknessMm: true } },
+        material: { select: { name: true, thicknessMm: true, glossySide: true } },
         offcut: { select: { code: true } },
         plan: { select: { version: true, status: true, lot: { select: { code: true } } } },
         placements: {
@@ -663,6 +697,11 @@ export class CutPlansService {
       gm,
       settings,
     );
+    // Aviso no começo do arquivo (aparece no NcStudio): de que lado fica o brilhante desta chapa.
+    if (sheet.material.glossySide) {
+      const g = sheet.glossyUp === null ? 'LADO BRILHANTE NAO ESCOLHIDO - CONFERIR NO PLANO' : `LADO BRILHANTE PARA ${sheet.glossyUp ? 'CIMA' : 'BAIXO'}`;
+      result.lines.splice(result.lines[0] === '%' ? 1 : 0, 0, `(#### ${g} ####)`);
+    }
     return {
       fileName: gcodeFileName(sheet.plan.lot.code, sheet.index, sheet.offcut ? `${sheet.offcut.code}_${sheet.material.name}` : sheet.material.name),
       sheet: { index: sheet.index, lengthMm: Number(sheet.lengthMm), widthMm: Number(sheet.widthMm), material: sheet.material.name, offcut: sheet.offcut?.code ?? null },

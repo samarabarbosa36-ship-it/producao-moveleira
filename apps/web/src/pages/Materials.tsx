@@ -263,7 +263,7 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
   const [f, setF] = useState<Record<string, any>>({
     code: m.code ?? '', name: m.name ?? '', manufacturer: m.manufacturer ?? '', line: m.line ?? '', supplier: m.supplier ?? '',
     color: m.color ?? '', pattern: m.pattern ?? '', thicknessMm: m.thicknessMm != null ? String(Number(m.thicknessMm)) : '', unit: m.unit ?? 'chapa',
-    costPerSheet: m.costPerSheet ?? '', grain: m.grain ?? '', marginMm: m.marginMm ?? '0', kerfMm: m.kerfMm ?? '0',
+    costPerSheet: m.costPerSheet ?? '', grain: m.grain ?? '', glossySide: !!m.glossySide, marginMm: m.marginMm ?? '0', kerfMm: m.kerfMm ?? '0',
     stockSheets: m.stockSheets ?? 0, minStockSheets: m.minStockSheets ?? 0, notes: m.notes ?? '',
   });
   const [formats, setFormats] = useState<{ lengthMm: string; widthMm: string }[]>(
@@ -336,6 +336,12 @@ function MaterialForm({ material, machine, onClose, onSaved }: { material?: any;
           <select value={f.grain} onChange={(e) => setF({ ...f, grain: e.target.value })} className={f.grain ? '' : 'need-select'}>
             {!f.grain && <option value="">Escolha o veio…</option>}
             {Object.entries(GRAIN).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
+        <label className="f" style={{ flex: '1 1 180px' }} title="Chapa com um lado brilhante e o outro fosco: no plano de corte cada chapa diz se o brilhante vai para cima ou para baixo na CNC">Lado brilhante
+          <select value={f.glossySide ? 'sim' : 'nao'} onChange={(e) => setF({ ...f, glossySide: e.target.value === 'sim' })}>
+            <option value="nao">Não tem (os dois lados iguais)</option>
+            <option value="sim">Tem: um lado brilhante, outro fosco</option>
           </select>
         </label>
       </div>
@@ -542,7 +548,7 @@ export default function Materials() {
                         <td>{m.name}<div className="muted small">{[m.line, m.color, m.pattern].filter(Boolean).join(' · ')}</div></td>
                         <td className="num">{fmtMm(m.thicknessMm)}</td>
                         <td className="small">{m.sheetFormats.map((s: any) => `${fmtMm(s.lengthMm)}×${fmtMm(s.widthMm)}`).join(', ') || <span className="badge warn">sem dimensão</span>}</td>
-                        <td className="small">{GRAIN[m.grain]}</td>
+                        <td className="small">{GRAIN[m.grain]}{m.glossySide && <div><span className="badge info">✨ lado brilhante</span></div>}</td>
                         <td className="num">{fmtMm(m.kerfMm)}</td>
                         <td className="num">{m.costPerSheet ? money(m.costPerSheet) : ''}</td>
                         <td className="num">{m.stockSheets}{low && <span className="badge err" style={{ marginLeft: 4 }}>abaixo do mínimo</span>}</td>

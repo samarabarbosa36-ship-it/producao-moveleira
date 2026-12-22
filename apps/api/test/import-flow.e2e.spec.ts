@@ -317,6 +317,30 @@ describe('Fluxo de importação (banco real)', () => {
       expect(await prisma.secondSide.count()).toBe(0);
     });
 
+    it('material com lado brilhante: escolher para cima/baixo antes de conferir, e aviso no G-code', async () => {
+      let plan = (await api().get(`/api/cut-plans/${planId}`).set(auth(admin)).expect(200)).body;
+      const sh = plan.sheets[0];
+      // Material sem lado brilhante não aceita a escolha.
+      await api().post(`/api/cut-plans/${planId}/sheets/${sh.index}/glossy`).set(auth(admin)).send({ up: true }).expect(400);
+      await api().patch(`/api/materials/${sh.material.id}`).set(auth(admin)).send({ glossySide: true }).expect(200);
+      await api().post(`/api/cut-plans/${planId}/sheets/${sh.index}/check`).set(auth(admin)).send({ checked: true }).expect(400);
+      let g = (await api().get(`/api/cut-plans/${planId}/sheets/${sh.index}/gcode`).set(auth(admin)).expect(200)).body;
+      if (g.content) expect(g.content.split('\r\n')[1]).toBe('(#### LADO BRILHANTE NAO ESCOLHIDO - CONFERIR NO PLANO ####)');
+      await api().post(`/api/cut-plans/${planId}/sheets/${sh.index}/glossy`).set(auth(operador)).send({ up: false }).expect(403);
+      await api().post(`/api/cut-plans/${planId}/sheets/${sh.index}/glossy`).set(auth(admin)).send({ up: 'x' }).expect(400);
+      const r = (await api().post(`/api/cut-plans/${planId}/sheets/${sh.index}/glossy`).set(auth(admin)).send({ up: false, all: true }).expect(201)).body;
+      const same = plan.sheets.filter((x: any) => x.material.id === sh.material.id).length;
+      expect(r.updated).toBe(same);
+      plan = (await api().get(`/api/cut-plans/${planId}`).set(auth(admin)).expect(200)).body;
+      expect(plan.sheets[0].material.glossySide).toBe(true);
+      expect(plan.sheets.filter((x: any) => x.material.id === sh.material.id).every((x: any) => x.glossyUp === false)).toBe(true);
+      g = (await api().get(`/api/cut-plans/${planId}/sheets/${sh.index}/gcode`).set(auth(admin)).expect(200)).body;
+      if (g.content) expect(g.content.split('\r\n').slice(0, 2)).toEqual(['%', '(#### LADO BRILHANTE PARA BAIXO ####)']);
+      await api().post(`/api/cut-plans/${planId}/sheets/${sh.index}/glossy`).set(auth(admin)).send({ up: true }).expect(201);
+      expect((await prisma.cutPlanSheet.findUniqueOrThrow({ where: { id: sh.id } })).glossyUp).toBe(true);
+      await api().patch(`/api/materials/${sh.material.id}`).set(auth(admin)).send({ glossySide: false }).expect(200);
+    });
+
     it('exige permissão e plano aprovado para seguir à liberação', async () => {
       await api().post(`/api/lots/${lotId}/cut-plans`).set(auth(operador)).send({}).expect(403);
       await api().post(`/api/cut-plans/${planId}/approve`).set(auth(operador)).expect(403);

@@ -8,7 +8,7 @@ import { beep } from './Scan';
 
 type Sheet = {
   id: string; index: number; lengthMm: number; widthMm: number; cutAt: string | null; cutBy: string | null; offcut: boolean;
-  material: { name: string; code: string }; pieces: number;
+  material: { name: string; code: string }; pieces: number; glossyUp?: boolean | null;
   placements: { x: number; y: number; l: number; w: number; code: string; name: string }[];
 };
 type LotSheets = {
@@ -117,6 +117,11 @@ export default function CutSheets() {
                 <div className="muted small">{s.pieces} peça(s){s.offcut ? ' · retalho' : ''}</div>
               </div>
             </div>
+            {s.glossyUp !== undefined && (
+              <div className={`cs-gloss${s.glossyUp == null ? ' none' : ''}`}>
+                {s.glossyUp == null ? '✨ Brilhante: não escolhido' : s.glossyUp ? '⬆ BRILHANTE PARA CIMA' : '⬇ BRILHANTE PARA BAIXO'}
+              </div>
+            )}
             <SheetDrawing s={s} />
             {s.cutAt ? (
               <div className="cs-done">

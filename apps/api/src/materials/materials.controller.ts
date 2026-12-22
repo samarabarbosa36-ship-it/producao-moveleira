@@ -32,6 +32,7 @@ function materialData(body: any, partial: boolean) {
     data.grain = body.grain;
   }
   set('active', bool(body, 'active'));
+  set('glossySide', bool(body, 'glossySide'));
   if (body?.pricing !== undefined) data.pricing = pricingData(body.pricing) ?? Prisma.JsonNull;
   return data;
 }

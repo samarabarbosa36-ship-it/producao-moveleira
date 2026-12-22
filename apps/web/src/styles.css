@@ -2547,3 +2547,20 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .cp-arrows { display: inline-flex; gap: 2px; }
 .cp-arrows button { min-width: 34px; padding: 4px 6px; font-weight: 700; }
 .cp-reset { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
+
+/* Lado brilhante da chapa na mesa da CNC (Michael 22/12) */
+.gloss-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 6px 0; padding: 8px 12px; border-radius: 10px; border: 2px solid #f59e0b; background: #fffbeb; color: #111827; }
+.gloss-bar.need { border-color: #dc2626; background: #fef2f2; }
+.gloss-title { font-weight: 700; }
+.gloss-seg button { font-size: 15px; font-weight: 700; padding: 6px 14px; white-space: nowrap; }
+.gloss-seg button.on { background: #f59e0b; color: #111; border-color: #b45309; }
+[data-theme='dark'] .gloss-bar { background: #3a2c06; color: #fef3c7; }
+[data-theme='dark'] .gloss-bar.need { background: #3b0d0d; color: #fee2e2; }
+.print-gloss { display: none; }
+@media print {
+  .print-gloss { display: block; text-align: center; font-size: 30px; font-weight: 900; letter-spacing: 1px; padding: 2.5mm 0; margin: 1mm 0 2mm; border: 3px solid #000; background: #fde68a; color: #000; }
+  .print-gloss.none { background: #fecaca; font-size: 22px; }
+  .print-sheet.gloss .print-draw .sheet-svg { max-height: 182mm; }
+}
+.cs-gloss { text-align: center; font-weight: 900; font-size: 16px; padding: 4px; margin: 4px 0; border-radius: 6px; background: #fde68a; color: #111; border: 2px solid #b45309; }
+.cs-gloss.none { background: #fecaca; border-color: #dc2626; }

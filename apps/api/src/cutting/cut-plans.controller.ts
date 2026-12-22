@@ -59,6 +59,13 @@ export class CutPlansController {
     return this.plans.approve(planId, body, me);
   }
 
+  /** Lado brilhante para cima/baixo na CNC: { up: true | false | null, all?: true }. */
+  @Post('cut-plans/:planId/sheets/:index/glossy')
+  @RequirePermissions('cutplans.manage')
+  glossy(@Param('planId') planId: string, @Param('index', ParseIntPipe) index: number, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.plans.setGlossy(planId, index, body, me);
+  }
+
   /** Conferência da chapa antes de aprovar: { checked: true | false }. */
   @Post('cut-plans/:planId/sheets/:index/check')
   @RequirePermissions('cutplans.approve')

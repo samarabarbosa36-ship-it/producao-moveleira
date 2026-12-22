@@ -115,6 +115,8 @@ model Material {
   // Preço para orçamento (calculadora por módulos): { modo m2|chapa, valor, margem %, perda %, fita, fitaUn m|rolo, rolo, margemFita % }.
   pricing        Json?
   grain          GrainDirection @default(NONE)
+  // Chapa com um lado brilhante (o outro fosco). No plano de corte cada chapa diz se o brilhante vai para cima ou para baixo na CNC.
+  glossySide     Boolean        @default(false)
   marginMm       Decimal        @default(0) @db.Decimal(8, 3)
   kerfMm         Decimal        @default(0) @db.Decimal(8, 3)
   stockSheets    Int            @default(0)
@@ -443,6 +445,8 @@ model CutPlanSheet {
   checkedAt   DateTime?
   checkedById String?
   checkedBy   User?     @relation("CutSheetCheckedBy", fields: [checkedById], references: [id], onDelete: SetNull)
+  // Material com lado brilhante (Michael 22/12): true = brilhante para cima na mesa da CNC, false = para baixo, null = não escolhido.
+  glossyUp    Boolean?
 
   placements CutPlanPlacement[]
 

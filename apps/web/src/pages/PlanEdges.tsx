@@ -38,13 +38,13 @@ export function edgeSummary(p: any): string {
 
 const bandsOf = (p: any) => [p.edgeLeft, p.edgeRight, p.edgeTop, p.edgeBottom].map(clean).filter(Boolean);
 
-// Cores longe das que o desenho já usa (azul e preto dos furos, roxo dos rasgos, ciano dos contornos).
-const COLORS = ['#e03131', '#1b5e20', '#7f4f24', '#c2255c', '#5c940d', '#e8590c'];
+// Azul primeiro, como no Dinabox. Longe do vermelho das usinagens e do rosa de "fora da peça".
+const COLORS = ['#1d4ed8', '#15803d', '#111827', '#0e7490', '#713f12', '#ea580c'];
 
 export type BandColors = Map<string, string>;
 
 /**
- * Uma cor por fita, a mesma no plano todo: a mais usada fica com o vermelho de sempre. Com mais fitas do que cores,
+ * Uma cor por fita, a mesma no plano todo: a mais usada fica com o azul. Com mais fitas do que cores,
  * a cor só se repete entre fitas que não estão na mesma chapa (quando dá).
  */
 export function bandColors(sheets: any[]): BandColors {
@@ -64,7 +64,7 @@ export function bandColors(sheets: any[]): BandColors {
 const colorOf = (colors: BandColors | undefined, band: string) => colors?.get(band) ?? COLORS[0];
 
 /**
- * Faixa nos lados com fita, por dentro da peça. No formato real, a faixa acompanha o contorno: vale o trecho que está
+ * Linha grossa nos lados com fita, por dentro da peça e um pouco afastada da borda (não se junta com a da vizinha). No formato real, a faixa acompanha o contorno: vale o trecho que está
  * na borda daquele lado; se o recorte tirou a borda inteira (ex.: lado inclinado), vale o trecho que ficou no lugar dela.
  */
 export function EdgeBands({ pl, flipped, t, colors }: { pl: any; flipped: boolean; t: number; colors?: BandColors }) {
@@ -72,11 +72,12 @@ export function EdgeBands({ pl, flipped, t, colors }: { pl: any; flipped: boolea
   const sides = planSides(pl, flipped);
   const taped = (Object.keys(sides) as Side[]).filter((s) => sides[s]);
   if (!pl.outline) {
+    const g = t * 0.4;
     const box = {
-      top: { x, y, width: w, height: t },
-      bottom: { x, y: y + h - t, width: w, height: t },
-      left: { x, y, width: t, height: h },
-      right: { x: x + w - t, y, width: t, height: h },
+      top: { x: x + g, y: y + g, width: w - 2 * g, height: t },
+      bottom: { x: x + g, y: y + h - t - g, width: w - 2 * g, height: t },
+      left: { x: x + g, y: y + g, width: t, height: h - 2 * g },
+      right: { x: x + w - t - g, y: y + g, width: t, height: h - 2 * g },
     };
     return <>{taped.map((s) => <rect key={s} {...box[s]} fill={colorOf(colors, sides[s])} className="edge" />)}</>;
   }
@@ -113,12 +114,12 @@ function outlineSide(outline: number[][], side: Side, r: { x: number; y: number;
 }
 
 /** Lista da chapa: desenhinho da peça na mesma posição do plano, com os lados que levam fita, e a contagem. */
-export function EdgeCell({ pl, flipped, colors }: { pl: any; flipped: boolean; colors?: BandColors }) {
-  const s = screenSides(pl, flipped);
+export function EdgeCell({ pl, flipped, colors, land }: { pl: any; flipped: boolean; colors?: BandColors; land?: boolean }) {
+  const s = (land ? planSides : screenSides)(pl, flipped);
   const text = edgeSummary(pl.piece);
   if (!text) return <span className="muted" title="Sem fita">—</span>;
-  // No plano x = comprimento vai para a vertical da tela.
-  const vertical = Number(pl.lengthMm) > Number(pl.widthMm);
+  // Com a chapa em pé, x = comprimento do plano vai para a vertical da tela.
+  const vertical = land ? Number(pl.widthMm) > Number(pl.lengthMm) : Number(pl.lengthMm) > Number(pl.widthMm);
   const w = vertical ? 13 : 22, h = vertical ? 22 : 13, t = 3.5;
   return (
     <span className="edge-cell" title={[...new Set(bandsOf(pl.piece))].join(' · ')}>

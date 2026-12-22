@@ -137,7 +137,7 @@ export class LabelsService {
           orderBy: { index: 'asc' },
           include: {
             material: { select: { code: true, name: true, thicknessMm: true } },
-            placements: { orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }], include: { piece: true } },
+            placements: { orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }, { id: 'asc' }], include: { piece: true } },
           },
         },
       },

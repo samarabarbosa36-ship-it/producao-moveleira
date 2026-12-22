@@ -40,7 +40,7 @@
  * se sobrar descida íngreme ou movimento rápido abaixo do topo da chapa.
  */
 
-import { pieceShape, polyDistance, turnPoint } from './shape';
+import { edgeOutline, pieceShape, polyDistance, samePath, turnPoint } from './shape';
 import { placedParts } from './optimizer';
 import { commonGroups, coverPaths } from './common-cut';
 import { splitLeftovers } from './optimizer';
@@ -358,7 +358,7 @@ function sharpContour(x0: number, y0: number, x1: number, y1: number, r: number)
  * lados que estão na borda do retângulo ficam a r por fora (como o corte normal); o trecho que veio do contorno
  * do Speedy fica com o centro da fresa sobre ele (como a "Usinagem linha" do Lacut). Cantos em ponta.
  */
-export function outlinePath(poly: Pt[], L: number, W: number, r: number): Pt[] {
+export function outlinePath(poly: Pt[], L: number, W: number, r: number, flush?: boolean[]): Pt[] {
   const n = poly.length;
   const onEdge = (a: Pt, b: Pt) =>
     (Math.abs(a[0]) < 0.01 && Math.abs(b[0]) < 0.01) || (Math.abs(a[0] - L) < 0.01 && Math.abs(b[0] - L) < 0.01) ||
@@ -368,7 +368,7 @@ export function outlinePath(poly: Pt[], L: number, W: number, r: number): Pt[] {
     const b = poly[(i + 1) % n];
     const len = dist(a, b) || 1;
     const nx = (b[1] - a[1]) / len, ny = -(b[0] - a[0]) / len;
-    const d = onEdge(a, b) ? r : 0;
+    const d = flush ? (flush[i] ? 0 : r) : onEdge(a, b) ? r : 0;
     return { a: [a[0] + nx * d, a[1] + ny * d] as Pt, b: [b[0] + nx * d, b[1] + ny * d] as Pt };
   });
   const out: Pt[] = [];
@@ -663,9 +663,14 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
     const py1 = Y0 + (pl.rotated ? W : L);
     const small = (s.smallMaxSideMm > 0 && Math.min(L, W) < s.smallMaxSideMm) || (s.smallMaxAreaM2 > 0 && (L * W) / 1e6 < s.smallMaxAreaM2);
     stats.pieces++;
+    // Contorno que acompanha a borda da peça vira o corte da peça (só quando os dois são com a mesma fresa).
+    const edge = pl.outline === false || shape || !router || contourTool?.number !== router.number || contourTool.diameterMm !== router.diameterMm
+      ? null
+      : edgeOutline(L, W, T, pl.machining, face, (op) => !op.tool || op.tool === router.id);
     if (pl.outline !== false) {
-      const path = shape
-        ? outlinePath(shape.polygon, L, W, r).map((p) => {
+      const poly = shape?.polygon ?? edge?.polygon;
+      const path = poly
+        ? outlinePath(poly, L, W, r, edge?.flush).map((p) => {
             const [x, y] = turnPoint(p, L, W, pl.rotated, turned);
             return [X0 + y, Y0 + x] as Pt; // plano (x = comprimento da chapa) → máquina (X = largura da chapa)
           })
@@ -683,7 +688,7 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
 
     for (const [idx, op] of opsOf(face).entries()) {
       const t = String(op.t ?? '');
-      if (shape?.ops.includes(idx)) continue; // já faz parte do corte da peça (formato real)
+      if (shape?.ops.includes(idx) || edge?.ops.includes(idx)) continue; // já faz parte do corte da peça (formato real)
       // Ferramenta escolhida à mão no editor de usinagens (id do cadastro); sem ela, a automática.
       const chosenId = typeof op.tool === 'string' && op.tool ? op.tool : null;
       const chosen = chosenId ? (machine.tools ?? []).find((tl) => tl.id === chosenId) ?? null : null;
@@ -804,7 +809,10 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
         const z = Math.max(T - depth, s.cutZ);
         const path = local.map(([lx, ly]) => map(lx, ly));
         if (closed) path[path.length - 1] = path[0];
-        lines.push({ path, z, closed, ...(chosen && chosen !== contourTool ? { tool: chosen } : {}) });
+        const line: Contour = { path, z, closed, ...(chosen && chosen !== contourTool ? { tool: chosen } : {}) };
+        // O projeto às vezes traz o mesmo contorno duas vezes: corta uma vez só.
+        if (lines.some((o) => o.tool === line.tool && Math.abs(o.z - z) < 0.01 && samePath(o.path, path))) continue;
+        lines.push(line);
       }
     }
     for (const [t, n] of contours) skip(pl.label, `${n} contorno(s) ${t}; não foi feito, confira no Speedy.`);

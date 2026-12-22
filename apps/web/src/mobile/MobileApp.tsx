@@ -166,7 +166,7 @@ function MobileEvent() {
           </label>
           <p className="muted small">Tire as fotos do serviço pronto antes de concluir.</p>
           <div className="m-main-actions">
-            <button className="m-btn big" onClick={() => setClosing(null)}>Voltar</button>
+            <button className="m-btn big" onClick={() => setClosing(null)}>← Voltar</button>
             <button className={`m-btn big ${closing === 'PENDENCIA' ? 'warn' : 'primary'}`} disabled={busy || (closing === 'PENDENCIA' && !note.trim())} onClick={() => status(closing, note)}>
               {closing === 'PENDENCIA' ? 'Concluir com pendência' : 'Concluir'}
             </button>

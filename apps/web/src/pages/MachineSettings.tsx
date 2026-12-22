@@ -97,7 +97,7 @@ function MachineGallery({ list, current, edit, onPick, onChanged }: { list: any[
       </div>
       <p className="muted small">A máquina <b>padrão</b> (★) é a usada no plano de corte e no G-code. Clique numa máquina para ver e mudar as configurações dela.</p>
       {add && (
-        <Modal title="Adicionar máquina" onClose={() => setAdd(null)} actions={<><button onClick={() => setAdd(null)}>Cancelar</button><button className="primary" disabled={!add.name.trim()} onClick={create}>Adicionar</button></>}>
+        <Modal title="Adicionar máquina" onClose={() => setAdd(null)} actions={<><button onClick={() => setAdd(null)}>✕ Cancelar</button><button className="primary" disabled={!add.name.trim()} onClick={create}>Adicionar</button></>}>
           <ErrorBox error={err} />
           <label className="f">Nome da máquina<input value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} placeholder="Ex.: Guilhotina Usikraft" autoFocus /></label>
           <label className="f">Tipo
@@ -448,7 +448,7 @@ function ToolForm({ machineId, tool, edit, onClose, onSaved }: { machineId: stri
         <h2 style={{ margin: 0 }}>{isNew ? 'Nova ferramenta' : `Editando: ${tool.name}`}</h2>
         <div className="row">
           <button onClick={onClose}>↩ Voltar para ferramentas</button>
-          {edit && !isNew && <button className="danger" onClick={remove}>Excluir</button>}
+          {edit && !isNew && <button className="danger" onClick={remove}>🗑️ Excluir</button>}
           {edit && <button className="primary" onClick={save}>✓ Aplicar alterações</button>}
         </div>
       </div>

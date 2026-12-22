@@ -188,7 +188,7 @@ export function EventModal({ meta, ev, preset, onClose, onSaved }: {
           <label className="f">Observações<textarea rows={2} value={f.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Ex.: levar escada grande; cliente só está depois das 9h" /></label>
           {!cur && card && <p className="muted small">Cliente, telefone, endereço e cidade em branco vêm do cartão e do cadastro do cliente.</p>}
           <div className="actions">
-            {cur && <button onClick={() => { setEditing(false); setF(draftOf(cur)); }}>Cancelar</button>}
+            {cur && <button onClick={() => { setEditing(false); setF(draftOf(cur)); }}>✕ Cancelar</button>}
             <button className="primary" disabled={busy} onClick={save}>{cur ? 'Salvar' : 'Agendar'}</button>
           </div>
         </div>
@@ -224,7 +224,7 @@ export function EventModal({ meta, ev, preset, onClose, onSaved }: {
               {manage && (cur.status === 'CONCLUIDO' || cur.status === 'PENDENCIA') && <button disabled={busy} onClick={() => status('AGENDADO')}>Reabrir</button>}
               {manage && !['CONCLUIDO', 'PENDENCIA'].includes(cur.status) && <>
                 <button disabled={busy} onClick={() => setEditing(true)}>Editar / remarcar</button>
-                <button className="danger" disabled={busy} onClick={() => setClosing('CANCELADO')}>Cancelar</button>
+                <button className="danger" disabled={busy} onClick={() => setClosing('CANCELADO')}>✕ Cancelar</button>
               </>}
             </div>
           )}
@@ -241,7 +241,7 @@ export function EventModal({ meta, ev, preset, onClose, onSaved }: {
                 <textarea autoFocus rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={closing === 'PENDENCIA' ? 'Ex.: falta 1 porta do aéreo (avariada)' : ''} />
               </label>
               <div className="actions">
-                <button onClick={() => setClosing(null)}>Voltar</button>
+                <button onClick={() => setClosing(null)}>← Voltar</button>
                 <button className={closing === 'CANCELADO' ? 'danger' : 'primary'} disabled={busy || (closing === 'PENDENCIA' && !note.trim())} onClick={() => status(closing, note)}>
                   {closing === 'CONCLUIDO' ? 'Concluir' : closing === 'PENDENCIA' ? 'Concluir com pendência' : 'Cancelar compromisso'}
                 </button>

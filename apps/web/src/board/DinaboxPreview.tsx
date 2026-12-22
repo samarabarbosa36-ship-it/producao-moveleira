@@ -75,7 +75,7 @@ export function DinaboxPreview({ cardId, code }: { cardId: string; code: string 
       </div>
       {view && view.viewerUrl && (
         <Modal title={`${view.ref} ${view.name} · 3D do Dinabox`} onClose={() => setView(null)} wide
-          actions={<><a className="btn" href={view.viewerUrl} target="_blank" rel="noreferrer">Abrir em outra aba</a><button onClick={() => setView(null)}>Fechar</button></>}>
+          actions={<><a className="btn" href={view.viewerUrl} target="_blank" rel="noreferrer">Abrir em outra aba</a><button onClick={() => setView(null)}>✕ Fechar</button></>}>
           <iframe src={view.viewerUrl} title="3D do Dinabox" className="dbx-frame" allow="fullscreen" />
           <p className="muted small" style={{ marginTop: 6 }}>Arraste para girar e use a roda do mouse para aproximar. Se a tela ficar em branco, o Dinabox pediu login: use “Abrir em outra aba”.</p>
         </Modal>

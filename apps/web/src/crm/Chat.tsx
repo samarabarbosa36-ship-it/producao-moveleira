@@ -131,7 +131,7 @@ function QuickModal({ list, onClose, onDone }: { list: Quick[]; onClose: () => v
     try { await api.put('/crm/conversas/respostas-rapidas', { list: l }); onDone(); } catch (x) { setErr((x as Error).message); }
   }
   return (
-    <Modal title="Respostas rápidas" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+    <Modal title="Respostas rápidas" onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={err} />
       <p className="muted small">Use {'{NOME}'} (primeiro nome do cliente), {'{EU}'} (seu nome) e {'{EMPRESA}'}.</p>
       {l.map((q, i) => (

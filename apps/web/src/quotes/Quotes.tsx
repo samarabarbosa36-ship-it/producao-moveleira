@@ -134,7 +134,7 @@ function NewQuote({ onClose, onCreated }: { onClose: () => void; onCreated: (id:
     }
   }
   return (
-    <Modal title="Novo orçamento" onClose={onClose} actions={<button onClick={onClose}>Cancelar</button>}>
+    <Modal title="Novo orçamento" onClose={onClose} actions={<button onClick={onClose}>✕ Cancelar</button>}>
       <label className="f">Cliente do CRM<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome, telefone ou cidade" autoFocus /></label>
       <div className="client-search">
         <ul>
@@ -170,7 +170,7 @@ function ConfigModal({ onClose }: { onClose: () => void }) {
   if (!c) return null;
   const co = (k: keyof QuoteConfig['company'], label: string) => <label className="f">{label}<input value={c.company[k]} onChange={(e) => setC({ ...c, company: { ...c.company, [k]: e.target.value } })} /></label>;
   return (
-    <Modal title="Dados da empresa na proposta" onClose={onClose} wide actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+    <Modal title="Dados da empresa na proposta" onClose={onClose} wide actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
       <div className="form-grid">
         {co('name', 'Nome da empresa')}{co('document', 'CNPJ')}{co('phone', 'Telefone / WhatsApp')}{co('email', 'E-mail')}{co('address', 'Endereço')}{co('city', 'Cidade / UF')}{co('instagram', 'Instagram')}
       </div>
@@ -246,7 +246,7 @@ function ImportModal({ existing, onClose, onDone }: { existing: Quote[]; onClose
   return (
     <Modal title="Trazer orçamentos do app antigo" onClose={finished ? onDone : onClose} actions={finished
       ? <button className="primary" onClick={onDone}>Ver os orçamentos</button>
-      : <><button onClick={onClose} disabled={!!prog}>Cancelar</button><button className="primary" disabled={!fresh.length || !!prog} onClick={go}>Trazer {fresh.length} orçamento(s)</button></>}>
+      : <><button onClick={onClose} disabled={!!prog}>✕ Cancelar</button><button className="primary" disabled={!fresh.length || !!prog} onClick={go}>Trazer {fresh.length} orçamento(s)</button></>}>
       <p className="small">No app de orçamentos, abra <b>Configurações › Fazer backup agora</b> e escolha aqui o arquivo <code>backup-orcamentos-md-….json</code> que ele salvou.</p>
       <input type="file" accept=".json,application/json" onChange={(e) => read(e.target.files?.[0])} disabled={!!prog} />
       <ErrorBox error={err} />

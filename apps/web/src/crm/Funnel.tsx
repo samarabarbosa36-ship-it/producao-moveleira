@@ -128,7 +128,7 @@ export function LostModal({ meta, deal, onClose, onSave }: { meta: Meta; deal: D
   const reason = r === 'Outro' ? other.trim() || 'Outro' : r;
   return (
     <Modal title={`Atendimento perdido: ${deal.client?.name ?? deal.title}`} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="danger" disabled={!reason} onClick={() => onSave(reason)}>Marcar como perdido</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="danger" disabled={!reason} onClick={() => onSave(reason)}>Marcar como perdido</button></>}>
       <p className="small muted">Por que não fechou? Isso aparece no resumo de perdas.</p>
       <div className="fn-grid">
         {meta.lostReasons.map((x) => <label key={x} className="row small" style={{ gap: 6, alignItems: 'center' }}><input type="radio" checked={r === x} onChange={() => setR(x)} /> {x}</label>)}

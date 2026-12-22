@@ -13,7 +13,7 @@ export default function DinaboxNeeds() {
     <>
       <div className="spread">
         <h1>O que pedir · {ids.length} projeto(s)</h1>
-        <Link to="/dinabox"><button>Voltar</button></Link>
+        <Link to="/dinabox"><button>← Voltar</button></Link>
       </div>
       <ErrorBox error={error} />
       <Loading show={loading} />

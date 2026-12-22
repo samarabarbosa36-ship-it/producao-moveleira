@@ -108,7 +108,7 @@ function SupplierForm({ s, onClose, onSaved }: { s: Supplier | null; onClose: ()
   }
   return (
     <Modal title={s ? s.name : 'Novo fornecedor'} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !f.name.trim()} onClick={save}>{busy ? 'Salvando…' : 'Salvar'}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !f.name.trim()} onClick={save}>{busy ? 'Salvando…' : 'Salvar'}</button></>}>
       <div className="form-grid">
         {field('name', 'Nome')}
         {field('document', 'CNPJ / CPF')}

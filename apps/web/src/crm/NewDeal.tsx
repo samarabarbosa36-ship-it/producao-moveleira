@@ -31,7 +31,7 @@ export default function NewDeal({ meta, clientId, clientName, onClose, onDone }:
   }
   return (
     <Modal title="Novo atendimento" onClose={onClose} wide
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!f.title.trim() || (!client && !f.name.trim())} onClick={save}>Salvar</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={!f.title.trim() || (!client && !f.name.trim())} onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={err} />
       <h3 style={{ marginTop: 0 }}>Cliente</h3>
       {client ? (

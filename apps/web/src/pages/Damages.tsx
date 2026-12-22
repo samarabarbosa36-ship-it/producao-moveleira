@@ -2,6 +2,7 @@ import { FormEvent, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
+import { BigIcon, EasyHead } from '../easy';
 import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 
@@ -97,30 +98,16 @@ export default function Damages() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Avarias</h1>
-          <p className="muted">Peça avariada no corte? Registre aqui e depois crie o lote de reposição.</p>
-        </div>
-      </div>
+      <EasyHead icon="defeito" tone="vermelho" title="Avarias (peça com defeito)" />
       <ErrorBox error={err || open.error || reasons.error} />
       {ok && <div className="alert ok">{ok}</div>}
-      {open.data && (
-        <div className="ov-kpis stock-kpi-row">
-          <div className={`ov-kpi ${open.data.length ? 'err' : 'ok'}`}><span className="ov-kpi-v">{open.data.length}</span><span className="ov-kpi-l">Avarias aguardando reposição</span><span className="ov-kpi-h">{openQty} peça(s) para cortar de novo</span></div>
-          <div className={`ov-kpi ${groups.length ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{groups.length}</span><span className="ov-kpi-l">Lotes com avaria</span><span className="ov-kpi-h">cada um vira um lote de reposição</span></div>
-          <div className="ov-kpi"><span className="ov-kpi-v ov-kpi-txt">{topReason ? topReason[0] : '—'}</span><span className="ov-kpi-l">Motivo mais comum</span><span className="ov-kpi-h">{topReason ? `${topReason[1]} das abertas` : 'nenhuma aberta'}</span></div>
-        </div>
-      )}
-
       {manage && (
         <div className="card dmg-new">
-          <h2>Registrar avaria</h2>
           <form onSubmit={search} className="row">
-            <label className="f" style={{ flex: '1 1 260px' }}>Código da peça (bipe a etiqueta ou digite)
+            <label className="f ez-ask" style={{ flex: '1 1 260px' }}>Bipe a etiqueta da peça estragada (ou digite o número)
               <input ref={codeRef} autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="ex.: 222651" className="big-input" />
             </label>
-            <button className="primary big" type="submit" disabled={!code.trim()}>Buscar</button>
+            <button className="ez-btn" type="submit" disabled={!code.trim()}>🔍 Buscar</button>
           </form>
           {found && found.length === 0 && <p className="warn-text">Nenhuma peça com o código "{code}" nos lotes ativos.</p>}
           {found && found.length > 1 && !piece && (
@@ -140,7 +127,7 @@ export default function Damages() {
                 <div className="muted">Lote {piece.lot.code}{piece.lot.client ? ` · ${piece.lot.client}` : ''}{piece.moduleCode ? ` · módulo ${piece.moduleCode}` : ''}</div>
               </div>
               <div>
-                <div className="f" style={{ marginBottom: 6 }}>Motivo</div>
+                <div className="ez-ask" style={{ marginBottom: 8 }}>O que aconteceu?</div>
                 <div className="reason-grid">
                   {(reasons.data ?? []).map((r) => (
                     <button key={r} type="button" className={reason === r ? 'on' : ''} onClick={() => setReason(r)}>{r}</button>
@@ -152,8 +139,8 @@ export default function Damages() {
                   <label className="f" style={{ flex: 1 }}>Observação (opcional)<input value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
                 </div>
                 <div className="row" style={{ marginTop: 12 }}>
-                  <button className="primary big" disabled={!reason || busy} onClick={register}>Registrar avaria</button>
-                  <button onClick={() => { setPiece(null); setFound(null); }}>Cancelar</button>
+                  <button className="ez-btn t-vermelho" disabled={!reason || busy} onClick={register}><BigIcon name="defeito" />Registrar defeito</button>
+                  <button onClick={() => { setPiece(null); setFound(null); }}>✕ Cancelar</button>
                 </div>
               </div>
             </div>
@@ -161,6 +148,13 @@ export default function Damages() {
         </div>
       )}
 
+      {open.data && (
+        <div className="ov-kpis stock-kpi-row">
+          <div className={`ov-kpi ${open.data.length ? 'err' : 'ok'}`}><span className="ov-kpi-v">{open.data.length}</span><span className="ov-kpi-l">Avarias aguardando reposição</span><span className="ov-kpi-h">{openQty} peça(s) para cortar de novo</span></div>
+          <div className={`ov-kpi ${groups.length ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{groups.length}</span><span className="ov-kpi-l">Lotes com avaria</span><span className="ov-kpi-h">cada um vira um lote de reposição</span></div>
+          <div className="ov-kpi"><span className="ov-kpi-v ov-kpi-txt">{topReason ? topReason[0] : '—'}</span><span className="ov-kpi-l">Motivo mais comum</span><span className="ov-kpi-h">{topReason ? `${topReason[1]} das abertas` : 'nenhuma aberta'}</span></div>
+        </div>
+      )}
       <div className="panel stock-panel">
       <nav className="cm-tabs stock-tabs" aria-label="Avarias">
         <button type="button" className={tab === 'abertas' ? 'on' : ''} onClick={() => setTab('abertas')}>Aguardando reposição <span className="cm-tab-n">{open.data?.length ?? 0}</span></button>
@@ -210,7 +204,7 @@ function DamageTable({ items, onRemove, showReplacement }: { items: any[]; onRem
               <td className="num">{d.quantity}</td>
               <td className="small">{fmtDate(d.createdAt)}<div className="muted">{d.reportedBy.name}</div></td>
               {showReplacement && <td>{d.replacementLot && <Link to={`/lotes/${d.replacementLot.id}`}>{d.replacementLot.code}</Link>}</td>}
-              <td>{onRemove && <button className="link err-text" onClick={() => onRemove(d.id)}>Excluir</button>}</td>
+              <td>{onRemove && <button className="link err-text" onClick={() => onRemove(d.id)}>🗑️ Excluir</button>}</td>
             </tr>
           ))}
           {items.length === 0 && <tr><td colSpan={9} className="muted">Nenhuma avaria.</td></tr>}

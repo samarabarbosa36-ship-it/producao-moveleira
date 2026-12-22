@@ -34,7 +34,7 @@ export function QueueConcludeModal({ card, column, team, onClose, onDone }: {
     }
   }
   return (
-    <Modal title={`Concluir: ${column.name}`} onClose={onClose} actions={<button onClick={onClose}>Cancelar</button>}>
+    <Modal title={`Concluir: ${column.name}`} onClose={onClose} actions={<button onClick={onClose}>✕ Cancelar</button>}>
       <p>Para concluir <strong>{card.title}</strong>, mande a mensagem no WhatsApp para quem aprova. Depois da aprovação o cartão vai para a pastinha <strong>Prontos</strong>.</p>
       <div className="wa-preview small">{text}</div>
       {err && <div className="alert err">{err}</div>}

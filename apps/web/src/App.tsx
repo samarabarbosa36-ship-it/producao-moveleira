@@ -150,8 +150,8 @@ const NAV_EXTRA = new Set(['/quadro/concluidos', '/quadro/arquivados', '/quadro/
   '/usinagens-padrao', '/modelos-desenho', '/importar', '/importacoes', '/auditoria']);
 
 // Telas de serviço da fábrica: no lugar do caminho em letra miúda, um botão grande de volta ao Início da fábrica.
-const EASY_HEAD = new Set(['/apontamento']); // estas já trazem o botão no topo (EasyHead)
-const EASY_BACK = new Set([...EASY_HEAD, '/embalagem', '/outro-lado', '/avarias', '/retalhos', '/lotes', '/ponto', '/chamados/novo', '/manutencao']);
+const EASY_HEAD = new Set(['/apontamento', '/embalagem', '/outro-lado', '/avarias', '/retalhos', '/lotes', '/manutencao']); // estas já trazem o botão no topo (EasyHead)
+const EASY_BACK = new Set([...EASY_HEAD, '/ponto', '/chamados/novo']);
 
 const FS_KEY = 'ui.fs';
 function applyFs(v: string) { document.documentElement.dataset.fs = v; }
@@ -388,7 +388,7 @@ export default function App() {
         <button type="button" className="mob-menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir o menu" aria-expanded={drawer}>
           <span aria-hidden="true">☰</span><span>Menu</span>{visible.reduce((n, m) => n + modCount(m), 0) > 0 && <span className="nav-count">{visible.reduce((n, m) => n + modCount(m), 0)}</span>}
         </button>
-        <Link to={visible.find((m) => m.key === 'gestao')?.items[0][0] ?? '/'} className="topbar-brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div className="brand-txt"><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></Link>
+        <Link to="/" className="topbar-brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div className="brand-txt"><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></Link>
         {page && <div className="mob-page" aria-hidden="true">{page[1]}</div>}
         <nav className="mod-tabs" aria-label="Módulos">
           {visible.filter((m) => m.tab).map((m) => (
@@ -468,8 +468,8 @@ export default function App() {
         )}
         <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}>
         <Routes>
-          {/* Ao entrar no sistema: Quadro de projetos para quem pode ver; senão Painel da produção ou Visão geral. */}
-          <Route path="/" element={can('board.view') ? <Navigate to="/quadro" replace /> : can('lots.view') ? <Dashboard /> : <Navigate to="/gestao" replace />} />
+          {/* Ao entrar no sistema: Operador CNC no Início da fábrica (botões gigantes); Quadro de projetos para quem pode ver; senão Painel da produção ou Visão geral. */}
+          <Route path="/" element={me.role === 'OPERADOR_CNC' && can('lots.view') ? <Navigate to="/fabrica" replace /> : can('board.view') ? <Navigate to="/quadro" replace /> : can('lots.view') ? <Dashboard /> : <Navigate to="/gestao" replace />} />
           <Route path="/fabrica" element={<FactoryHome />} />
           <Route path="/producao" element={<Dashboard />} />
           <Route path="/importar" element={<ImportNew />} />

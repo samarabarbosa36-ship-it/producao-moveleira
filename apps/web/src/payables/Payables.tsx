@@ -122,7 +122,7 @@ export default function Payables() {
                     </td>
                     <td><div className="row" style={{ gap: 4, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'nowrap' }}>
                       {manage && !p.paidAt && !p.cancelledAt && <button className="primary small-btn" onClick={() => setPaying(p)}>Pagar</button>}
-                      {manage && !p.cancelledAt && <button className="small-btn" onClick={() => setForm(p)}>Editar</button>}
+                      {manage && !p.cancelledAt && <button className="small-btn" onClick={() => setForm(p)}>✏️ Editar</button>}
                       {manage && p.paidAt && <button className="link" onClick={() => unpay(p)}>desfazer</button>}
                       {manage && !p.paidAt && !p.cancelledAt && <button className="link danger-link" onClick={() => setCancel(p)}>cancelar</button>}
                     </div></td>
@@ -192,7 +192,7 @@ export function PayableForm({ payable, start, onClose, onSaved }: {
   }
   return (
     <Modal title={payable ? `Conta nº ${payable.number}` : start ? 'Lançar no contas a pagar' : 'Nova conta a pagar'} onClose={onClose} wide
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !f.description.trim() || !f.category.trim() || (!paid && (!f.amount || !f.dueDate))} onClick={save}>{busy ? 'Salvando…' : payable ? 'Salvar' : n > 1 ? `Lançar ${n} contas` : 'Lançar conta'}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !f.description.trim() || !f.category.trim() || (!paid && (!f.amount || !f.dueDate))} onClick={save}>{busy ? 'Salvando…' : payable ? 'Salvar' : n > 1 ? `Lançar ${n} contas` : 'Lançar conta'}</button></>}>
       <datalist id="pay-cats">{(cats.data ?? []).map((c) => <option key={c} value={c} />)}</datalist>
       <div className="form-grid">
         <label className="f">Descrição<input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} autoFocus placeholder="Ex.: Boleto chapas, aluguel do galpão" /></label>
@@ -246,7 +246,7 @@ function PayModal({ p, onClose, onDone }: { p: Payable; onClose: () => void; onD
   }
   return (
     <Modal title={`Pagar: ${p.description}`} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !date || !amount} onClick={save}>{busy ? 'Salvando…' : 'Marcar como paga'}</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !date || !amount} onClick={save}>{busy ? 'Salvando…' : 'Marcar como paga'}</button></>}>
       <p className="muted small" style={{ marginTop: 0 }}>{who(p)} · vencimento {day(p.dueDate)} · {money(p.amount)}</p>
       <div className="form-grid">
         <label className="f">Pago em<input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} autoFocus /></label>
@@ -274,7 +274,7 @@ function CancelModal({ p, onClose, onDone }: { p: Payable; onClose: () => void; 
   }
   return (
     <Modal title={`Cancelar: ${p.description}`} onClose={onClose}
-      actions={<><button onClick={onClose}>Voltar</button><button className="danger" disabled={!reason.trim()} onClick={save}>Cancelar conta</button></>}>
+      actions={<><button onClick={onClose}>← Voltar</button><button className="danger" disabled={!reason.trim()} onClick={save}>Cancelar conta</button></>}>
       <label className="f">Motivo<textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
       {p.groupId && <label className="small" style={{ display: 'block', marginTop: 8 }}><input type="checkbox" checked={next} onChange={(e) => setNext(e.target.checked)} /> Cancelar também as próximas parcelas não pagas ({p.installment}/{p.installments} em diante)</label>}
       <ErrorBox error={err} />

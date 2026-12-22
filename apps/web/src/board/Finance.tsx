@@ -81,8 +81,8 @@ export function FinanceBox({ cardId, data, saleValue, manage, onChanged }: { car
                 </td>
                 {manage && (
                   <td className="fin-actions">
-                    <button type="button" className="link small" onClick={() => setEditing(p.id)}>Editar</button>
-                    <button type="button" className="link small danger-text" onClick={() => window.confirm(`Excluir o pagamento "${p.description}" de ${brl(p.amount)}?`) && run(() => api.del(`/board/cards/${cardId}/pagamentos/${p.id}`))}>Excluir</button>
+                    <button type="button" className="link small" onClick={() => setEditing(p.id)}>✏️ Editar</button>
+                    <button type="button" className="link small danger-text" onClick={() => window.confirm(`Excluir o pagamento "${p.description}" de ${brl(p.amount)}?`) && run(() => api.del(`/board/cards/${cardId}/pagamentos/${p.id}`))}>🗑️ Excluir</button>
                   </td>
                 )}
               </tr>
@@ -117,8 +117,8 @@ function PaymentForm({ initial, busy, onSave, onCancel }: { initial?: Payment; b
       <td><input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Data" /></td>
       <td><label className="fin-check"><input type="checkbox" checked={received} onChange={(e) => setReceived(e.target.checked)} /> Já recebido</label></td>
       <td className="fin-actions">
-        <button type="button" className="primary small" disabled={busy || !ok} onClick={save}>Salvar</button>
-        <button type="button" className="link small" onClick={onCancel}>Cancelar</button>
+        <button type="button" className="primary small" disabled={busy || !ok} onClick={save}>💾 Salvar</button>
+        <button type="button" className="link small" onClick={onCancel}>✕ Cancelar</button>
       </td>
     </tr>
   );

@@ -42,7 +42,7 @@ export default function Archived() {
         <label className="f grow">Buscar<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome do projeto, cliente, nº do cartão ou do Dinabox" /></label>
         <label className="f">Concluído / arquivado de<input type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
         <label className="f">até<input type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></label>
-        <button className="primary" type="submit">Buscar</button>
+        <button className="primary" type="submit">🔍 Buscar</button>
         {(search.q || search.de || search.ate) && <button type="button" onClick={() => { setQ(''); setDe(''); setAte(''); setPage(1); setSearch({ q: '', de: '', ate: '' }); }}>Limpar</button>}
       </form>
       <ErrorBox error={list.error} />

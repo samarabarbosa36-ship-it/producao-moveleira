@@ -73,7 +73,7 @@ export function ModEditor({ mod, a, cfg, precos, titulo, salvar, onSave, onClose
           <span className="muted small">{TIPOS[m.tipo].nome}</span>
           <span className="mdq-sp" />
           <b className="mde-preco">{R(res.venda)}</b>
-          <button onClick={onClose}>Cancelar</button>
+          <button onClick={onClose}>✕ Cancelar</button>
           <button className="primary" onClick={() => onSave(m)}>{salvar}</button>
         </header>
         <div className="mde-body">

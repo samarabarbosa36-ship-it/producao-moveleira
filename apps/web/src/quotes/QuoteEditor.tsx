@@ -23,13 +23,13 @@ export function DinaboxPick({ codes, onClose, onAdd }: { codes: string[]; onClos
   }
   return (
     <Modal title="Trazer do Dinabox" onClose={onClose} wide actions={<>
-      <button onClick={onClose}>Cancelar</button>
+      <button onClick={onClose}>✕ Cancelar</button>
       {r && r.reference.total > 0 && <button onClick={() => onAdd(r, true)}>Incluir com o valor do Dinabox</button>}
       {r && <button className="primary" onClick={() => onAdd(r, false)}>Incluir sem valor</button>}
     </>}>
       <div className="row" style={{ gap: 6 }}>
         <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Número do projeto no Dinabox" autoFocus onKeyDown={(e) => e.key === 'Enter' && load()} />
-        <button onClick={load} disabled={!code.trim()}>Buscar</button>
+        <button onClick={load} disabled={!code.trim()}>🔍 Buscar</button>
       </div>
       <p className="muted small">Usa o projeto como foi buscado por último em Projetos Dinabox. Vira um ambiente com a lista de módulos, materiais e ferragens na descrição.</p>
       <ErrorBox error={err} />
@@ -51,7 +51,7 @@ export function Decide({ approved, q, total, onClose, onSend }: { approved: bool
   const [card, setCard] = useState(true);
   return (
     <Modal title={approved ? 'Cliente aprovou o orçamento' : 'Cliente recusou'} onClose={onClose}
-      actions={<><button onClick={onClose}>Voltar</button><button className={approved ? 'primary' : 'danger'} disabled={!approved && !note.trim()} onClick={() => onSend(note.trim() || null, card)}>{approved ? `Aprovar ${fmtMoney(total)}` : 'Marcar como recusado'}</button></>}>
+      actions={<><button onClick={onClose}>← Voltar</button><button className={approved ? 'primary' : 'danger'} disabled={!approved && !note.trim()} onClick={() => onSend(note.trim() || null, card)}>{approved ? `Aprovar ${fmtMoney(total)}` : 'Marcar como recusado'}</button></>}>
       <label className="f">{approved ? 'Observação (opcional)' : 'Motivo'}<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} autoFocus placeholder={approved ? 'Ex.: fechou com entrada no PIX' : 'Ex.: achou caro, fechou com outro'} /></label>
       {approved && q.card && (
         <label className="small" style={{ display: 'block', marginTop: 8 }}>

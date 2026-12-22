@@ -178,7 +178,7 @@ export default function ClientDetail() {
           </fieldset>
           {manage && (
             <div className="row" style={{ gap: 8, marginTop: 8, alignItems: 'center' }}>
-              <button className="primary" disabled={!dirty || !f.name.trim()} onClick={save}>Salvar</button>
+              <button className="primary" disabled={!dirty || !f.name.trim()} onClick={save}>💾 Salvar</button>
               {dirty && <span className="small muted">Alterações não salvas</span>}
               <button className="link small" style={{ marginLeft: 'auto' }} onClick={() => setMerge(true)}>Cliente repetido? Juntar</button>
             </div>

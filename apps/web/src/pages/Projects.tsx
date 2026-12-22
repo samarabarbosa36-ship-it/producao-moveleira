@@ -21,7 +21,7 @@ export function ProjectForm({ project, onClose, onSaved }: { project?: any; onCl
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   return (
     <Modal title={project ? `Editar projeto ${project.code}` : 'Novo projeto'} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={error} />
       <div className="row">
         <label className="f">Código (identificador Dinabox)<input value={f.code} onChange={set('code')} /></label>

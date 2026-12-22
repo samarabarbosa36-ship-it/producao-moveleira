@@ -156,10 +156,10 @@ export default function LabelTemplates() {
                 </div>
                 {edit && (
                   <div className="row" style={{ marginTop: 6 }}>
-                    <Link className="btn" to={`/etiquetas/${t.id}`}>Editar</Link>
-                    <button onClick={() => duplicate(t)}>Duplicar</button>
+                    <Link className="btn" to={`/etiquetas/${t.id}`}>✏️ Editar</Link>
+                    <button onClick={() => duplicate(t)}>📄 Duplicar</button>
                     {!t.isDefault && <button onClick={() => makeDefault(t)}>Tornar padrão</button>}
-                    <button className="link err-text" onClick={() => remove(t)}>Excluir</button>
+                    <button className="link err-text" onClick={() => remove(t)}>🗑️ Excluir</button>
                   </div>
                 )}
               </div>

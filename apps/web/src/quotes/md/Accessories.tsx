@@ -155,7 +155,7 @@ export function Accessories({ d, cliente, proj, onClose, say }: { d: Doc; client
     <Modal title="Lista de acessórios" wide onClose={onClose} actions={<>
       <button className="primary" disabled={!!busy} onClick={() => go('xl')}>{busy === 'xl' ? 'Gerando…' : 'Baixar Excel'}</button>
       <button className="primary" disabled={!!busy} onClick={() => go('pdf')}>{busy === 'pdf' ? 'Gerando…' : 'Baixar PDF'}</button>
-      <button onClick={onClose}>Fechar</button>
+      <button onClick={onClose}>✕ Fechar</button>
     </>}>
       <label className="mdq-l">Versão
         <select value={k} onChange={(e) => setK(e.target.value)}>

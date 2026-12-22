@@ -198,13 +198,13 @@ export default function QuoteMd() {
         <h1>Orçamento nº {q.number} <span className={`badge ${st0[1]}`}>{st0[0]}</span>{q.expired && <span className="badge warn" style={{ marginLeft: 6 }}>validade vencida</span>}</h1>
         <span className="mdq-st">{st === 'saving' ? 'Salvando…' : st === 'dirty' ? 'Alterado…' : st === 'err' ? 'Não salvou' : editable ? 'Salvo' : ''}</span>
         <span className="mdq-sp" />
-        <span className="mdq-seg"><button className={view === 'ed' ? 'on' : ''} onClick={() => setView('ed')}>Editar</button><button className={view === 'pv' ? 'on' : ''} onClick={() => setView('pv')}>Prévia</button></span>
+        <span className="mdq-seg"><button className={view === 'ed' ? 'on' : ''} onClick={() => setView('ed')}>✏️ Editar</button><button className={view === 'pv' ? 'on' : ''} onClick={() => setView('pv')}>Prévia</button></span>
         {manage && <button onClick={() => setSettings(true)}>Configurações</button>}
         {manage && <button onClick={() => setCt('q')}>Contrato</button>}
         <button onClick={() => setAcc(true)}>Lista de acessórios</button>
         <button onClick={async () => { try { await navigator.clipboard.writeText(text()); say('Texto copiado'); } catch { say('Não foi possível copiar'); } }}>Copiar texto</button>
         {waLink(d.contato) && <a className="btn" href={waLink(d.contato, text())} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
-        <button disabled={!!busy} onClick={() => run('pr', () => printSheets(paper.current!, nm))}>Imprimir</button>
+        <button disabled={!!busy} onClick={() => run('pr', () => printSheets(paper.current!, nm))}>🖨️ Imprimir</button>
         <button disabled={!!busy} onClick={() => run('xl', async () => { if (await saveFile(nm + '.xlsx', await makeXlsx(d, v, cliente, o, head))) say('Excel salvo'); })}>{busy === 'xl' ? 'Gerando…' : 'Baixar Excel'}</button>
         <button className="primary" disabled={!!busy} onClick={() => run('pdf', async () => { if (await saveFile(nm + '.pdf', await makePdf(paper.current!))) say('PDF salvo'); })}>{busy === 'pdf' ? 'Gerando…' : 'Baixar PDF'}</button>
       </div>

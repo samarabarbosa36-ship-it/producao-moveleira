@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
+import { BigIcon, EasyHead } from '../easy';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { parse, saveText } from '../GcodeModal';
@@ -35,62 +36,44 @@ export default function OtherSide() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Usinar do outro lado</h1>
-          <p className="muted">Peças que já saem cortadas no plano com a face de cima pronta, mas ainda têm usinagem na outra face.</p>
-        </div>
-      </div>
-      <div className="alert warn small">
-        <b>Responsáveis:</b>{' '}
-        {responsibles.length ? responsibles.map((u) => u.name).join(', ') : 'nenhum usuário com perfil Gestor de produção cadastrado'}.
-        {' '}Entram aqui sozinhas, quando o plano é aprovado, as peças com usinagem nas faces A e B. Para mandar outra peça
-        (ex.: prateleira com rasgo de LED embaixo e suporte invisível), abra a peça no lote e use <b>Enviar para usinar do outro lado</b>.
-      </div>
-      <div className="panel stock-panel">
-      <nav className="cm-tabs stock-tabs" aria-label="Situação">
-        {[['PENDENTE', 'Pendentes'], ['FEITO', 'Feitas'], ['CANCELADO', 'Canceladas'], ['TODOS', 'Todas']].map(([k, l]) => (
-          <button key={k} type="button" className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}{k === status && !loading ? <span className="cm-tab-n">{items.length}</span> : null}</button>
+      <EasyHead icon="virar" tone="petroleo" title="Usinar do outro lado" />
+      <div className="ez-pick" style={{ marginBottom: 16 }} role="group" aria-label="Situação">
+        {[['PENDENTE', 'Falta fazer', 'virar'], ['FEITO', 'Feitas', 'feito'], ['CANCELADO', 'Canceladas', 'erro'], ['TODOS', 'Todas', 'lotes']].map(([k, l, i]) => (
+          <button key={k} type="button" className={status === k ? 'on' : ''} aria-pressed={status === k} onClick={() => setStatus(k)}><BigIcon name={i} />{l}{k === status && !loading ? ` (${items.length})` : ''}</button>
         ))}
-      </nav>
+      </div>
       <ErrorBox error={error ?? err} />
       <Loading show={loading} />
-      {!loading && items.length === 0 && <p className="muted">Nenhuma peça {status === 'PENDENTE' ? 'pendente' : 'nesta lista'}.</p>}
-      {items.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Lote</th><th>Peça</th><th className="num">Comp. × Larg. × Esp.</th><th>Material</th><th>Face</th><th>O que falta</th><th>Status</th><th>Entrou</th><th></th></tr>
-            </thead>
-            <tbody>
-              {items.map((r) => (
-                <tr key={r.id}>
-                  <td><Link to={`/lotes/${r.lot.id}`}>{r.lot.code}</Link><div className="small muted">{r.lot.client}</div></td>
-                  <td><span className="mono">{r.piece.externalId}</span> {r.piece.name}<div className="small muted">{r.piece.furnitureName}</div>{r.notes && <div className="small">📝 {r.notes}</div>}</td>
-                  <td className="num">{fmtMm(r.piece.lengthMm)} × {fmtMm(r.piece.widthMm)} × {fmtMm(r.piece.thicknessMm)}</td>
-                  <td>{r.piece.materialRaw}</td>
-                  <td>{r.face}</td>
-                  <td className="small">{[r.faceOps.holes && `${r.faceOps.holes} furo(s)`, r.faceOps.grooves && `${r.faceOps.grooves} rasgo(s)`, r.faceOps.contours && `${r.faceOps.contours} contorno(s)`].filter(Boolean).join(', ') || '—'}</td>
-                  <td>
-                    <span className={`badge ${STATUS_CLS[r.status]}`}>{STATUS[r.status]}</span>
-                    {r.doneBy && <div className="small muted">{r.doneBy.name}, {fmtDate(r.doneAt)}</div>}
-                  </td>
-                  <td className="small">{r.origin === 'manual' ? `Enviada por ${r.createdBy?.name ?? '—'}` : 'Aprovação do plano'}<div className="muted">{fmtDate(r.createdAt)}</div></td>
-                  <td>
-                    <div className="row" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
-                      <button onClick={() => setOpen(r)}>G-code</button>
-                      {handle && r.status === 'PENDENTE' && <button className="primary" onClick={() => setRow(r.id, 'FEITO')}>✓ Feito</button>}
-                      {handle && r.status === 'PENDENTE' && <button onClick={() => window.confirm('Cancelar? A peça sai da lista sem usinar o outro lado.') && setRow(r.id, 'CANCELADO')}>Cancelar</button>}
-                      {handle && r.status !== 'PENDENTE' && <button onClick={() => setRow(r.id, 'PENDENTE')}>Voltar para pendente</button>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {!loading && items.length === 0 && <div className="ez-empty">{status === 'PENDENTE' ? 'Nenhuma peça para virar agora.' : 'Nenhuma peça nesta lista.'}</div>}
+      <div className="ez-list t-petroleo">
+        {items.map((r) => (
+          <div key={r.id} className="ez-item ez-work">
+            <span className="ez-face" title={`Face ${r.face}`}>{r.face}</span>
+            <div>
+              <b>{r.piece.externalId} · {r.piece.name}</b>
+              <div className="ez-dims">{fmtMm(r.piece.lengthMm)} × {fmtMm(r.piece.widthMm)} × {fmtMm(r.piece.thicknessMm)}</div>
+              <div>{r.piece.materialRaw} · <Link to={`/lotes/${r.lot.id}`}>lote {r.lot.code}</Link>{r.lot.client && ` · ${r.lot.client}`}</div>
+              <div className="muted">
+                {[r.faceOps.holes && `${r.faceOps.holes} furo(s)`, r.faceOps.grooves && `${r.faceOps.grooves} rasgo(s)`, r.faceOps.contours && `${r.faceOps.contours} contorno(s)`].filter(Boolean).join(', ')}
+                {r.piece.furnitureName && ` · ${r.piece.furnitureName}`} · {r.origin === 'manual' ? `enviada por ${r.createdBy?.name ?? '—'}` : 'veio do plano'} em {fmtDate(r.createdAt)}
+              </div>
+              {r.notes && <div>📝 {r.notes}</div>}
+              {r.status !== 'PENDENTE' && <div><span className={`badge ${STATUS_CLS[r.status]}`}>{STATUS[r.status]}</span>{r.doneBy && <span className="muted"> {r.doneBy.name}, {fmtDate(r.doneAt)}</span>}</div>}
+            </div>
+            <div className="ez-acts">
+              <button className="ez-btn" onClick={() => setOpen(r)}><BigIcon name="maquina" />Arquivo da máquina</button>
+              {handle && r.status === 'PENDENTE' && <button className="ez-btn t-verde" onClick={() => setRow(r.id, 'FEITO')}><BigIcon name="feito" />Feito</button>}
+              {handle && r.status === 'PENDENTE' && <button className="ez-undo" onClick={() => window.confirm('Cancelar? A peça sai da lista sem usinar o outro lado.') && setRow(r.id, 'CANCELADO')}><BigIcon name="erro" />✕ Cancelar</button>}
+              {handle && r.status !== 'PENDENTE' && <button className="ez-undo" onClick={() => setRow(r.id, 'PENDENTE')}><BigIcon name="desfazer" />Falta fazer</button>}
+            </div>
+          </div>
+        ))}
       </div>
+      <details className="ez-help">
+        <summary>Como funciona e quem é o responsável</summary>
+        <p><b>Responsáveis:</b> {responsibles.length ? responsibles.map((u) => u.name).join(', ') : 'nenhum usuário com perfil Gestor de produção cadastrado'}.</p>
+        <p>Entram aqui sozinhas, quando o plano é aprovado, as peças com usinagem nas faces A e B. Para mandar outra peça (ex.: prateleira com rasgo de LED embaixo e suporte invisível), abra a peça no lote e use <b>Enviar para usinar do outro lado</b>.</p>
+      </details>
       {open && <OtherSideGcode row={open} onClose={() => setOpen(null)} />}
     </>
   );
@@ -139,7 +122,7 @@ function OtherSideGcode({ row, onClose }: { row: any; onClose: () => void }) {
       actions={
         <>
           <button className="primary" disabled={!g?.content} onClick={() => saveText(g.fileName, g.content)}>⬇ Baixar {g?.fileName ?? '.nc'}</button>
-          <button onClick={onClose}>Fechar</button>
+          <button onClick={onClose}>✕ Fechar</button>
         </>
       }
     >

@@ -152,7 +152,7 @@ export default function DinaboxProjects() {
         <p className="muted small">Marque vários projetos (ex.: os cômodos do mesmo cliente) para ver tudo o que pedir junto ou para criar um lote com todos.</p>
         {lot && (
           <Modal title="Criar lote a partir do Dinabox" onClose={() => setLot(null)}
-            actions={<><button onClick={() => setLot(null)}>Cancelar</button><button className="primary" disabled={lot.busy || !lot.code.trim()} onClick={createLot}>{lot.busy ? 'Gerando…' : 'Gerar peças e conferir'}</button></>}>
+            actions={<><button onClick={() => setLot(null)}>✕ Cancelar</button><button className="primary" disabled={lot.busy || !lot.code.trim()} onClick={createLot}>{lot.busy ? 'Gerando…' : 'Gerar peças e conferir'}</button></>}>
             <p>Projetos: <b>{(data ?? []).filter((p) => sel.includes(p.id)).map((p) => `${p.code} ${p.name}`).join(' · ')}</b></p>
             <label className="f">Número do lote<input value={lot.code} onChange={(e) => setLot({ ...lot, code: e.target.value })} autoFocus style={{ width: 140 }} /></label>
             <p className="muted small">

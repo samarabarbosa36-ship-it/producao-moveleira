@@ -54,7 +54,7 @@ export default function ApprovalDetail() {
           </div>
         </div>
         <div className="row">
-          <Link to="/aprovacoes"><button>Voltar</button></Link>
+          <Link to="/aprovacoes"><button>← Voltar</button></Link>
           <Link to={`/dinabox/${d.project.id}`}><button>Ver projeto</button></Link>
           {pending && <button onClick={() => setWa(true)}>Avisar no WhatsApp</button>}
           {pending && can('projects.approve') && <>
@@ -105,12 +105,12 @@ export default function ApprovalDetail() {
         </div>
       ))}
       {items.length === 0 && <div className="panel muted">Este projeto não tem itens comprados com cadastro (confira o cadastro de produtos).</div>}
-      {wa && <Modal title="Avisar no WhatsApp" onClose={() => setWa(false)} actions={<button onClick={() => setWa(false)}>Fechar</button>}><WhatsAppNotify approval={d} /></Modal>}
+      {wa && <Modal title="Avisar no WhatsApp" onClose={() => setWa(false)} actions={<button onClick={() => setWa(false)}>✕ Fechar</button>}><WhatsAppNotify approval={d} /></Modal>}
       {ask && (
         <Modal
           title={ask === 'approve' ? 'Aprovar o projeto' : ask === 'reject' ? 'Recusar o projeto' : 'Estornar a aprovação'}
           onClose={() => setAsk(null)}
-          actions={<><button onClick={() => setAsk(null)}>Cancelar</button><button className="primary" disabled={busy || (ask !== 'approve' && !note.trim())} onClick={() => act(ask)}>{busy ? 'Salvando…' : ask === 'approve' ? 'Aprovar e dar baixa' : ask === 'reject' ? 'Recusar' : 'Estornar'}</button></>}
+          actions={<><button onClick={() => setAsk(null)}>✕ Cancelar</button><button className="primary" disabled={busy || (ask !== 'approve' && !note.trim())} onClick={() => act(ask)}>{busy ? 'Salvando…' : ask === 'approve' ? 'Aprovar e dar baixa' : ask === 'reject' ? 'Recusar' : 'Estornar'}</button></>}
         >
           {ask === 'approve' && <p>Sai do estoque o que houver de cada item{willMiss > 0 && <> e <b style={{ color: 'var(--err)' }}>{willMiss} item(ns) ficam em falta</b></>}. O projeto fica liberado para produzir.</p>}
           {ask === 'reject' && <p>O projeto volta para quem enviou; nada sai do estoque.</p>}

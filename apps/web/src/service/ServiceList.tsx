@@ -56,7 +56,7 @@ export default function ServiceList() {
         )}
         <form onSubmit={(e) => { e.preventDefault(); setQuery(q); }} className="row" style={{ gap: 6, flex: 1 }}>
           <input style={{ flex: 1, maxWidth: 360 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por cliente, cidade, assunto ou nº" />
-          <button type="submit">Buscar</button>
+          <button type="submit">🔍 Buscar</button>
         </form>
       </div>
       <Loading show={loading && !data} />

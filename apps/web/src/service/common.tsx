@@ -72,7 +72,7 @@ export function NewCaseModal({ meta, preset, onClose }: {
   const pos = f.type === 'POS_VENDA';
   return (
     <Modal title="Abrir chamado de assistência" onClose={onClose} wide actions={<>
-      <button onClick={onClose}>Cancelar</button>
+      <button onClick={onClose}>✕ Cancelar</button>
       <button className="primary" disabled={busy} onClick={save}>Abrir chamado</button>
     </>}>
       <ErrorBox error={err} />

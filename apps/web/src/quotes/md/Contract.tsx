@@ -54,7 +54,7 @@ function Garantia({ text, pers, set, reset }: { text: string; pers: boolean; set
       </div>
       {rows.map((r, j) => (
         <div className="mdq-card" key={j}>
-          <div className="mdq-ch"><b>Item {j + 1}</b><span className="mdq-bt"><button onClick={() => put(rows.filter((_, k) => k !== j))}>Excluir</button></span></div>
+          <div className="mdq-ch"><b>Item {j + 1}</b><span className="mdq-bt"><button onClick={() => put(rows.filter((_, k) => k !== j))}>🗑️ Excluir</button></span></div>
           {[[0, 'Item'], [1, 'Garantia legal'], [2, 'Garantia contratual'], [3, 'Tempo total'], [4, 'Responsabilidade']].map(([k, l]) => (
             <label key={k} className="mdq-l">{l}<input value={r[k as number]} onChange={(e) => put(rows.map((x, i) => (i === j ? x.map((y, c) => (c === k ? e.target.value : y)) : x)))} /></label>
           ))}
@@ -112,7 +112,7 @@ export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, on
 
   const editor = mode === 'tpl' ? (
     <>
-      <div className="mdq-ctbar"><b style={{ flex: 1 }}>Contrato padrão · {head.name}</b><button onClick={onClose}>Fechar</button></div>
+      <div className="mdq-ctbar"><b style={{ flex: 1 }}>Contrato padrão · {head.name}</b><button onClick={onClose}>✕ Fechar</button></div>
       <p className="mdq-calc">Vale para todos os contratos desta empresa que não tiveram cláusulas personalizadas. A prévia ao lado usa o orçamento aberto como exemplo. Estes dados ficam guardados no sistema, não vão para o código.</p>
       <section className="mdq-sec"><h2>Título e abertura</h2><div className="mdq-g">
         <label className="mdq-l">Título do contrato<input value={T.titulo} onChange={(e) => setT({ titulo: e.target.value })} /></label>
@@ -142,7 +142,7 @@ export function Contract({ mode, d, cliente, o, head, openTpl, save, saveTpl, on
       <div className="mdq-ctbar"><b style={{ flex: 1 }}>Contrato · {cliente || 'sem cliente'}</b>
         {openTpl && <button onClick={openTpl}>Contrato padrão</button>}
         <button className="primary" disabled={busy} onClick={() => pdf()}>{busy ? 'Gerando…' : 'Baixar PDF'}</button>
-        {toPortal && <button disabled={busy} onClick={() => pdf(true)} title="O cliente assina pelo celular no portal do cliente">Mandar para assinar no portal</button>}<button onClick={onClose}>Fechar</button></div>
+        {toPortal && <button disabled={busy} onClick={() => pdf(true)} title="O cliente assina pelo celular no portal do cliente">Mandar para assinar no portal</button>}<button onClick={onClose}>✕ Fechar</button></div>
       {changed ? <p className="mdq-warn">O valor mudou desde o último PDF gerado ({fd(c.gen!.d)}: {R(c.gen!.t)}). Confira antes de reenviar.</p> : c.gen ? <p className="mdq-okm">Último PDF gerado em {fd(c.gen.d)}.</p> : null}
       {!T.emp.nome && <p className="mdq-warn">Os dados da empresa (razão social, CNPJ, representante, banco) ainda não foram preenchidos. {openTpl ? 'Abra "Contrato padrão" para preencher.' : 'Peça a quem gerencia o CRM para preencher em Contrato padrão.'}</p>}
       <section className="mdq-sec"><h2>Contratante</h2><div className="mdq-g">

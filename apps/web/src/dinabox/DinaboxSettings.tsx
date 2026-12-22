@@ -38,7 +38,7 @@ export default function DinaboxSettings() {
             placeholder={info?.hasPassword ? 'Deixe em branco para manter a senha salva' : ''} />
         </label>
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="primary" disabled={busy || !f.username.trim()} onClick={save}>Salvar</button>
+          <button className="primary" disabled={busy || !f.username.trim()} onClick={save}>💾 Salvar</button>
           <button disabled={busy || !info?.hasPassword} onClick={() => run(() => api.post('/dinabox/settings/test'), 'O Dinabox aceitou o login.')}>Testar login</button>
         </div>
         <p className="muted small">

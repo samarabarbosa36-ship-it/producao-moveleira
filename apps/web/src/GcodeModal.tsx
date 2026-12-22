@@ -91,7 +91,7 @@ export default function GcodeModal({ plan, sheetIndex, onClose }: { plan: any; s
         <>
           <button disabled={!!busyAll} onClick={downloadAll}>{busyAll ?? '🗜 Baixar todas (ZIP)'}</button>
           <button className="primary" disabled={!data?.content} onClick={() => saveText(data.fileName, data.content)}>⬇ Baixar {data?.fileName ?? '.nc'}</button>
-          <button onClick={onClose}>Fechar</button>
+          <button onClick={onClose}>✕ Fechar</button>
         </>
       }
     >

@@ -121,3 +121,61 @@
   .ez-toast { bottom: 76px; }
 }
 @media print { .ez-back { display: none; } }
+
+/* Busca e cartões das telas da fábrica */
+.ez-stages.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ez-find { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; margin: 16px 0; }
+.ez-find > input { flex: 0 1 420px; font-size: calc(18px * var(--fs)); padding: 12px 16px; border-radius: 12px; }
+.ez-find .row { align-items: center; gap: 8px; }
+a.ez-lot { color: var(--text); }
+a.ez-lot:hover { text-decoration: none; }
+a.ez-lot .ez-lot-n { font-size: calc(22px * var(--fs)); overflow-wrap: anywhere; }
+.ez-lot-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ez-lot-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: auto; }
+.ez-lot-acts .ez-btn { padding: 8px; font-size: calc(17px * var(--fs)); }
+.ez-lot.avaria { border-color: #a855f7; }
+.ez-ask { font-size: calc(19px * var(--fs)) !important; font-weight: 700; color: var(--text) !important; }
+.reason-grid button { font-size: calc(17px * var(--fs)); padding: 16px 10px; }
+.reason-grid button.on, .reason-grid button.on:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; }
+.ez-work { flex-wrap: wrap; padding: 16px; }
+.ez-work > div:nth-child(2) { flex: 1 1 260px; }
+.ez-work b { font-size: calc(20px * var(--fs)); }
+.ez-face { width: calc(58px * var(--fs)); height: calc(58px * var(--fs)); border-radius: 14px; background: var(--t); color: #fff; display: grid; place-items: center; font-size: calc(32px * var(--fs)); font-weight: 800; }
+.ez-dims { font-size: calc(19px * var(--fs)); font-variant-numeric: tabular-nums; }
+.ez-acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.ez-help { margin-top: 18px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.ez-help summary { cursor: pointer; font-weight: 700; }
+
+/* ---------- Todas as telas: botões, menu, abas e quadros mais fáceis de achar ---------- */
+/* Só regras de elemento (sem classe) aqui: desenhos, editores e botões com estilo próprio continuam como estão. */
+button, a.btn, a.button { font-weight: 600; border-width: 2px; border-radius: 10px; }
+button { padding: 9px 16px; }
+a.btn, a.button { padding: 9px 16px; font-weight: 700; }
+button.primary, a.btn.primary, a.button.primary { font-weight: 800; font-size: calc(15.5px * var(--fs)); background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 3px 0 rgba(0,0,0,.22); }
+button.primary:active:not(:disabled), a.btn.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.22); }
+button.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; font-weight: 700; }
+button.danger:hover:not(:disabled) { background: #991b1b; border-color: #991b1b; }
+button.link { border: 0; padding: 0; text-decoration: underline; }
+td button, td a.btn { white-space: nowrap; }
+button.small, .btn.small, a.btn.small, button.small-btn { padding: 7px 12px; font-size: calc(13.5px * var(--fs)); }
+.modal .actions button { min-height: calc(46px * var(--fs)); padding: 8px 22px; }
+.page-head h1 { font-size: calc(26px * var(--fs)); }
+input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; accent-color: var(--accent); vertical-align: middle; }
+.badge { font-weight: 700; }
+
+@media (min-width: 901px) {
+  .app-shell .sidebar nav { gap: 4px; }
+  .app-shell .sidebar nav a { padding-top: 9px; padding-bottom: 9px; font-weight: 600; border-radius: 12px; }
+  .app-shell .sidebar nav a.active { background: var(--accent); color: #fff; box-shadow: none; }
+  .app-shell .sidebar nav a .nav-ico { width: 30px; font-size: calc(21px * var(--fs)); }
+}
+.stock-tabs, .lot-tabs { gap: 8px; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
+.stock-tabs button, .lot-tabs button { border: 2px solid var(--dk-bd-cbd5e1, #cbd5e1); border-radius: 10px; padding: 9px 16px; font-weight: 700; background: var(--panel); }
+.stock-tabs button.on, .stock-tabs button.on:hover:not(:disabled), .lot-tabs button.on, .lot-tabs button.on:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ov-kpi { border-width: 2px; border-left-width: 8px; border-radius: 14px; }
+.ov-kpi-v { font-size: calc(28px * var(--fs)); font-weight: 800; }
+.ov-kpi-l { font-size: calc(14.5px * var(--fs)); font-weight: 700; }
+.ov-kpi.err { background: var(--err-soft); border-color: var(--err); }
+.ov-kpi.warn { background: var(--warn-soft); border-color: #f59e0b; }
+.ov-kpi.on { outline-width: 4px; }
+@media (max-width: 640px) { .ez-acts { width: 100%; } .ez-acts .ez-btn { flex: 1; } }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
+import { BigFeedback, BigIcon } from '../easy';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { beep } from '../production/Scan';
@@ -38,10 +39,11 @@ const printLabels = (q: string) => window.open(`/etiquetas/imprimir?tipo=VOLUME&
 
 export default function PackingProject() {
   const { id } = useParams();
+  const [params] = useSearchParams();
   const { can } = useAuth();
   const edit = can('production.pack');
   const { data, error, loading, reload } = useLoad<View>(() => api.get(`/packing/projects/${id}`), [id]);
-  const [tab, setTab] = useState<'embalar' | 'carregar'>('embalar');
+  const [tab, setTab] = useState<'embalar' | 'carregar'>(params.get('fazer') === 'carregar' ? 'carregar' : 'embalar');
   const [sel, setSel] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [fb, setFb] = useState<Fb | null>(null);
@@ -117,7 +119,7 @@ export default function PackingProject() {
     <div>
       <div className="spread">
         <div>
-          <div className="muted small"><Link to="/embalagem">Embalagem e carregamento</Link> ›</div>
+          <Link className="ez-back" to={tab === 'carregar' ? '/embalagem?fazer=carregar' : '/embalagem'}><BigIcon name="voltar" />← Voltar</Link>
           <h1 style={{ margin: '2px 0' }}>{data.project.code} {data.project.name}</h1>
           <div className="muted">{data.project.client}</div>
         </div>
@@ -135,10 +137,10 @@ export default function PackingProject() {
         <div className="kpi"><div className="muted small">Peso total</div><b>{fmtKg(data.weightKg)}</b></div>
         <div className="kpi"><div className="muted small">Falta embalar</div><b>{data.fromDinabox ? `${left.length} item(ns)` : '—'}</b></div>
       </div>
-      <div className="tabs">
-        <button className={tab === 'embalar' ? 'on' : ''} onClick={() => { setTab('embalar'); setFb(null); }}>Embalar</button>
-        <button className={tab === 'carregar' ? 'on' : ''} onClick={() => { setTab('carregar'); setFb(null); }}>Carregamento</button>
-      </div>
+      <nav className="ez-stages two" aria-label="O que fazer">
+        <button type="button" className={`ez-stage t-marrom${tab === 'embalar' ? ' on' : ''}`} aria-pressed={tab === 'embalar'} onClick={() => { setTab('embalar'); setFb(null); }}><BigIcon name="embalar" />Embalar</button>
+        <button type="button" className={`ez-stage t-chumbo${tab === 'carregar' ? ' on' : ''}`} aria-pressed={tab === 'carregar'} onClick={() => { setTab('carregar'); setFb(null); }}><BigIcon name="carregar" />Carregar</button>
+      </nav>
       <ErrorBox error={err} />
 
       {tab === 'carregar' ? (
@@ -147,7 +149,7 @@ export default function PackingProject() {
             <label className="f">Bipe a etiqueta do volume
               <input ref={input} className="scan-input" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && scan()} disabled={!edit} autoComplete="off" placeholder="V000123" />
             </label>
-            {fb && <div className={`scan-fb ${fb.kind}`}><div className="scan-fb-title">{fb.kind === 'ok' ? '✓ ' : fb.kind === 'err' ? '✕ ' : '! '}{fb.title}</div>{fb.detail && <div>{fb.detail}</div>}</div>}
+            {fb && <BigFeedback fb={fb} />}
             <div className="stage-bar" style={{ marginTop: 14 }}>
               <div className="spread"><b>Carregados</b><span>{shipped} de {volumes.length}</span></div>
               <div className="bar"><div style={{ width: `${volumes.length ? (shipped / volumes.length) * 100 : 0}%` }} className={shipped === volumes.length && shipped ? 'done' : ''} /></div>
@@ -183,7 +185,7 @@ export default function PackingProject() {
               {edit && (
                 <span className="row" style={{ gap: 4 }}>
                   <input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="descrição (opcional)" style={{ width: 170 }} />
-                  <button className="primary" disabled={busy} onClick={() => run(async () => { const v = await api.post<Volume>(`/packing/projects/${id}/volumes`, { description: newDesc || null }); setSel(v.id); setNewDesc(''); setFb(null); })}>+ Novo volume</button>
+                  <button className="ez-btn t-marrom" disabled={busy} onClick={() => run(async () => { const v = await api.post<Volume>(`/packing/projects/${id}/volumes`, { description: newDesc || null }); setSel(v.id); setNewDesc(''); setFb(null); })}>+ Novo volume</button>
                 </span>
               )}
             </div>
@@ -201,7 +203,7 @@ export default function PackingProject() {
                     <label className="f" style={{ marginTop: 10 }}>Bipe a etiqueta da peça ou do módulo
                       <input ref={input} className="scan-input" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && scan()} autoComplete="off" placeholder="peça ou módulo" />
                     </label>
-                    {fb && <div className={`scan-fb ${fb.kind}`}><div className="scan-fb-title">{fb.kind === 'ok' ? '✓ ' : fb.kind === 'err' ? '✕ ' : '! '}{fb.title}</div>{fb.detail && <div>{fb.detail}</div>}</div>}
+                    {fb && <BigFeedback fb={fb} />}
                   </>
                 )}
                 <table style={{ marginTop: 10 }}>
@@ -228,7 +230,7 @@ export default function PackingProject() {
                 <div className="row" style={{ marginTop: 14 }}>
                   {vol.status === 'ABERTO' && edit && (
                     <>
-                      <button className="primary" disabled={!vol.items.length || busy} onClick={() => run(async () => { await api.post(`/packing/volumes/${vol.id}/close`); printLabels(`ids=${vol.id}`); })}>Fechar volume e imprimir etiqueta</button>
+                      <button className="ez-btn t-verde" disabled={!vol.items.length || busy} onClick={() => run(async () => { await api.post(`/packing/volumes/${vol.id}/close`); printLabels(`ids=${vol.id}`); })}><BigIcon name="feito" />Fechar volume e imprimir etiqueta</button>
                       {!vol.items.length && <button className="link" onClick={() => run(async () => { await api.del(`/packing/volumes/${vol.id}`); setSel(null); })}>excluir volume vazio</button>}
                     </>
                   )}

@@ -110,7 +110,7 @@ export function AddDocModal({ cardId, onClose, onDone, preset }: { cardId: strin
     }
   }
   return (
-    <Modal title="Documento para o portal do cliente" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || !f.title.trim() || (!preset && !file)} onClick={send}>{busy ? 'Enviando…' : 'Mandar ao portal'}</button></>}>
+    <Modal title="Documento para o portal do cliente" onClose={onClose} actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy || !f.title.trim() || (!preset && !file)} onClick={send}>{busy ? 'Enviando…' : 'Mandar ao portal'}</button></>}>
       <ErrorBox error={err} />
       <label className="f">Título que o cliente vê<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ex.: Projeto executivo da cozinha" /></label>
       <label className="f">Tipo
@@ -128,7 +128,7 @@ function ProofModal({ cardId, doc, onClose }: { cardId: string; doc: PDoc; onClo
   const [img, setImg] = useState<string | null>(null);
   useEffect(() => { api.fileLink(`/portal/cartao/${cardId}/documentos/${doc.id}/assinatura`).then(setImg).catch(() => setImg(null)); }, [cardId, doc.id]);
   return (
-    <Modal title={`Comprovante de assinatura · ${doc.title}`} onClose={onClose} actions={<><button onClick={() => window.print()}>Imprimir</button><button onClick={onClose}>Fechar</button></>}>
+    <Modal title={`Comprovante de assinatura · ${doc.title}`} onClose={onClose} actions={<><button onClick={() => window.print()}>🖨️ Imprimir</button><button onClick={onClose}>✕ Fechar</button></>}>
       <table className="tbl"><tbody>
         <tr><th>Documento</th><td>{doc.title} ({doc.fileName})</td></tr>
         <tr><th>Assinado por</th><td>{doc.signerName} · {doc.signerDoc}</td></tr>

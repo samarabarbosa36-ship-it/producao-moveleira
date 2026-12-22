@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
+import { BigIcon, EasyHead } from '../easy';
 import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 
@@ -31,7 +32,7 @@ function NewOffcut({ materials, onClose, onSaved }: { materials: any[]; onClose:
   );
   return (
     <Modal title="Cadastrar retalho" onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy} onClick={save}>Cadastrar</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy} onClick={save}>✓ Cadastrar</button></>}>
       <ErrorBox error={err} />
       <label className="f">Material
         <select value={f.materialId} onChange={(e) => setF({ ...f, materialId: e.target.value })}>
@@ -68,7 +69,7 @@ function EditOffcut({ offcut, onClose, onSaved }: { offcut: any; onClose: () => 
   };
   return (
     <Modal title={`Retalho ${offcut.code}`} onClose={onClose}
-      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" onClick={save}>Salvar</button></>}>
+      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
       <ErrorBox error={err} />
       <p className="small">{offcut.material.code} · {offcut.material.name}{offcut.sourceLotCode && <> · veio do lote {offcut.sourceLotCode}, chapa {offcut.sourceSheet}</>}</p>
       <div className="row">
@@ -151,17 +152,13 @@ export default function Offcuts() {
         </table>
       </div>
       <div className="no-print">
-      <div className="page-head">
-        <div>
-          <h1>Retalhos</h1>
-          <p className="muted">Sobras de chapa guardadas. Entram sozinhas quando um plano de corte é aprovado; o plano usa os disponíveis quando você marca "Usar retalhos do estoque".</p>
-        </div>
-        <div className="row">
-          <button disabled={!rows.length} onClick={exportCsv}>Exportar planilha</button>
-          <button disabled={!rows.length} onClick={() => window.print()}>Imprimir lista</button>
-          <button disabled={!sel.size} onClick={printSel}>🏷 Etiquetas ({sel.size})</button>
-          {manage && <button className="primary" onClick={() => setCreating(true)}>Cadastrar retalho</button>}
-        </div>
+      <EasyHead icon="retalho" tone="oliva" title="Retalhos">
+        {manage && <button className="ez-btn t-oliva" onClick={() => setCreating(true)}><BigIcon name="retalho" />Cadastrar retalho</button>}
+      </EasyHead>
+      <div className="ez-pick" style={{ marginBottom: 16 }}>
+        <button disabled={!sel.size} title="Marque os retalhos na lista" onClick={printSel}>🏷️ Etiquetas ({sel.size})</button>
+        <button disabled={!rows.length} onClick={() => window.print()}>🖨️ Imprimir lista</button>
+        <button disabled={!rows.length} onClick={exportCsv}>📊 Planilha</button>
       </div>
       {list.data && (
         <div className="ov-kpis stock-kpi-row">
@@ -217,7 +214,7 @@ export default function Offcuts() {
                       {o.sourcePlan ? <Link to={`/lotes/${o.sourcePlan.lotId}/plano`}>Lote {o.sourceLotCode} · chapa {o.sourceSheet}</Link> : <span className="muted">manual</span>}
                     </td>
                     <td className="small">{new Date(o.createdAt).toLocaleDateString('pt-BR')}<div className="muted">{o.createdBy.name}</div></td>
-                    <td>{manage && <button className="link" onClick={() => setEditing(o)}>Editar</button>}</td>
+                    <td>{manage && <button onClick={() => setEditing(o)}>✏️ Editar</button>}</td>
                   </tr>
                 ))}
                 {rows.length === 0 && <tr><td colSpan={10} className="muted">Nenhum retalho. As sobras acima do mínimo entram aqui quando um plano de corte é aprovado.</td></tr>}

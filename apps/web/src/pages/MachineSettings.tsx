@@ -133,6 +133,7 @@ const GCODE: [string, string, number][] = [
   ['grooveFeed', 'Avanço do rasgo', 12000],
   ['rampLengthMm', 'Comprimento da rampa (mm)', 50],
   ['toolCutLengthMm', 'Comprimento de corte da fresa fina, até 7 mm (mm). Material mais grosso não gera G-code. Se o nome da ferramenta tiver a medida (ex.: 6x20), vale a do nome', 20],
+  ['skinAll', 'Chapa toda em duas passadas, para nenhum pedaço se soltar com a fresa cortando fundo (1 = sim, 0 = só as peças pequenas, como o Lacut)', 1],
   ['commonCut', 'Corte único na linha entre peças vizinhas (1 = sim, 0 = não)', 1],
   ['leftoverCut', 'Cortar toda a sobra em retângulos, sem L (1 = sim, 0 = só os retalhos do plano)', 1],
   ['optimizeOrder', 'Ordem de corte otimizada, menos deslocamento no ar (1 = sim, 0 = não). Ligue só depois de conferir a simulação e o Simulate', 0],

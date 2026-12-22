@@ -32,6 +32,12 @@
  * no canto que sobra. Esse contorno não é repetido na "Usinagem linha".
  * Diferença conhecida: em curvas o Lacut mede a rampa de outro jeito (às vezes mais curta ou mais longa que 50 mm);
  * aqui a rampa é sempre de 50 mm. O caminho cortado é o mesmo.
+ *
+ * Proteção da fresa (22/12, quebrou a fresa de 6 mm na fábrica): nos 1229 .nc do Lacut a fresa nunca desce num corte
+ * passante com menos de 35 mm de rampa. O corte único deixava pedaços de linha menores que a rampa e a fresa descia
+ * quase reta neles. Agora a rampa vai e volta no pedaço até somar os 50 mm; fresa fina no desenho de usinagem também
+ * desce em rampa; material mais grosso que o corte da fresa não gera arquivo; e a conferência final recusa o arquivo
+ * se sobrar descida íngreme ou movimento rápido abaixo do topo da chapa.
  */
 
 import { pieceShape, polyDistance, turnPoint } from './shape';
@@ -78,6 +84,9 @@ export interface GcodeSettings extends CavaSettings {
   // 1 = além dos retalhos do plano, o resto da sobra também sai em retângulos (sem L), cada um no tamanho de uma
   // peça que não é pequena (regra acima), para não soltar pedacinho. 0 = só os retalhos do plano.
   leftoverCut: number;
+  // Comprimento de corte da fresa fina (até 7 mm) quando o nome dela não diz ("Fresa 6x20mm" = 20). Material mais
+  // grosso que isso não é cortado: o corpo da fresa encostaria no material e ela quebraria.
+  toolCutLengthMm: number;
 }
 
 export const LACUT_DEFAULTS: GcodeSettings = {
@@ -104,6 +113,7 @@ export const LACUT_DEFAULTS: GcodeSettings = {
   commonCut: 1,
   optimizeOrder: 0,
   leftoverCut: 1,
+  toolCutLengthMm: 20,
   ...CAVA_DEFAULTS,
 };
 
@@ -154,6 +164,8 @@ export interface GcodeSheet {
   /** Tamanho da chapa (comprimento × largura): para cortar o resto da sobra em retângulos (leftoverCut). */
   lengthMm?: number;
   widthMm?: number;
+  /** Espessura do material cadastrado: se for maior que a das peças, a altura de aproximação respeita a chapa. */
+  thicknessMm?: number;
 }
 
 export interface GcodeMachine {
@@ -241,13 +253,28 @@ interface Loop {
   redo: Pt[]; // depois de start até P0
 }
 
+const MIN_RAMP_RATIO = 2.5; // mm andando por mm descendo, no mínimo (Lacut: 50 para 16,2)
+const THIN_TOOL_MM = 7; // fresas até este diâmetro quebram fácil: rampa sempre e limite de espessura
+const isAngled = (t?: GcodeTool | null) => !!t && (t.shape === 'V_BIT' || t.shape === 'CHANFRO');
+const isThin = (t: GcodeTool) => t.diameterMm <= THIN_TOOL_MM + EPS && !isAngled(t) && t.type !== 'BROCA' && t.shape !== 'BROCA';
+
+/** Quanto a ferramenta corta de fundo: o do nome ("Fresa 6x20mm" = 20); fresa fina sem isso no nome, o da configuração. */
+export function toolCutLength(t: GcodeTool, s: GcodeSettings): number {
+  const m = /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)/i.exec(t.name);
+  if (m && Math.abs(Number(m[1].replace(',', '.')) - t.diameterMm) < 0.2) return Number(m[2].replace(',', '.'));
+  return isThin(t) ? s.toolCutLengthMm : Infinity;
+}
+
 /** Prepara a volta como o Lacut: rampa no fim do contorno, volta completa, repasse do trecho da rampa. */
 function makeLoop(path: Pt[], rampLen: number): Loop {
   const clean: Pt[] = [path[0]];
   for (const p of path.slice(1)) if (!same(p, clean[clean.length - 1])) clean.push(p);
   const total = pathLength(clean);
   if (total <= rampLen + EPS) {
-    return { path: clean, start: clean[0], ramp: clean.slice(1), body: clean.slice(1), redo: [] };
+    // Volta menor que a rampa: desce dando quantas voltas forem precisas (uma só ficaria íngreme).
+    const laps = total < EPS ? 1 : Math.max(1, Math.ceil((rampLen - EPS) / total));
+    const ramp = Array.from({ length: laps }, () => clean.slice(1)).flat();
+    return { path: clean, start: clean[0], ramp, body: clean.slice(1), redo: [] };
   }
   const { index, point } = splitAt(clean, total - rampLen);
   const before = clean.slice(1, index);
@@ -285,6 +312,14 @@ function cutLoop(w: Writer, loop: Loop, zApproach: number, zCut: number, feed: n
  */
 function openRamp(path: Pt[], rampLen: number): { start: Pt; ramp: Pt[] } {
   const total = pathLength(path);
+  if (total > EPS && total < rampLen - EPS) {
+    // Caminho menor que a rampa: vai e volta nele, descendo aos poucos, até somar a rampa; termina no começo.
+    const back = [...path].reverse();
+    const n = Math.ceil((rampLen - EPS) / total);
+    const ramp: Pt[] = [];
+    for (let k = n; k >= 1; k--) ramp.push(...(k % 2 ? back : path).slice(1));
+    return { start: n % 2 ? back[0] : path[0], ramp };
+  }
   const { index, point } = splitAt(path, Math.min(rampLen, total));
   const back = path.slice(0, index).reverse(); // do vértice anterior ao ponto da rampa até o começo
   return { start: point, ramp: same(back[0], point) ? back.slice(1) : back };
@@ -534,9 +569,8 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
   }
   if (router && sheet.marginMm + EPS < r) errors.push(`O refilo do plano (${sheet.marginMm} mm) é menor que o raio da fresa.`);
   if (router && !router.rpm) errors.push(`A fresa "${router.name}" está sem rotação (RPM) cadastrada.`);
-  const angled = (t?: GcodeTool | null) => !!t && (t.shape === 'V_BIT' || t.shape === 'CHANFRO');
-  if (angled(router)) errors.push(`A fresa padrão de Corte é "${router!.name}" (V-Bit/Chanfro, T${router!.number}): ela cortaria as peças em ângulo. Em Máquina e ferramentas, marque uma fresa reta como padrão de Corte.`);
-  if (angled(machine.contourTool)) errors.push(`A fresa padrão de Contorno é "${machine.contourTool!.name}" (V-Bit/Chanfro, T${machine.contourTool!.number}): ela cortaria os recortes em ângulo. Em Máquina e ferramentas, marque uma fresa reta como padrão de Contorno.`);
+  if (isAngled(router)) errors.push(`A fresa padrão de Corte é "${router!.name}" (V-Bit/Chanfro, T${router!.number}): ela cortaria as peças em ângulo. Em Máquina e ferramentas, marque uma fresa reta como padrão de Corte.`);
+  if (isAngled(machine.contourTool)) errors.push(`A fresa padrão de Contorno é "${machine.contourTool!.name}" (V-Bit/Chanfro, T${machine.contourTool!.number}): ela cortaria os recortes em ângulo. Em Máquina e ferramentas, marque uma fresa reta como padrão de Contorno.`);
 
   const holes: Hole[] = [];
   const grooves: Groove[] = [];
@@ -895,6 +929,37 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
 
   if (sideHoles) warnings.push(`${sideHoles} furo(s) de lateral (faces C a F) não são feitos na CNC, como no Lacut.`);
 
+  // Fresa não corta mais fundo que o comprimento de corte dela.
+  const sheetT = Math.max(...sheet.placements.map((p) => p.thicknessMm), 0);
+  const checkDepth = (tl: GcodeTool | null | undefined, depth: number, what: string) => {
+    if (!tl) return;
+    const max = toolCutLength(tl, s);
+    if (depth > max + EPS) errors.push(`${what}: ${diamLabel(depth)} mm de fundo com "${tl.name}" (T${tl.number}), que corta até ${diamLabel(max)} mm; ela quebraria. Corte de outro jeito ou, se a fresa for mais comprida, acerte o comprimento de corte em Máquina e ferramentas.`);
+  };
+  if (rects.length) checkDepth(router, sheetT, 'Corte das peças');
+  for (const c of lines) checkDepth(c.tool ?? contourTool, Math.min(sheetT, sheetT - c.z), 'Contorno');
+  for (const g of grooves) checkDepth(g.tool ?? router, sheetT - g.z, 'Rasgo');
+  for (const j of camJobs) {
+    const tl = (machine.tools ?? []).find((t) => t.id === j.res.tool!.id);
+    const zs = j.passes.map((p) => p.z);
+    if (!tl) continue;
+    checkDepth(tl, Math.min(sheetT, sheetT - Math.min(...zs)), `${j.label}, ${j.res.toolpath.name}`);
+    const step = Math.max(...zs.map((z, i) => (i ? zs[i - 1] : sheetT) - z));
+    if (isThin(tl) && j.res.toolpath.type !== 'furo' && step > 3 * tl.diameterMm) {
+      warnings.push(`${j.label}: ${j.res.toolpath.name} tira ${diamLabel(step)} mm por passada com a fresa de ${tl.diameterMm} mm; é muito para ela e pode quebrar. Aumente as passadas.`);
+    }
+  }
+  if (sheet.thicknessMm && sheet.thicknessMm > sheetT + 0.5) {
+    warnings.push(`O material está cadastrado com ${sheet.thicknessMm} mm e as peças com ${sheetT} mm. Confira a espessura da chapa antes de cortar.`);
+  }
+  // Rampa nunca mais íngreme que o mínimo, mesmo com valor pequeno na configuração.
+  const topZ = Math.max(sheetT, sheet.thicknessMm ?? 0) + s.approachAboveMm;
+  s = {
+    ...s,
+    rampLengthMm: Math.max(s.rampLengthMm, MIN_RAMP_RATIO * (topZ - s.cutZ)),
+    grooveRampLengthMm: Math.max(s.grooveRampLengthMm, ...grooves.map((g) => MIN_RAMP_RATIO * (topZ - g.z))),
+  };
+
   const w = new Writer();
   w.raw('%');
   let tool: number | null = null;
@@ -913,7 +978,7 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
   };
 
   // Aproximação: espessura + 1 (Lacut: Z16 na chapa de 15).
-  const zApproachAll = Math.max(...sheet.placements.map((p) => p.thicknessMm), 0) + s.approachAboveMm;
+  const zApproachAll = topZ;
 
   // 1) Furação: brocas maiores primeiro; furo mais próximo primeiro.
   // Furo com ferramenta escolhida no editor sai num bloco próprio daquela ferramenta.
@@ -1050,15 +1115,21 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
         let up = true; // na altura segura
         for (const pass of j.passes) {
           for (const path of pass.paths) {
+            // Fresa fina desce em rampa pelo próprio caminho; as outras mergulham, como no Aspire.
+            const thin = isThin(full) && pathLength(path) > EPS;
+            const closed = path.length > 2 && same(path[0], path[path.length - 1]);
+            const entry = !thin ? null : closed ? makeLoop(path, s.rampLengthMm) : openRamp(path, s.rampLengthMm);
+            const at = entry ? entry.start : path[0];
             if (up) {
-              w.move(0, { x: path[0][0], y: path[0][1], z: s.safeZ });
+              w.move(0, { x: at[0], y: at[1], z: s.safeZ });
               w.move(0, { z: zApproachAll });
             } else {
               // Dentro do mesmo percurso: sobe só até a aproximação para ir ao começo da próxima volta.
               w.move(0, { z: zApproachAll });
-              w.move(0, { x: path[0][0], y: path[0][1] });
+              w.move(0, { x: at[0], y: at[1] });
             }
-            w.move(1, { z: pass.z }, plunge);
+            if (entry) rampDown(w, entry.start, entry.ramp, zApproachAll, pass.z, { ...s, rampFeed: plunge });
+            else w.move(1, { z: pass.z }, plunge);
             for (const p of path.slice(1)) w.move(1, { x: p[0], y: p[1] }, feed);
             up = false;
           }
@@ -1179,6 +1250,8 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
         stats.commonLines++; // grupos de peças com corte único
         stats.commonPieces += g.filter((i) => !offRects.includes(plain[i])).length;
         for (const path of coverPaths(gsegs, w.pos())) {
+          // Pedacinho menor que 1 mm: as linhas que chegam nas duas pontas já tiram esse material.
+          if (pathLength(path) < 1) continue;
           const closed = path.length > 2 && same(path[0], path[path.length - 1]);
           if (closed) {
             const loop = makeLoop(path, s.rampLengthMm);
@@ -1213,7 +1286,33 @@ function generateOnce(sheet: GcodeSheet, machine: GcodeMachine, s: GcodeSettings
     if (Y !== undefined && (Y < -EPS || Y > machine.axisYMm + EPS)) errors.push(`Linha "${line}" sai da mesa em Y (0 a ${machine.axisYMm}).`);
     if (Z !== undefined && Z < lowest - EPS) errors.push(`Linha "${line}" desce abaixo de Z${fmt(lowest)}.`);
   }
+  errors.push(...steepEntries(w.lines, sheetT));
   return { lines: w.lines, errors: [...new Set(errors)].slice(0, 50), warnings, stats };
+}
+
+/**
+ * Trava final, lendo o arquivo pronto: nos blocos de corte de peça e de contorno a fresa só pode descer em rampa, e
+ * nenhum movimento rápido anda em X/Y abaixo do topo da peça.
+ */
+export function steepEntries(lines: string[], topMm: number): string[] {
+  const { moves, summary } = simulateGcode(lines);
+  const out: string[] = [];
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i];
+    const walks = Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]) > 1e-3;
+    if (m.f === null) {
+      if (i > 0 && walks && Math.min(m.a[2], m.b[2]) < topMm - EPS) out.push(`Linha ${m.line}: movimento rápido (G0) com a ferramenta abaixo do topo da chapa.`);
+      continue;
+    }
+    if (m.k !== 'entry' || !/^(Corte|Usinagem linha)/.test(summary.blocks[m.blk]?.name ?? '')) continue;
+    let xy = 0;
+    let j = i;
+    for (; j < moves.length && moves[j].k === 'entry'; j++) xy += Math.hypot(moves[j].b[0] - moves[j].a[0], moves[j].b[1] - moves[j].a[1]);
+    const down = m.a[2] - moves[j - 1].b[2];
+    if (xy < 2 * down) out.push(`Linha ${m.line}: a fresa desceria ${diamLabel(down)} mm quase reta (rampa de ${diamLabel(xy)} mm); ela quebraria.`);
+    i = j - 1;
+  }
+  return out;
 }
 
 /** Nome do arquivo no padrão do Lacut ("0001_POENTE 15MM.nc"), com o lote na frente para não misturar lotes. */

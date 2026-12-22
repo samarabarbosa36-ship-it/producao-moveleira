@@ -693,6 +693,7 @@ export class CutPlansService {
         offcuts: Array.isArray(sheet.offcuts) ? (sheet.offcuts as unknown as Rect[]) : [],
         lengthMm: Number(sheet.lengthMm),
         widthMm: Number(sheet.widthMm),
+        thicknessMm: Number(sheet.material.thicknessMm) || undefined,
       },
       gm,
       settings,

@@ -743,6 +743,7 @@ export class BoardService {
       await tx.client.updateMany({ where: { sellerId: fromId }, data: { sellerId: intoId } });
       await tx.deal.updateMany({ where: { sellerId: fromId }, data: { sellerId: intoId } });
       await tx.serviceCase.updateMany({ where: { responsibleId: fromId }, data: { responsibleId: intoId } });
+      await tx.shopToolUse.updateMany({ where: { memberId: fromId }, data: { memberId: intoId, personName: into.name } });
       for (const ev of await tx.scheduleEvent.findMany({ where: { memberIds: { has: fromId } }, select: { id: true, memberIds: true } })) {
         await tx.scheduleEvent.update({ where: { id: ev.id }, data: { memberIds: [...new Set(ev.memberIds.map((m) => (m === fromId ? intoId : m)))] } });
       }

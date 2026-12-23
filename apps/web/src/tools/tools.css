@@ -1,0 +1,48 @@
+/* Estoque › Ferramentas: um cartão por ferramenta, com a cor da situação. */
+.sht-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(230px * var(--fs)), 1fr)); gap: 14px; }
+.sht { --s: var(--border); display: flex; flex-direction: column; background: var(--panel); border: 2px solid var(--s); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); }
+.sht.LIVRE { --s: #16a34a; } .sht.USANDO { --s: #2563eb; } .sht.MANUTENCAO { --s: #f59e0b; } .sht.late { --s: #dc2626; }
+.sht-st { background: var(--s); color: #fff; font-weight: 800; padding: 5px 12px; font-size: calc(13.5px * var(--fs)); display: flex; justify-content: space-between; gap: 8px; }
+.sht.MANUTENCAO .sht-st { color: #1f1600; }
+.sht.BAIXA .sht-st { background: #64748b; }
+.main button.sht-open { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; }
+.main button.sht-open:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.sht-pic { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 10; background: var(--bg); overflow: hidden; font-size: 52px; color: var(--muted); }
+.sht-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sht-b { padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+.sht-n { font-weight: 800; font-size: calc(16px * var(--fs)); line-height: 1.2; overflow-wrap: anywhere; }
+.sht-who { font-weight: 700; font-size: calc(15px * var(--fs)); overflow-wrap: anywhere; }
+.sht-acts { margin-top: auto; padding: 0 12px 12px; display: flex; gap: 8px; }
+.sht-acts > * { flex: 1; }
+.main .sht-acts .ez-btn { min-height: calc(44px * var(--fs)); padding: 6px 10px; font-size: calc(15.5px * var(--fs)); }
+.sht-who-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.sht-who-row button.on, .sht-who-row button.on:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sht-list { display: flex; flex-direction: column; gap: 8px; }
+.sht-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.sht-line > .sht-line-t { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.sht-line .sht-pic { width: 56px; height: 56px; aspect-ratio: auto; border-radius: 10px; font-size: 26px; flex: none; }
+.sht-pos { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--accent); color: #fff; flex: none; }
+.sht-person { margin-bottom: 16px; }
+.sht-person h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: calc(17px * var(--fs)); }
+.sht-top { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.sht-top .sht-pic { width: 200px; border-radius: 12px; flex: none; }
+.sht-top > div:last-child { flex: 1 1 200px; min-width: 0; }
+.sht-sec { margin-top: 16px; }
+.sht-sec h3 { margin: 0 0 8px; }
+.sht-opts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.sht-next { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 12px; border-radius: 12px; background: var(--ok-soft); border: 2px solid var(--ok); }
+.sht-next > span { flex: 1 1 200px; font-weight: 700; }
+.sht-form { display: flex; flex-direction: column; gap: 12px; }
+.sht-form .sht-pic { width: 160px; border-radius: 12px; }
+.sht-photo { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .sht-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sht { border-radius: 12px; }
+  .sht-st { padding: 3px 8px; font-size: calc(12.5px * var(--fs)); }
+  .sht-b { padding: 8px; }
+  .sht-n, .sht-who { font-size: calc(14px * var(--fs)); }
+  .sht-acts { padding: 0 8px 8px; flex-direction: column; gap: 6px; }
+  .main .sht-acts .ez-btn { min-height: 40px; font-size: calc(14px * var(--fs)); }
+  .sht-top .sht-pic { width: 110px; }
+}
+.sht-form input:not([type=checkbox]):not([type=file]), .sht-form select, .sht-form textarea { width: 100%; }

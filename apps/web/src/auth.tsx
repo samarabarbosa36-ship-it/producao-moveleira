@@ -1,6 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { pushOnLogout } from './push';
-import { api, getToken, setToken } from './api';
+import { api, ApiError, getToken, setToken } from './api';
 
 export interface Me {
   id: string;
@@ -44,8 +44,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const m = await api.get<Me>('/auth/me');
       if (!m.mustChangePassword) typed.current = '';
       setMe(m);
-    } catch {
-      setMe(null);
+    } catch (e) {
+      // Só volta para o login se a sessão acabou (401); internet caindo não tira quem já entrou.
+      if (e instanceof ApiError && e.status === 401) setMe(null);
     } finally {
       setLoading(false);
     }
@@ -54,7 +55,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     load();
     const onLogout = () => setMe(null);
-    const onPending = () => void load();
+    // Vários pedidos podem ser recusados juntos: recarrega o usuário uma vez só.
+    let reloading = false;
+    const onPending = () => {
+      if (reloading) return;
+      reloading = true;
+      void load().finally(() => { reloading = false; });
+    };
     window.addEventListener('pm-logout', onLogout);
     window.addEventListener('pm-criar-senha', onPending);
     return () => {
@@ -81,7 +88,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMe(null);
     });
   };
-  const can = (p: string) => !!me?.permissions.includes(p);
+  // Antes de criar a própria senha nada é liberado: sem isso os contadores do menu pediam dados, eram recusados,
+  // recarregavam o usuário e pediam de novo sem parar (a tela piscava).
+  const can = (p: string) => !!me && !me.mustChangePassword && me.permissions.includes(p);
 
   return <Ctx.Provider value={{ me, loading, login, createPassword, knowsPassword: !!typed.current, logout, can, reload: load }}>{children}</Ctx.Provider>;
 }

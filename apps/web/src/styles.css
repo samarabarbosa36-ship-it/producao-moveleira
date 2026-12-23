@@ -2731,3 +2731,10 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .vis-cut.f { bottom: 0; border-top-width: 2px; } .vis-cut.f span { top: 4px; }
 .vis-side input[type="range"] { width: 100%; }
 @media (max-width: 900px) { .vis { grid-template-columns: 1fr; } }
+
+/* Login e "Crie a sua senha": o cartão é sempre claro (a logo é escura), então no modo noturno as letras e campos dele ficam claros também. */
+:root[data-theme="dark"] .login {
+  color-scheme: light; color: var(--text);
+  --text: #1f2933; --muted: #6b7280; --border: #e6e8ec; --link: #1d4ed8; --accent-soft: #dbeafe; --err: #b91c1c; --err-soft: #fee2e2;
+  --dk-bg-fff: #fff; --dk-bd-d1d5db: #d1d5db; --dk-bg-f9fafb: #f9fafb;
+}

@@ -251,4 +251,57 @@ describe('Dinabox (banco real)', () => {
     await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [proj.id], lotCode: '900' }).expect(400);
     expect((await api().get('/api/dinabox/next-lot-code').set(as('proj')).expect(200)).body.code).toBe('901');
   });
+
+  it('exclui o projeto importado com código e motivo; lote trava; o que foi baixado volta ao estoque', async () => {
+    const proj = await prisma.project.findUniqueOrThrow({ where: { code: '0717815036' } });
+    const url = `/api/projects/${proj.id}`;
+    const ok = { confirm: '0717815036', reason: 'projeto de teste' };
+    // Só o Administrador por padrão.
+    await api().get(`${url}/exclusao`).set(as('proj')).expect(403);
+    await api().delete(url).set(as('proj')).send(ok).expect(403);
+    // Com lote não sai (mesmo cancelado): exclui o lote antes.
+    const pv = (await api().get(`${url}/exclusao`).set(as('adm')).expect(200)).body;
+    expect(pv.lots.length).toBeGreaterThan(0);
+    expect((await api().delete(url).set(as('adm')).send(ok).expect(400)).body.message).toContain(pv.lots[0].code);
+    for (const l of pv.lots) await api().delete(`/api/lots/${l.id}`).set(as('adm')).send({ confirm: l.code, reason: 'teste' }).expect(200);
+
+    await api().delete(url).set(as('adm')).send({ ...ok, confirm: '1' }).expect(400);
+    await api().delete(url).set(as('adm')).send({ confirm: ok.confirm }).expect(400);
+
+    // Cartão do quadro, volume e pedido de cancelamento ligados ao projeto.
+    const adm = await prisma.user.findFirstOrThrow({ where: { email: 'adm@teste' } });
+    const col = (await prisma.boardColumn.findFirst()) ?? (await prisma.boardColumn.create({ data: { name: 'Coluna', position: 1 } }));
+    const card = await prisma.boardCard.create({ data: { title: 'Guarda roupa', columnId: col.id, position: 1, dinaboxCode: proj.code, labels: ['AGUARDANDO CANCELAMENTO', 'URGENTE'] } });
+    const req = await prisma.projectCancelRequest.create({ data: { projectId: proj.id, reason: 'x', requestedById: adm.id } });
+    await prisma.packVolume.create({ data: { projectId: proj.id, number: 1, code: 'V999999', createdById: adm.id, items: { create: [{ kind: 'AVULSO', description: 'x', userId: adm.id }] } } });
+
+    const ap = await prisma.projectApproval.findFirstOrThrow({ where: { projectId: proj.id, status: 'APROVADO' } });
+    const taken = (ap.items as any[]).filter((i) => i.taken > 0);
+    expect(taken.length).toBeGreaterThan(0);
+    const before = Number((await prisma.product.findUniqueOrThrow({ where: { id: taken[0].productId } })).stock);
+    const pv2 = (await api().get(`${url}/exclusao`).set(as('adm')).expect(200)).body;
+    expect(pv2).toMatchObject({ lots: [], approved: true, itemsTaken: taken.length, volumes: 1, shipped: 0, cards: [{ id: card.id }] });
+
+    const r = (await api().delete(url).set(as('adm')).send(ok).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, code: '0717815036', volumes: 1, itemsReturned: taken.length });
+    expect(await prisma.project.findUnique({ where: { id: proj.id } })).toBeNull();
+    expect(await prisma.dinaboxImport.count({ where: { projectId: proj.id } })).toBe(0);
+    const back = taken.filter((i) => i.productId === taken[0].productId).reduce((s, i) => s + i.taken, 0);
+    expect(Number((await prisma.product.findUniqueOrThrow({ where: { id: taken[0].productId } })).stock)).toBeCloseTo(before + back, 4);
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id }, include: { comments: true } }))).toMatchObject({ labels: ['URGENTE'], comments: [{ text: expect.stringContaining('EXCLUÍDO') }] });
+    expect((await prisma.projectCancelRequest.findUniqueOrThrow({ where: { id: req.id } })).status).toBe('RETIRADO');
+    expect((await prisma.auditLog.findFirstOrThrow({ where: { action: 'excluir_projeto', entityId: proj.id } })).details).toMatchObject({ motivo: 'projeto de teste' });
+
+    // Dá para importar o mesmo código de novo; o outro projeto não foi tocado.
+    const again = (await api().post('/api/dinabox/projects/file').set(as('proj')).attach('file', PEDIDO, 'pedido.json').expect(201)).body;
+    expect(again.projectId).not.toBe(proj.id);
+    expect(await prisma.project.count({ where: { code: '1111111111' } })).toBe(1);
+
+    // "Material já usado": exclui sem devolver ao estoque.
+    const ap2 = (await api().post('/api/approvals').set(as('proj')).send({ projectId: again.projectId }).expect(201)).body;
+    await api().post(`/api/approvals/${ap2.id}/approve`).set(as('adm')).send({}).expect(201);
+    const s1 = Number((await prisma.product.findUniqueOrThrow({ where: { id: taken[0].productId } })).stock);
+    expect((await api().delete(`/api/projects/${again.projectId}`).set(as('adm')).send({ ...ok, returnStock: false }).expect(200)).body.itemsReturned).toBe(0);
+    expect(Number((await prisma.product.findUniqueOrThrow({ where: { id: taken[0].productId } })).stock)).toBe(s1);
+  });
 });

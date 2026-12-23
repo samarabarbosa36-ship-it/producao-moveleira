@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
@@ -7,11 +7,13 @@ import { ErrorBox, isAvariaLot, Loading, LotKindBadge, StatusBadge } from '../ui
 import { ProjectForm } from './Projects';
 import { Progress, ProjectSteps } from '../projects/Progress';
 import ProjectCardLink from '../board/ProjectCardLink';
+import { DeleteProjectButton } from '../projects/DeleteProject';
 import { CancelledBanner, CancelProjectButton, CancelRequestBanner } from '../projects/CancelProject';
 
 export default function ProjectDetail() {
   const { id } = useParams();
   const { can } = useAuth();
+  const nav = useNavigate();
   const [editing, setEditing] = useState(false);
   const { data, error, loading, reload } = useLoad(() => api.get(`/projects/${id}`), [id]);
   const prog = useLoad<Progress>(() => api.get(`/projects/${id}/progress`), [id]);
@@ -27,6 +29,7 @@ export default function ProjectDetail() {
           <ProjectCardLink projectId={p.id} />
           {can('projects.manage') && <button onClick={() => setEditing(true)}>✏️ Editar</button>}
           {!p.cancelledAt && <CancelProjectButton projectId={p.id} className="danger-solid" onDone={() => { reload(); prog.reload(); }} />}
+          <DeleteProjectButton projectId={p.id} onDone={() => nav('/projetos', { replace: true })} />
         </div>
       </div>
       {p.cancelledAt && <CancelledBanner reason={p.cancelReason} projectId={p.id} onChanged={() => { reload(); prog.reload(); }} />}

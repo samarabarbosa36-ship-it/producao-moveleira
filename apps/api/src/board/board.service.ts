@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma.service';
 import { keepUpload, removeStored } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
 import { BoardStageApprovalService } from './stage-approval.service';
+import { DELETED_TRELLO_KEY } from './card-delete.service';
 import { BoardFinanceService } from './finance.service';
 import { BoardTimelineService } from './timeline.service';
 import { ProgressService } from '../projects/progress.service';
@@ -459,13 +460,6 @@ export class BoardService {
       }
     }
     return { ok: true, position, changed, notify, notifyText };
-  }
-
-  async deleteCard(id: string, userId: string) {
-    const c = await this.mustCard(id);
-    await this.prisma.boardCard.delete({ where: { id } });
-    await this.audit.log({ userId, action: 'excluir-cartao', entity: 'board-card', entityId: id, details: { titulo: c.title } });
-    return { ok: true };
   }
 
   private async mustCard(id: string) {
@@ -1179,6 +1173,9 @@ export class BoardService {
     }
     const listById = new Map(b.lists.map((l) => [l.id, l]));
 
+    // Cartão excluído no sistema não volta do Trello.
+    const gone = (await this.prisma.appSetting.findUnique({ where: { key: DELETED_TRELLO_KEY } }))?.value;
+    const deleted = new Set(Array.isArray(gone) ? (gone as string[]) : []);
     const cards = [...b.cards].sort((a, z) => a.pos - z.pos);
     for (const c of cards) {
       if (c.closed) continue;
@@ -1187,7 +1184,7 @@ export class BoardService {
       const done = isDoneList(list.name);
       if (!done && !columnOf.has(list.id)) continue; // lista arquivada que não é de concluídos
       if (done && list.closed && mode !== 'tudo') continue;
-      if (await this.prisma.boardCard.findUnique({ where: { trelloId: c.id } })) {
+      if (deleted.has(c.id) || (await this.prisma.boardCard.findUnique({ where: { trelloId: c.id } }))) {
         res.skipped++;
         continue;
       }

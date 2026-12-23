@@ -370,6 +370,13 @@ describe('Quadro de projetos (banco real)', () => {
       // De novo, sem mudança no Trello: nada duplica.
       r = (await api().post('/api/board/trello/sincronizar').set(as('adm')).expect(201)).body;
       expect(r).toMatchObject({ cards: 0, moved: 0, updated: 0, comments: 0, attachments: 0, checks: 0 });
+
+      // Cartão excluído no sistema não volta na próxima sincronização.
+      const closet = await card(id(102));
+      await api().delete(`/api/board/cards/${closet.id}`).set(as('adm')).send({ reason: 'repetido', password: 'senha-forte-1' }).expect(200);
+      r = (await api().post('/api/board/trello/sincronizar').set(as('adm')).expect(201)).body;
+      expect(r.cards).toBe(0);
+      expect(await prisma.boardCard.count({ where: { trelloId: id(102) } })).toBe(0);
     } finally {
       srv.close();
       delete process.env.TRELLO_API_URL;
@@ -522,5 +529,45 @@ describe('Quadro de projetos (banco real)', () => {
     expect(await app.get(BoardEventsService).releaseOriginals()).toBe(1);
     expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: velho.id } })).columnId).not.toBe(cad.id);
     expect(await prisma.boardCard.count({ where: { sourceCardId: velho.id, columnId: cad.id } })).toBe(1);
+  });
+
+  it('excluir cartão: só com a senha de login de um administrador; o resto continua', async () => {
+    await prisma.user.update({ where: { email: 'adm@teste' }, data: { passwordHash: await bcrypt.hash('senha-do-chefe', 4) } });
+    const prov = await prisma.user.create({ data: { email: 'adm2@teste', name: 'Novo', role: 'ADMIN', mustChangePassword: true, passwordHash: await bcrypt.hash('provisoria-1', 4) } });
+    const op = await prisma.user.create({ data: { email: 'mont@teste', name: 'Mont', role: 'MONTADOR', passwordHash: await bcrypt.hash('senha-forte-1', 4) } });
+    tok.mont = (await api().post('/api/auth/login').send({ email: 'mont@teste', password: 'senha-forte-1' }).expect(200)).body.token;
+    const col = await prisma.boardColumn.findFirstOrThrow({ where: { queue: false, archived: false } });
+    const card = await prisma.boardCard.create({
+      data: {
+        columnId: col.id, position: 1, title: 'Cartão errado', dinaboxCode: '999',
+        comments: { create: { type: 'comentario', text: 'oi' } },
+        payments: { create: { description: 'Entrada', amount: 100, date: new Date(), receivedAt: new Date() } },
+      },
+    });
+    const copy = await prisma.boardCard.create({ data: { columnId: col.id, position: 2, title: 'Cópia', sourceCardId: card.id } });
+    await prisma.project.create({ data: { code: '999', name: 'Fica' } });
+    const url = `/api/board/cards/${card.id}`;
+    await api().get(`${url}/exclusao`).set(as('mont')).expect(403);
+    await api().delete(url).set(as('mont')).send({ reason: 'teste', password: 'senha-do-chefe' }).expect(403);
+    expect((await api().get(`${url}/exclusao`).set(as('vend')).expect(200)).body).toMatchObject({ comments: 1, payments: 1, received: 1, copies: 1 });
+
+    const del = (k: string, body: any) => api().delete(url).set(as(k)).send(body);
+    await del('vend', { password: 'senha-do-chefe' }).expect(400); // sem motivo
+    await del('vend', { reason: 'repetido' }).expect(400); // sem senha
+    await del('vend', { reason: 'repetido', password: 'senha-forte-1' }).expect(403); // a própria senha não serve
+    await del('vend', { reason: 'repetido', password: 'provisoria-1' }).expect(403); // senha provisória não serve
+    expect(await prisma.boardCard.count({ where: { id: card.id } })).toBe(1);
+    // Cinco erros travam por 15 minutos, mesmo com a senha certa depois.
+    for (let i = 0; i < 5; i++) await del('proj', { reason: 'repetido', password: 'errada' }).expect(403);
+    await del('proj', { reason: 'repetido', password: 'senha-do-chefe' }).expect(429);
+
+    await del('vend', { reason: 'repetido', password: 'senha-do-chefe' }).expect(200);
+    expect(await prisma.boardCard.count({ where: { id: { in: [card.id, copy.id] } } })).toBe(0);
+    expect(await prisma.project.count({ where: { code: '999' } })).toBe(1);
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'excluir-cartao', entityId: card.id } });
+    expect(log.details).toMatchObject({ motivo: 'repetido', liberadoPor: 'Michael' });
+    expect(JSON.stringify(log.details)).not.toContain('senha-do-chefe');
+    await prisma.user.deleteMany({ where: { id: { in: [prov.id] } } });
+    await prisma.user.update({ where: { id: op.id }, data: { active: false } });
   });
 });

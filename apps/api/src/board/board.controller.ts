@@ -11,6 +11,7 @@ import { BoardArchiveService } from './archive.service';
 import { TrelloFilesService } from './trello-files.service';
 import { TrelloSyncService } from './trello-sync.service';
 import { BoardStageApprovalService } from './stage-approval.service';
+import { BoardCardDeleteService } from './card-delete.service';
 
 const values = (me: AuthUser) => (me.permissions as string[]).includes('board.values');
 const fileName = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin1').toString('utf8') || 'arquivo').replace(/[\r\n"\\/]/g, '_').slice(0, 200);
@@ -24,6 +25,7 @@ export class BoardController {
     private readonly finance: BoardFinanceService,
     private readonly archive: BoardArchiveService,
     private readonly stageApproval: BoardStageApprovalService,
+    private readonly cardDelete: BoardCardDeleteService,
   ) {}
 
   @Get()
@@ -251,10 +253,18 @@ export class BoardController {
     return this.svc.sendToApproval(id, str(body, 'note', { max: 1000 }), me.id);
   }
 
+  /** O que some junto com o cartão, para a tela mostrar antes de confirmar. */
+  @Get('cards/:id/exclusao')
+  @RequirePermissions('board.manage')
+  removePreview(@Param('id') id: string) {
+    return this.cardDelete.preview(id);
+  }
+
+  /** Excluir o cartão de vez: motivo + senha de login de um administrador (até o próprio administrador digita). */
   @Delete('cards/:id')
-  @RequirePermissions('board.setup')
-  remove(@Param('id') id: string, @CurrentUser() me: AuthUser) {
-    return this.svc.deleteCard(id, me.id);
+  @RequirePermissions('board.manage')
+  remove(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.cardDelete.remove(id, { password: body?.password, reason: str(body, 'reason', { max: 500 }) }, me.id);
   }
 
   @Post('cards/:id/comments')

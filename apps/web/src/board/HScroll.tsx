@@ -7,7 +7,9 @@ const INTERACTIVE = '.tile, button, a, input, select, textarea, label';
  * setas ◀ ▶ nas bordas, setas do teclado, e rolagem sozinha ao arrastar um cartão perto da borda.
  * A posição fica guardada ao voltar para a tela.
  */
-export default function HScroll({ className, children, storeKey, jumpTo }: { className: string; children: ReactNode; storeKey: string; jumpTo?: string | null }) {
+export default function HScroll({ className, children, storeKey, jumpTo, onAt }: {
+  className: string; children: ReactNode; storeKey: string; jumpTo?: string | null; /** Avisa qual coluna (data-col) está na frente. */ onAt?: (col: string) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const pan = useRef<{ x: number; left: number } | null>(null);
@@ -19,6 +21,15 @@ export default function HScroll({ className, children, storeKey, jumpTo }: { cla
     if (!el) return;
     setEdges({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
     sessionStorage.setItem(storeKey, String(el.scrollLeft));
+    if (!onAt) return;
+    const x = el.getBoundingClientRect().left;
+    let at: HTMLElement | null = null;
+    let best = Infinity;
+    for (const col of el.querySelectorAll<HTMLElement>('[data-col]')) {
+      const d = Math.abs(col.getBoundingClientRect().left - x);
+      if (d < best) { best = d; at = col; }
+    }
+    if (at) onAt(at.dataset.col!);
   };
 
   useEffect(() => {

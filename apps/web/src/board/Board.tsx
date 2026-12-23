@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import BigAlert from '../BigAlert';
 import { useAuth } from '../auth';
-import { useLoad, useSearchAsYouType } from '../hooks';
+import { useLoad, usePhone, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import CardModal from './CardModal';
 import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
@@ -38,6 +38,11 @@ export default function Board() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [adding, setAdding] = useState<Column | null>(null);
+  // Celular: os filtros ficam guardados num botão e a tela mostra uma etapa por vez (‹ etapa ›).
+  const phone = usePhone();
+  const [showFilters, setShowFilters] = useState(false);
+  const [at, setAt] = useState('');
+  const jump = (id: string) => { setJumpTo(null); setTimeout(() => setJumpTo(id), 0); };
   const [err, setErr] = useState<string | null>(null);
   const manage = can('board.manage');
   // O quadro ocupa a tela até embaixo (sem passar): assim a barra de rolagem e a faixa de arrastar ficam visíveis.
@@ -45,7 +50,7 @@ export default function Board() {
   useEffect(() => {
     const fit = () => {
       const el = pageRef.current;
-      if (el) el.style.setProperty('--board-h', `${Math.max(360, window.innerHeight - el.getBoundingClientRect().top - window.scrollY - 14)}px`);
+      if (el) el.style.setProperty('--board-h', `${Math.max(360, window.innerHeight - el.getBoundingClientRect().top - window.scrollY - 14 - (document.querySelector<HTMLElement>('.mob-tabbar')?.offsetHeight ?? 0))}px`);
     };
     fit();
     window.addEventListener('resize', fit);
@@ -119,8 +124,14 @@ export default function Board() {
     localStorage.setItem('quadro.view', v);
   }
 
+  const filtersOn = [personId, label, mine && data?.meMemberId, onlyLate, onlyNoFinance, view === 'pessoas'].filter(Boolean).length;
+  const filtering = !!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine);
+  // As mesmas colunas que o quadro mostra: com filtro ligado, só as que têm cartão.
+  const stages = (data?.columns ?? []).filter((c) => !filtering || cards.some((x) => x.columnId === c.id) || (c.queue && data?.queueDone?.[c.id]));
+  const atIdx = Math.max(0, stages.findIndex((c) => c.id === at));
+
   return (
-    <div className="board-page" ref={pageRef}>
+    <div className="board-page staged" ref={pageRef}>
       <div className="page-head">
         <div>
           <h1>Quadro de projetos</h1>
@@ -142,35 +153,45 @@ export default function Board() {
       )}
       {data && data.columns.length > 0 && (
         <>
-          <div className="board-filters">
-            <div className="btn-group">
+          <div className={`board-filters${showFilters ? ' open' : ''}`}>
+            <div className="btn-group bf-x">
               <button className={view === 'colunas' ? 'primary' : ''} onClick={() => setViewSaved('colunas')}>Etapas</button>
               <button className={view === 'pessoas' ? 'primary' : ''} onClick={() => setViewSaved('pessoas')}>Quem está fazendo o quê</button>
             </div>
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente, projeto, Dinabox, material…" style={{ width: 260 }} />
-            <select value={personId} onChange={(e) => setPersonId(e.target.value)}>
+            {phone && <button type="button" className={`bf-btn${filtersOn ? ' on' : ''}`} onClick={() => setShowFilters((s) => !s)} aria-expanded={showFilters}>{showFilters ? 'Fechar' : 'Filtros'}{filtersOn > 0 && <span className="nav-count">{filtersOn}</span>}</button>}
+            <select className="bf-x" value={personId} onChange={(e) => setPersonId(e.target.value)}>
               <option value="">Todas as pessoas</option>
               {data.team.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-            <select value={label} onChange={(e) => setLabel(e.target.value)}>
+            <select className="bf-x" value={label} onChange={(e) => setLabel(e.target.value)}>
               <option value="">Todas as etiquetas</option>
               {data.labels.map((l) => <option key={l}>{l}</option>)}
             </select>
             {data.meMemberId && (
-              <label className="row small" style={{ alignItems: 'center', gap: 6 }}>
+              <label className="row small bf-x" style={{ alignItems: 'center', gap: 6 }}>
                 <input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); localStorage.setItem('quadro.meus', e.target.checked ? '1' : '0'); }} /> meus projetos
               </label>
             )}
-            <label className="row small" style={{ alignItems: 'center', gap: 6 }}>
+            <label className="row small bf-x" style={{ alignItems: 'center', gap: 6 }}>
               <input type="checkbox" checked={onlyLate} onChange={(e) => setOnlyLate(e.target.checked)} /> só atrasados {lateCount > 0 && <span className="badge err">{lateCount}</span>}
             </label>
             {noFinanceCount > 0 && (
-              <label className="row small" style={{ alignItems: 'center', gap: 6 }} title="Projetos vendidos sem valor do contrato ou sem pagamentos lançados">
+              <label className="row small bf-x" style={{ alignItems: 'center', gap: 6 }} title="Projetos vendidos sem valor do contrato ou sem pagamentos lançados">
                 <input type="checkbox" checked={onlyNoFinance} onChange={(e) => setOnlyNoFinance(e.target.checked)} /> sem informações financeiras <span className="badge err">{noFinanceCount}</span>
               </label>
             )}
-            {view === 'colunas' && (
-              <select value="" onChange={(e) => { const v = e.target.value; setJumpTo(null); setTimeout(() => setJumpTo(v), 0); }} title="Ir direto para uma etapa" style={{ maxWidth: 240 }}>
+            {view === 'colunas' && phone && stages.length > 0 && (
+              <div className="bf-pager">
+                <button type="button" disabled={atIdx <= 0} onClick={() => jump(stages[atIdx - 1].id)} aria-label="Etapa anterior">‹</button>
+                <select value={stages[atIdx].id} onChange={(e) => jump(e.target.value)} aria-label="Etapa na tela">
+                  {stages.map((c) => <option key={c.id} value={c.id}>{c.name} ({cards.filter((x) => x.columnId === c.id).length})</option>)}
+                </select>
+                <button type="button" disabled={atIdx >= stages.length - 1} onClick={() => jump(stages[atIdx + 1].id)} aria-label="Próxima etapa">›</button>
+              </div>
+            )}
+            {view === 'colunas' && !phone && (
+              <select value="" onChange={(e) => jump(e.target.value)} title="Ir direto para uma etapa" style={{ maxWidth: 240 }}>
                 <option value="">Ir para a etapa…</option>
                 {data.columns.map((c) => <option key={c.id} value={c.id}>{c.phase ? `${c.phase.replace(/^ETAPA DE /, '')} › ` : ''}{c.name} ({cards.filter((x) => x.columnId === c.id).length})</option>)}
               </select>
@@ -178,7 +199,7 @@ export default function Board() {
             <span className="muted small">{cards.length} projetos · arraste o fundo ou use a roda do mouse para andar para os lados</span>
           </div>
           {view === 'colunas' ? (
-            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} isAdmin={me?.role === 'ADMIN'} onConclude={(c, col) => setConcluding({ card: c, column: col })} onChanged={reload} onMove={move} onApprove={(c) => setPending({ card: c, columnId: null, beforeId: null })} onAdd={setAdding} hideEmpty={!!(q.trim() || personId || label || onlyLate || onlyNoFinance || mine)} jumpTo={jumpTo}
+            <Columns data={data} cards={cards} manage={manage} onOpen={setOpen} onQuick={setQuick} isAdmin={me?.role === 'ADMIN'} onConclude={(c, col) => setConcluding({ card: c, column: col })} onChanged={reload} onMove={move} onApprove={(c) => setPending({ card: c, columnId: null, beforeId: null })} onAdd={setAdding} hideEmpty={filtering} jumpTo={jumpTo} onAt={setAt}
               onReady={ready} onShowDone={setShowDone} />
           ) : (
             <People data={data} cards={cards} onOpen={setOpen} />
@@ -203,8 +224,8 @@ export default function Board() {
   );
 }
 
-function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onApprove, onConclude, onChanged, onAdd, hideEmpty, jumpTo, onReady, onShowDone }: {
-  data: BoardData; cards: CardSummary[]; manage: boolean; isAdmin: boolean; onConclude: (c: CardSummary, col: Column) => void; onChanged: () => void; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null;
+function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onApprove, onConclude, onChanged, onAdd, hideEmpty, jumpTo, onAt, onReady, onShowDone }: {
+  data: BoardData; cards: CardSummary[]; manage: boolean; isAdmin: boolean; onConclude: (c: CardSummary, col: Column) => void; onChanged: () => void; onOpen: (id: string) => void; onQuick: (id: string) => void; hideEmpty: boolean; jumpTo: string | null; onAt: (col: string) => void;
   onMove: (c: CardSummary, columnId: string, beforeId: string | null) => void; onApprove: (c: CardSummary) => void; onAdd: (c: Column) => void;
   onReady: (c: CardSummary) => void; onShowDone: (c: Column) => void;
 }) {
@@ -236,7 +257,7 @@ function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onAppr
     setOver(null);
   };
   return (
-    <HScroll className="board" storeKey="quadro.scroll" jumpTo={jumpTo}>
+    <HScroll className="board" storeKey="quadro.scroll" jumpTo={jumpTo} onAt={onAt}>
       {data.columns.map((col) => {
         const list = cards.filter((c) => c.columnId === col.id);
         // Com filtro ligado, só as colunas que têm cartão (fica fácil achar o que se procura).

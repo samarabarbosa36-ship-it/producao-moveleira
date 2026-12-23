@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, usePhone } from '../hooks';
 import { ProjectSteps } from '../projects/Progress';
 import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
@@ -96,6 +96,7 @@ function toForm(c: Full) {
 export default function CardModal({ id, board, onClose, onChanged, onOpen }: { id: string; board: BoardData; onClose: () => void; onChanged: () => void; onOpen?: (id: string) => void }) {
   const { can, me } = useAuth();
   const manage = can('board.manage');
+  const phone = usePhone();
   const [concluding, setConcluding] = useState(false);
   const { data: c, setData, error, reload } = useLoad<Full>(() => api.get(`/board/cards/${id}`), [id]);
   const [f, setF] = useState<Record<string, any> | null>(null);
@@ -174,6 +175,13 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
   ] : [];
   const people = new Map(board.team.map((p) => [p.id, p]));
 
+  const danger = c && (
+    <>
+      {manage && !c.cancelledAt && !c.sourceCardId && !c.labels.includes(CANCEL_PENDING) && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
+      {manage && <DeleteCardButton cardId={c.id} onDone={() => { onChanged(); onClose(); }} />}
+    </>
+  );
+
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="modal card-modal" role="dialog" aria-label="Cartão do projeto">
@@ -181,10 +189,17 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
           <><ErrorBox error={error} /><Loading show={!error} /></>
         ) : (
           <>
+            {phone && (
+              <div className="cm-bar">
+                <button type="button" className="cm-bar-x" onClick={close} aria-label="Fechar">✕</button>
+                <div><b>{f.title || 'Sem título'}</b><span>#{c.number} · {c.column.name}</span></div>
+                {manage && <button type="button" className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
+              </div>
+            )}
             <div className="cm-head">
               <div className="cm-title">
                 <span className="muted small">#{c.number} · em <strong>{c.column.name}</strong>{c.completedAt && ` · concluído em ${fmtDate(c.completedAt)}`}</span>
-                <input className="cm-title-input" value={f.title} disabled={!manage} onChange={(e) => set('title', e.target.value)} />
+                {!phone && <input className="cm-title-input" value={f.title} disabled={!manage} onChange={(e) => set('title', e.target.value)} />}
                 <div className="row" style={{ gap: 6, alignItems: 'center' }}>
                   <DueBadge due={c.dueDate} done={c.column.done} />
                   {c.priority !== 'NORMAL' && <span className={`badge ${c.priority === 'URGENTE' ? 'err' : c.priority === 'ALTA' ? 'warn' : ''}`}>Prioridade {PRIORITY_LABEL[c.priority].toLowerCase()}</span>}
@@ -235,10 +250,9 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                     {board.columns.filter((col) => (!col.queue || col.id === c.columnId) && moveAllowed(board, c, col.id)).map((col) => { const own = col.ownerIds.map((o) => people.get(o)?.name.split(' ')[0]).filter(Boolean); return <option key={col.id} value={col.id}>{col.name}{own.length ? ` (${own.join(', ')})` : ''}</option>; })}
                   </select>
                 )}
-                {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
-                {manage && !c.cancelledAt && !c.sourceCardId && !c.labels.includes(CANCEL_PENDING) && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
-                {manage && <DeleteCardButton cardId={c.id} onDone={() => { onChanged(); onClose(); }} />}
-                <button className="cm-close" onClick={close} aria-label="Fechar">✕</button>
+                {manage && !phone && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
+                {!phone && danger}
+                {!phone && <button className="cm-close" onClick={close} aria-label="Fechar">✕</button>}
               </div>
             </div>
             {c.timeline && !c.cancelledAt && (
@@ -260,6 +274,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                 <div className="cm-main">
                   <fieldset disabled={!manage} className="cm-fields">
                   <h3>Cliente e projeto</h3>
+                  {phone && <label className="f">Nome do projeto<input value={f.title} onChange={(e) => set('title', e.target.value)} /></label>}
                   {can('crm.view') && <CrmLink c={c} manage={can('crm.manage') && manage} reload={reload} />}
                   <div className="form-grid">
                     <label className="f">Cliente<input value={f.clientName} onChange={(e) => set('clientName', e.target.value)} /></label>
@@ -372,6 +387,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                 </aside>
               </div>
             )}
+            {phone && tab === 'dados' && <div className="cm-danger">{danger}</div>}
           </>
         )}
       </div>

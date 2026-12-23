@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
+import { usePhone } from './hooks';
 import { Modal } from './ui';
 
 /**
@@ -96,6 +98,9 @@ const VIDEOS: [path: RegExp, query: string | null, file: string, title: string][
   [/^\/celular(\/[^/]+)?$/, null, 'celular', 'Agenda do montador'],
 ];
 
+/** Lugar do botão de vídeo na barra do topo (App.tsx). */
+export const HOW_SLOT = 'topbar-how';
+
 export function HowItWorks() {
   const { pathname, search } = useLocation();
   const [open, setOpen] = useState<string | null>(null);
@@ -103,13 +108,19 @@ export function HowItWorks() {
   const stage = pathname === '/apontamento' && !search.includes('etapa=') ? `etapa=${localStorage.getItem('scan.stage') ?? 'Corte'}` : '';
   const query = decodeURIComponent(search) + stage;
   const video = VIDEOS.find(([path, q]) => path.test(pathname) && (!q || query.includes(q)));
+  // No celular o botão mora na barra do topo, para não cobrir nada da tela.
+  const phone = usePhone();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(phone ? document.getElementById(HOW_SLOT) : null), [phone]);
   if (!video) return null;
   const [, , file, title] = video;
   return (
     <>
-      <div className="how-row no-print">
+      {slot ? createPortal(
+        <button type="button" className="how-top" onClick={() => setOpen(file)} aria-label={`Vídeo: como funciona ${title}`}><span aria-hidden="true">▶</span>Vídeo</button>, slot,
+      ) : <div className="how-row no-print">
         <button type="button" className="how-btn" onClick={() => setOpen(file)} title={`Vídeo: como funciona ${title}`}><span aria-hidden="true">▶</span><b className="how-long">Como funciona</b><b className="how-short">Vídeo</b></button>
-      </div>
+      </div>}
       {open === file && (
         <Modal wide title={`Como funciona: ${title}`} onClose={() => setOpen(null)} actions={<button onClick={() => setOpen(null)}>✕ Fechar</button>}>
           <video className="how-video" src={`/videos/${file}.mp4`} controls autoPlay playsInline />

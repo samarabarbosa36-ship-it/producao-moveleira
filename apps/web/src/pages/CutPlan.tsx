@@ -2,7 +2,7 @@ import { PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } f
 import { Link, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, usePhone } from '../hooks';
 import { ErrorBox, Loading, Modal, LotKindBadge, StatusBadge } from '../ui';
 import { PieceModal } from './LotDetail';
 import { MachiningShapes } from '../MachiningView';
@@ -64,6 +64,8 @@ export default function CutPlan() {
   const [showExport, setShowExport] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
   const [view, setView] = useState<View>('full');
+  // No celular a chapa em 100% ocupa a largura da tela; o zoom aumenta a partir daí.
+  const phone = usePhone();
   const [land, setLandState] = useState(() => localStorage.getItem(LAND_KEY) === '1');
   const setLand = (v: boolean) => { localStorage.setItem(LAND_KEY, v ? '1' : '0'); setLandState(v); };
 
@@ -246,7 +248,7 @@ export default function CutPlan() {
       {p && (
         <>
           <div className="cp-info no-print">
-            <div className="st">
+            <div className="st cp-ver">
               <span>Versão</span>
               <b>v{p.version} <span className={`badge ${PLAN_STATUS[p.status][1]}`}>{p.approvedBy ? '✔ ' : '⏳ '}{PLAN_STATUS[p.status][0]}</span></b>
             </div>
@@ -385,7 +387,7 @@ export default function CutPlan() {
                 <>
                   <div className="cp-canvas">
                     <SheetSvg sheet={sheet} onPiece={setPiece} detailed land={land} colors={colors} tapeOnly={tapeOnly} machFace={drawnFace} hoverId={hover} onHover={setHover}
-                      height={land ? undefined : `max(460px, calc(${zoom} * (100vh - 190px)))`} width={land ? `${zoom * 100}%` : undefined}
+                      height={land || phone ? undefined : `max(460px, calc(${zoom} * (100vh - 190px)))`} width={land || phone ? `${zoom * 100}%` : undefined}
                       edit={editMode ? { selectedId: selPl, onSelect: (pl) => setSelPl(pl.id), onDrop: (pl, x, y) => move(pl, { xMm: x, yMm: y }) } : undefined} />
                   </div>
                   <EdgeLegend sheet={sheet} colors={colors} />

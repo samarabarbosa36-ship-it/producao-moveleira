@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { HowItWorks } from '../HowItWorks';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
@@ -32,6 +33,7 @@ export default function MobileApp() {
         <button className="m-out" onClick={logout}>Sair</button>
       </header>
       <div className="m-push"><PushBanner /></div>
+      <HowItWorks />
       <Routes>
         <Route path="/celular" element={<MobileList />} />
         <Route path="/celular/perfil" element={<div className="m-body"><Profile /></div>} />

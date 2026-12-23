@@ -1083,6 +1083,7 @@ model TeamMember {
   serviceCases  ServiceCase[]       @relation("ServiceResponsible")
   quotes        Quote[]             @relation("QuoteSeller")
   deals         Deal[]              @relation("DealSeller")
+  toolUses      ShopToolUse[]
 }
 
 model BoardColumn {
@@ -2029,4 +2030,72 @@ model SystemRating {
 
   @@unique([userId, day])
   @@index([day])
+}
+
+// ---------- Ferramentas do almoxarifado (furadeira, serra, trena...) ----------
+
+// Um cartão por ferramenta física. A situação (livre, com alguém, em manutenção) sai dos registros abertos abaixo.
+model ShopTool {
+  id            String           @id @default(uuid())
+  number        Int              @unique @default(autoincrement())
+  name          String
+  // Marca, modelo, nº de série ou patrimônio.
+  details       String?
+  location      String?
+  notes         String?
+  photoPath     String?
+  photoMime     String?
+  photoAt       DateTime?
+  // Baixa: perdida, vendida ou sem conserto. Some da lista, mas o histórico fica.
+  retiredAt     DateTime?
+  retiredReason String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  uses          ShopToolUse[]
+  repairs       ShopToolRepair[]
+}
+
+// Pedido na fila (FILA) que vira empréstimo (USANDO) quando a ferramenta é entregue.
+// Índice único parcial na migração: só uma pessoa USANDO por ferramenta.
+model ShopToolUse {
+  id          String      @id @default(uuid())
+  toolId      String
+  tool        ShopTool    @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  memberId    String?
+  member      TeamMember? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  personName  String
+  state       String // FILA, USANDO, DEVOLVIDA, CANCELADA
+  // Reserva para um dia certo (vazio = assim que ficar livre).
+  wantedDate  DateTime?   @db.Date
+  // Ordem na fila (menor = primeiro).
+  position    Float       @default(0)
+  purpose     String?
+  takenAt     DateTime?
+  dueAt       DateTime?
+  returnedAt  DateTime?
+  returnNote  String?
+  createdById String
+  createdAt   DateTime    @default(now())
+
+  @@index([toolId, state])
+}
+
+// Conserto. Aberto enquanto doneAt está vazio (índice único parcial: um aberto por ferramenta).
+model ShopToolRepair {
+  id           String    @id @default(uuid())
+  toolId       String
+  tool         ShopTool  @relation(fields: [toolId], references: [id], onDelete: Cascade)
+  problem      String
+  // Quem estava usando quando estragou.
+  personName   String?
+  // Onde ou com quem está o conserto. Vazio = ainda não mandou.
+  place        String?
+  expectedDate DateTime? @db.Date
+  openedAt     DateTime  @default(now())
+  openedByName String
+  doneAt       DateTime?
+  doneNote     String?
+  cost         Decimal?  @db.Decimal(12, 2)
+
+  @@index([toolId, openedAt])
 }

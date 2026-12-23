@@ -121,6 +121,7 @@ const PurchaseOrderPage = lazyPage(() => import('./purchases/PurchaseOrder'));
 const Suppliers = lazyPage(() => import('./purchases/Suppliers'));
 const Payables = lazyPage(() => import('./payables/Payables'));
 const Productivity = lazyPage(() => import('./production/Productivity'));
+const ShopTools = lazyPage(() => import('./tools/ShopTools'));
 const Maintenance = lazyPage(() => import('./production/Maintenance'));
 const Commissions = lazyPage(() => import('./gestao/Commissions'));
 const CashFlow = lazyPage(() => import('./gestao/CashFlow'));
@@ -143,7 +144,7 @@ const NAV_ICON: Record<string, string> = {
   '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/comissoes': '🤝', '/fluxo-caixa': '📈', '/resultados': '⚖️',
   '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
   '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/crm/conversas': '💬', '/ponto': '⏰', '/ponto/equipe': '🕒', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
-  '/estoque': '📦', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
+  '/estoque': '📦', '/ferramentas': '🧰', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
   '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
   '/fabrica': '🏠', '/producao': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
   '/avarias': '⚠️', '/produtividade': '⏱️', '/manutencao': '🛠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
@@ -202,6 +203,7 @@ export default function App() {
   const [agendaToday, setAgendaToday] = useState(0);
   const [serviceOpen, setServiceOpen] = useState(0);
   const [cancelPending, setCancelPending] = useState(0);
+  const [toolsLate, setToolsLate] = useState(0);
     const seeTickets = can('tickets.create') || can('tickets.handle');
   // Contador de chamados com o usuário: atualiza ao trocar de tela e a cada minuto.
   useEffect(() => {
@@ -254,6 +256,15 @@ export default function App() {
   useEffect(() => {
     if (!me || !can('service.manage')) return;
     const load = () => api.get<{ open: number }>('/assistencia/contagem').then((r) => setServiceOpen(r.open)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 60_000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, loc.pathname]);
+  // Ferramentas do almoxarifado que passaram do prazo de devolver.
+  useEffect(() => {
+    if (!me || !can('tools.manage')) return;
+    const load = () => api.get<{ late: number }>('/ferramentas/contagem').then((r) => setToolsLate(r.late)).catch(() => undefined);
     load();
     const t = window.setInterval(load, 60_000);
     return () => window.clearInterval(t);
@@ -325,6 +336,7 @@ export default function App() {
     ] },
     { key: 'estoque', label: 'Estoque', icon: 'estoque', tab: true, items: [
       ['/estoque', 'Estoque', can('stock.view')],
+      ['/ferramentas', 'Ferramentas', can('tools.view')],
       ['/compras', 'Compras', can('purchases.view')],
       ['/fornecedores', 'Fornecedores', can('purchases.view')],
       ['/retalhos', 'Retalhos', can('offcuts.view')],
@@ -370,7 +382,7 @@ export default function App() {
       ['/avaliacoes', 'Avaliação do sistema', true],
     ] },
   ];
-  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : to === '/cancelamentos' ? cancelPending : 0);
+  const countOf = (to: string) => (to === '/chamados' ? mine : to === '/outro-lado' ? otherSide : to === '/aprovacoes' ? approvals : to === '/quadro/avisos' ? boardUnread : to === '/crm/retornos' ? crmDue : to === '/agenda/minha' ? agendaToday : to === '/assistencia' ? serviceOpen : to === '/cancelamentos' ? cancelPending : to === '/ferramentas' ? toolsLate : 0);
   const EXACT = new Set(['/', '/quadro', '/agenda', '/assistencia', '/configuracoes', '/crm', '/gestao', '/ponto']);
   const isActive = (to: string) => (to === '/lotes' ? loc.pathname.startsWith('/lotes') && loc.pathname !== '/lotes/manual' && loc.pathname !== '/lotes/novo' : EXACT.has(to) ? loc.pathname === to : loc.pathname === to || loc.pathname.startsWith(`${to}/`));
   // Módulo da tela atual: a tela mais específica (caminho mais longo) que bate com o endereço.
@@ -524,6 +536,7 @@ export default function App() {
           <Route path="/compras/:id" element={<PurchaseOrderPage />} />
           <Route path="/fornecedores" element={<Suppliers />} />
           <Route path="/produtividade" element={<Productivity />} />
+          <Route path="/ferramentas" element={<ShopTools />} />
           <Route path="/manutencao" element={<Maintenance />} />
           <Route path="/contas-pagar" element={<Payables />} />
           <Route path="/comissoes" element={<Commissions />} />

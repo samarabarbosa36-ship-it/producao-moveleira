@@ -16,10 +16,11 @@ const FIELDS = 'input:not([type=checkbox]):not([type=radio]), select, textarea';
 
 /** Folhas de impressão e editores têm desenho próprio: não viram cartão. */
 const OWN = '.mdq-page, .mdq-ctw, .no-cards, svg';
-const PLAIN = new Set(['', 'tbl', 'table', 'clickable', 'stock-prices']);
+const PLAIN = new Set(['', 'tbl', 'table', 'clickable', 'stock-prices', 'fin-table']);
 
 function cell(td: HTMLTableCellElement, label: string, columns: number, state: { title: boolean }) {
-  const text = td.textContent?.trim() ?? '';
+  const field = td.querySelector(FIELDS);
+  const text = field ? '' : td.textContent?.trim() ?? '';
   const control = td.querySelector('button, a.btn, input, select, textarea, img, svg, video');
   let kind = '';
   if (!text && !control) kind = 'vazio';
@@ -37,8 +38,8 @@ function tables() {
     if (!table.className.split(' ').every((c) => PLAIN.has(c)) || table.closest(OWN)) continue;
     const head = table.tHead?.rows[table.tHead.rows.length - 1];
     const first = table.tBodies[0]?.rows[0];
-    // Poucas colunas cabem na tela; linha cheia de campos para digitar é planilha: essas só rolam para o lado.
-    if (!head || !first || head.cells.length < 4 || first.querySelectorAll(FIELDS).length > 2) {
+    // Poucas colunas cabem na tela; linha cheia de campos para digitar é planilha: essas só rolam para o lado (na janela viram cartão, para a janela não alargar).
+    if (!head || !first || head.cells.length < 4 || (!table.closest('.modal') && first.querySelectorAll(FIELDS).length > 2)) {
       set(table, 'data-ph-cards', null);
       if (!table.closest('.table-wrap') && table.parentElement && table.scrollWidth > table.parentElement.clientWidth + 1) set(table, 'data-ph-roll', '');
       continue;
@@ -48,7 +49,7 @@ function tables() {
     set(table, 'data-ph-cards', '');
     for (const part of [...table.tBodies, ...(table.tFoot ? [table.tFoot] : [])]) {
       for (const tr of part.rows) {
-        const state = { title: false };
+        const state = { title: !!tr.querySelector(FIELDS) }; // linha de digitar não tem título
         let col = 0;
         for (const td of tr.cells) { cell(td, td.colSpan > 1 ? '' : labels[col] ?? '', labels.length, state); col += td.colSpan; }
       }

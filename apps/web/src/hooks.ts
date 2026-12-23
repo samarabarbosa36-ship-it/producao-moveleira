@@ -46,3 +46,17 @@ export function useSearchAsYouType<T>(value: T, apply: (v: T) => void, ms = 350)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ms]);
 }
+
+/** Tela de celular (mesma largura do phone.css). Só para quando o CSS sozinho não resolve: outra ordem ou outro lugar na tela. */
+const PHONE = '(max-width: 640px)';
+export function usePhone() {
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE);
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return phone;
+}

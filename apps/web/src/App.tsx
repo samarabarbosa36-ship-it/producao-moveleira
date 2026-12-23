@@ -64,7 +64,7 @@ const OtherSide = lazyPage(() => import('./pages/OtherSide'));
 import { Icon } from './icons';
 import { BigIcon } from './easy';
 import { PushBanner } from './push';
-import { HowItWorks } from './HowItWorks';
+import { HOW_SLOT, HowItWorks } from './HowItWorks';
 import DailyRating from './ratings/DailyRating';
 const LabelTemplates = lazyPage(() => import('./labels/LabelTemplates'));
 const LabelEditor = lazyPage(() => import('./labels/LabelEditor'));
@@ -409,7 +409,9 @@ export default function App() {
           <span aria-hidden="true">☰</span><span>Menu</span>{visible.reduce((n, m) => n + modCount(m), 0) > 0 && <span className="nav-count">{visible.reduce((n, m) => n + modCount(m), 0)}</span>}
         </button>
         <Link to="/" className="topbar-brand"><img src="/logo-icone.png" alt="" className="brand-img" /><div className="brand-txt"><div className="brand-name">Paracatu Madeiras</div><div className="brand-sub">Production</div></div></Link>
+        {page && loc.pathname !== page[0] && <Link to={page[0]} className="mob-back" aria-label={`Voltar para ${page[1]}`}>‹</Link>}
         {page && <div className="mob-page" aria-hidden="true">{page[1]}</div>}
+        <div id={HOW_SLOT} className="mob-how" />
         <nav className="mod-tabs" aria-label="Módulos">
           {visible.filter((m) => m.tab).map((m) => (
             <Link key={m.key} to={m.key === 'crm' && can('crm.view') ? '/crm/empresa' : m.items[0][0]} className={`mod-tab${current?.key === m.key ? ' active' : ''}`} aria-current={current?.key === m.key ? 'page' : undefined}>

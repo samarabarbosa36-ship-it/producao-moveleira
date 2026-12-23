@@ -1954,7 +1954,7 @@ a.btn.small { padding: 4px 10px; font-size: calc(13px * var(--fs)); }
 .push-card .big-btn { font-size: calc(16px * var(--fs)); padding: 12px 18px; }
 
 /* ===== Celular: menu de gaveta, barra de módulos embaixo e telas com mais espaço ===== */
-.mob-menu-btn, .mob-page, .mob-tabbar, .mob-drawer-back { display: none; }
+.mob-menu-btn, .mob-page, .mob-tabbar, .mob-drawer-back, .mob-back, .mob-how, .modal-x { display: none; }
 @media (max-width: 900px) {
   .topbar { position: sticky; top: 0; flex-wrap: nowrap; align-items: center; gap: 10px; padding: 0 10px; min-height: 56px; }
   .mod-tabs, .topbar-user, .app-shell .sidebar, .brand-txt { display: none !important; }

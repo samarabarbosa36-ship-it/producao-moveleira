@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-route
 import { api } from './api';
 import { useAuth } from './auth';
 import Login from './pages/Login';
+import CreatePassword from './pages/CreatePassword';
 /**
  * Cada tela é baixada só quando é aberta (o sistema abre mais rápido). Depois de uma atualização do servidor, uma aba
  * antiga pode pedir um arquivo que não existe mais: aí recarrega a página uma vez.
@@ -191,7 +192,7 @@ export default function App() {
   const [openMod, setOpenMod] = useState<string | null>(null);
   useEffect(() => { setDrawer(false); setOpenMod(null); }, [loc.pathname]);
   useEffect(() => { document.body.classList.toggle('drawer-open', drawer); }, [drawer]);
-  useEffect(() => { if (me && loc.pathname !== '/tv' && !loc.pathname.startsWith('/portal/')) prefetchPages(); }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (me && !me.mustChangePassword && loc.pathname !== '/tv' && !loc.pathname.startsWith('/portal/')) prefetchPages(); }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
   const [mine, setMine] = useState(0);
   const [otherSide, setOtherSide] = useState(0);
   const [approvals, setApprovals] = useState(0);
@@ -281,6 +282,8 @@ export default function App() {
   if (loc.pathname.startsWith('/portal/')) return <Suspense fallback={<PageLoading />}><Portal /></Suspense>;
   if (loading) return <p className="muted" style={{ padding: 24 }}>Carregando…</p>;
   if (!me) return <Login />;
+  // Primeiro acesso: só entra depois de criar a própria senha.
+  if (me.mustChangePassword) return <CreatePassword />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.

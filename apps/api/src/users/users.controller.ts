@@ -65,6 +65,7 @@ export class UsersController {
         email,
         role,
         passwordHash: await bcrypt.hash(validPassword(body?.password), 10),
+        mustChangePassword: true,
         extraPermissions: permList(body, 'extraPermissions') ?? [],
         revokedPermissions: permList(body, 'revokedPermissions') ?? [],
         phone: phoneOf(body) ?? null,
@@ -97,7 +98,11 @@ export class UsersController {
     if (revoked) data.revokedPermissions = revoked;
     const phone = phoneOf(body);
     if (phone !== undefined) data.phone = phone;
-    if (body?.password !== undefined) data.passwordHash = await bcrypt.hash(validPassword(body.password), 10);
+    if (body?.password !== undefined) {
+      data.passwordHash = await bcrypt.hash(validPassword(body.password), 10);
+      // Senha definida por outra pessoa é provisória: o dono cria a própria no próximo acesso.
+      data.mustChangePassword = id !== me.id;
+    }
 
     await this.prisma.user.update({ where: { id }, data });
     const { passwordHash, ...logged } = data;

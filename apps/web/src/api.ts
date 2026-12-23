@@ -36,6 +36,8 @@ async function handle(res: Response) {
     } catch {
       /* resposta sem JSON */
     }
+    // Senha criada pelo administrador: abre a tela de criar a própria.
+    if (data?.code === 'CRIAR_SENHA') window.dispatchEvent(new Event('pm-criar-senha'));
     throw new ApiError(res.status, msg, data);
   }
   const type = res.headers.get('content-type') ?? '';

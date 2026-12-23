@@ -57,7 +57,7 @@ Para desligar o link da internet: rode o mesmo script com `-Desligar`.
 
 ## Segurança (o sistema fica aberto na internet)
 
-- Cada pessoa precisa de **login e senha próprios**. Troque senhas fracas (Meu perfil) e desative quem saiu da empresa (Usuários).
+- Cada pessoa precisa de **login e senha próprios**. A senha criada em Usuários é provisória: no primeiro acesso a pessoa é obrigada a criar a própria. Troque senhas fracas (Meu perfil) e desative quem saiu da empresa (Usuários).
 - Depois de 8 senhas erradas seguidas no mesmo e-mail, o login fica bloqueado por 15 minutos. Toda entrada fica na Auditoria, com o endereço de internet.
 - Arquivos grandes (vídeos) vão em pedaços de 32 MB, porque a Cloudflare grátis aceita no máximo 100 MB por envio. Isso é automático.
 - Se quiser uma porta a mais, a Cloudflare Access pode pedir um código por e-mail antes da tela de login (opcional, grátis até 50 pessoas).

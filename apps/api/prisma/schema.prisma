@@ -25,6 +25,8 @@ model User {
   name               String
   email              String   @unique
   passwordHash       String
+  // Senha criada pelo administrador: a pessoa só usa o sistema depois de criar a própria.
+  mustChangePassword Boolean  @default(false)
   role               Role
   // Permissões extras concedidas individualmente, além das do perfil.
   extraPermissions   String[] @default([])

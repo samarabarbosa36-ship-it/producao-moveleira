@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
-import { AuthUser, CurrentUser, Public } from '../common/decorators';
+import { AllowPendingPassword, AuthUser, CurrentUser, Public } from '../common/decorators';
 import { str } from '../common/http';
 import { phoneOf, validPassword } from '../users/users.controller';
 
@@ -81,6 +81,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @AllowPendingPassword()
   me(@CurrentUser() user: AuthUser) {
     return user;
   }
@@ -92,21 +93,48 @@ export class AuthController {
     return u;
   }
 
+  /** Confere a senha atual (com o mesmo limite de tentativas do login) e devolve a nova já cifrada. */
+  private async newPasswordHash(body: any, user: { email: string; passwordHash: string }) {
+    const key = `mail:${user.email}`;
+    if (recent(key).length >= MAX_PER_EMAIL) throw new HttpException('Muitas tentativas de senha errada. Espere 15 minutos e tente de novo.', HttpStatus.TOO_MANY_REQUESTS);
+    const current = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
+    if (!(await bcrypt.compare(current, user.passwordHash))) {
+      addFail(key);
+      throw new BadRequestException('A senha atual não confere.');
+    }
+    const next = validPassword(body?.newPassword);
+    if (await bcrypt.compare(next, user.passwordHash)) throw new BadRequestException('A nova senha precisa ser diferente da atual.');
+    return bcrypt.hash(next, 10);
+  }
+
+  /**
+   * Primeiro acesso: troca a senha criada pelo administrador pela própria. Pede a senha recebida para que um
+   * aparelho que ficou logado não consiga tomar a conta depois que o administrador redefine a senha.
+   */
+  @Post('criar-senha')
+  @HttpCode(200)
+  @AllowPendingPassword()
+  async createPassword(@Body() body: any, @CurrentUser() me: AuthUser) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: me.id } });
+    if (!user.mustChangePassword) throw new BadRequestException('Você já criou a sua senha. Para trocar, use Meu perfil.');
+    const passwordHash = await this.newPasswordHash(body, user);
+    await this.prisma.user.update({ where: { id: me.id }, data: { passwordHash, mustChangePassword: false } });
+    await this.audit.log({ userId: me.id, action: 'alterar-perfil', entity: 'user', entityId: me.id, details: { senhaAlterada: true, primeiroAcesso: true } });
+    return { ok: true };
+  }
+
   /** Cada usuário muda o próprio nome, WhatsApp e senha (a senha pede a senha atual). */
   @Patch('perfil')
   async updateProfile(@Body() body: any, @CurrentUser() me: AuthUser) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: me.id } });
-    const data: { name?: string; phone?: string | null; passwordHash?: string } = {};
+    const data: { name?: string; phone?: string | null; passwordHash?: string; mustChangePassword?: boolean } = {};
     const name = str(body, 'name', { max: 120 });
     if (name) data.name = name;
     const phone = phoneOf(body);
     if (phone !== undefined) data.phone = phone;
     if (body?.newPassword !== undefined && body.newPassword !== '') {
-      const current = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
-      if (!(await bcrypt.compare(current, user.passwordHash))) throw new BadRequestException('A senha atual não confere.');
-      const next = validPassword(body.newPassword);
-      if (await bcrypt.compare(next, user.passwordHash)) throw new BadRequestException('A nova senha é igual à atual.');
-      data.passwordHash = await bcrypt.hash(next, 10);
+      data.passwordHash = await this.newPasswordHash(body, user);
+      data.mustChangePassword = false;
     }
     if (!Object.keys(data).length) throw new BadRequestException('Nada para alterar.');
     await this.prisma.user.update({ where: { id: me.id }, data });

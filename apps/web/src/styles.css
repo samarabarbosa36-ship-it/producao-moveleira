@@ -332,6 +332,10 @@ tr.need td { background: var(--dk-bg-fffaf0, #fffaf0); }
 .brand-sub { font-size: calc(11px * var(--fs)); letter-spacing: .14em; text-transform: uppercase; color: #93c5fd; }
 .login-logo { display: block; width: 150px; margin: 0 auto 8px; }
 .login { background: #f7f5f1; }
+.login-wrap { grid-template-columns: minmax(0, 1fr); }
+.create-pass input { min-width: 0; font-size: calc(18px * var(--fs)); }
+.create-pass .pass-check { margin: 8px 0 0; font-weight: 600; }
+.create-pass .pass-check.ok { color: #15803d; }
 
 /* Usinagens no plano */
 .seg.mini { margin: 0; padding: 3px; flex-wrap: nowrap; }

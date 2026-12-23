@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Unauthor
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../common/prisma.service';
-import { IS_PUBLIC_KEY, PERMISSIONS_KEY } from '../common/decorators';
+import { IS_PUBLIC_KEY, PENDING_PASSWORD_KEY, PERMISSIONS_KEY } from '../common/decorators';
 import { effectivePermissions, Permission } from '../common/permissions';
 
 @Injectable()
@@ -37,7 +37,12 @@ export class AuthGuard implements CanActivate {
     if (!user || !user.active) throw new UnauthorizedException('Usuário inativo.');
 
     const permissions = effectivePermissions(user);
-    req.user = { id: user.id, name: user.name, email: user.email, role: user.role, permissions };
+    req.user = { id: user.id, name: user.name, email: user.email, role: user.role, permissions, mustChangePassword: user.mustChangePassword };
+
+    // Primeiro acesso: nada do sistema abre até a pessoa criar a própria senha.
+    if (user.mustChangePassword && !this.reflector.getAllAndOverride<boolean>(PENDING_PASSWORD_KEY, targets)) {
+      throw new ForbiddenException({ statusCode: 403, code: 'CRIAR_SENHA', message: 'Crie a sua própria senha para continuar. Recarregue a página.' });
+    }
 
     const required = this.reflector.getAllAndOverride<Permission[]>(PERMISSIONS_KEY, targets) ?? [];
     const missing = required.filter((p) => !permissions.includes(p));

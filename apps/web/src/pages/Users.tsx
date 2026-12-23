@@ -5,6 +5,7 @@ import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 
 function UserForm({ user, catalog, onClose, onSaved }: { user?: any; catalog: any; onClose: () => void; onSaved: () => void }) {
+  const { me } = useAuth();
   const [f, setF] = useState({ name: user?.name ?? '', email: user?.email ?? '', role: user?.role ?? 'PROJETISTA', password: '', active: user?.active ?? true, phone: user?.phone ?? '' });
   const [extra, setExtra] = useState<string[]>(user?.extraPermissions ?? []);
   const [revoked, setRevoked] = useState<string[]>(user?.revokedPermissions ?? []);
@@ -50,9 +51,10 @@ function UserForm({ user, catalog, onClose, onSaved }: { user?: any; catalog: an
           </select>
         </label>
         <label className="f">WhatsApp<input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="38 99999-1234" inputMode="tel" title="Para receber avisos (ex.: projeto aguardando aprovação)" /></label>
-        <label className="f">{user ? 'Nova senha (opcional)' : 'Senha (mín. 8)'}<input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
+        <label className="f">{user ? 'Nova senha (opcional)' : 'Senha provisória (mín. 8)'}<input type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
         {user && <label className="small"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> ativo</label>}
       </div>
+      {(!user || user.id !== me?.id) && <p className="muted small" style={{ margin: '6px 0 0' }}>🔑 A senha que você digitar aqui serve só para o próximo acesso: ao entrar, a pessoa é obrigada a criar a própria.</p>}
       <h3 style={{ marginTop: 16 }}>Permissões</h3>
       <p className="muted small">Marcadas por padrão conforme o perfil. Ajustes individuais ficam registrados.</p>
       {catalog.permissions.map((p: any) => (
@@ -83,7 +85,7 @@ export default function Users() {
             {users.data.map((u) => (
               <tr key={u.id}>
                 <td>{u.name}{u.id === me?.id && <span className="muted"> (você)</span>}</td><td>{u.email}</td><td>{fmtPhone(u.phone)}</td><td>{roleLabel(u.role)}</td>
-                <td>{u.active ? <span className="badge ok">ativo</span> : <span className="badge">inativo</span>}</td>
+                <td>{u.active ? <span className="badge ok">ativo</span> : <span className="badge">inativo</span>}{u.active && u.mustChangePassword && <span className="badge warn" style={{ marginLeft: 6 }} title="Vai criar a própria senha no próximo acesso">🔑 falta criar a senha</span>}</td>
                 <td><button className="link" onClick={() => setEditing(u)}>✏️ Editar</button></td>
               </tr>
             ))}

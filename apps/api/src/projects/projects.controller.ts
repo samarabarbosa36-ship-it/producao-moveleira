@@ -1,14 +1,15 @@
-import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
 import { ProgressService } from './progress.service';
+import { ProjectDeleteService } from './delete.service';
 
 @Controller('projects')
 export class ProjectsController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly progress: ProgressService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly progress: ProgressService, private readonly deletion: ProjectDeleteService) {}
 
   /** Acompanhamento: projetos em andamento, com a etapa de cada um. */
   @Get('progress')
@@ -52,6 +53,20 @@ export class ProjectsController {
     if (!extra.length) return p;
     const lots = [...p.lots, ...extra].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return { ...p, lots };
+  }
+
+  /** O que some e o que trava a exclusão, para a tela mostrar antes de confirmar. */
+  @Get(':id/exclusao')
+  @RequirePermissions('projects.delete')
+  deletePreview(@Param('id') id: string) {
+    return this.deletion.preview(id);
+  }
+
+  /** Excluir o projeto de vez: pede o código digitado (confirmação) e o motivo, como no lote. */
+  @Delete(':id')
+  @RequirePermissions('projects.delete')
+  remove(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.deletion.remove(id, { confirm: str(body, 'confirm', { max: 80 }), reason: str(body, 'reason', { max: 500 }), returnStock: body?.returnStock !== false }, me.id);
   }
 
   @Post()

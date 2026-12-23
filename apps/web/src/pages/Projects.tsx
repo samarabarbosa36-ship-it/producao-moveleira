@@ -4,6 +4,7 @@ import { api, fmtDate } from '../api';
 import { useAuth } from '../auth';
 import { useLoad, useSearchAsYouType } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
+import { DeleteProjectButton } from '../projects/DeleteProject';
 
 export function ProjectForm({ project, onClose, onSaved }: { project?: any; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ code: project?.code ?? '', name: project?.name ?? '', client: project?.client ?? '', notes: project?.notes ?? '' });
@@ -54,15 +55,16 @@ export default function Projects() {
       {data && (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Código</th><th>Nome</th><th>Cliente</th><th className="num">Lotes</th><th>Criado em</th></tr></thead>
+            <thead><tr><th>Código</th><th>Nome</th><th>Cliente</th><th className="num">Lotes</th><th>Criado em</th>{can('projects.delete') && <th></th>}</tr></thead>
             <tbody>
               {data.map((p) => (
                 <tr key={p.id}>
                   <td><Link to={`/projetos/${p.id}`}><b>{p.code}</b></Link></td>
                   <td>{p.name}</td><td>{p.client}</td><td className="num">{p._count.lots}</td><td>{fmtDate(p.createdAt)}</td>
+                  {can('projects.delete') && <td><DeleteProjectButton compact projectId={p.id} onDone={reload} /></td>}
                 </tr>
               ))}
-              {data.length === 0 && <tr><td colSpan={5} className="muted">Nenhum projeto.</td></tr>}
+              {data.length === 0 && <tr><td colSpan={6} className="muted">Nenhum projeto.</td></tr>}
             </tbody>
           </table>
         </div>

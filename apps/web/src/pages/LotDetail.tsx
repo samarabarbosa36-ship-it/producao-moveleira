@@ -407,10 +407,10 @@ function DeleteLotModal({ lot, onClose }: { lot: any; onClose: () => void }) {
         Retalhos: o retalho do estoque que ia ser usado numa chapa ainda não cortada volta para o estoque, e as sobras que este plano criou em chapas
         não cortadas são apagadas. O que já foi cortado continua no estoque. Depois dá para importar o mesmo arquivo de novo.
       </p>
-      <label>Motivo
+      <label className="f" style={{ marginTop: 10 }}>Motivo
         <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: importado errado, projeto refeito" autoFocus />
       </label>
-      <label>Para confirmar, digite o número do lote: <b>{lot.code}</b>
+      <label className="f" style={{ marginTop: 10 }}>Para confirmar, digite o número do lote: <b>{lot.code}</b>
         <input value={confirm} onChange={(e) => setConfirm(e.target.value)} inputMode="numeric" />
       </label>
     </Modal>

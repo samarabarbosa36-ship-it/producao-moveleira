@@ -4,6 +4,7 @@ import { api, fmtDate } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
+import { DeleteProjectButton } from '../projects/DeleteProject';
 import { ApprovalBadge } from '../approvals/common';
 
 export default function DinaboxProjects() {
@@ -16,7 +17,7 @@ export default function DinaboxProjects() {
   const [q, setQ] = useState('');
   const [st, setSt] = useState('');
   const file = useRef<HTMLInputElement>(null);
-  const { data, error, loading } = useLoad(() => api.get<any[]>('/dinabox/projects'), []);
+  const { data, error, loading, reload } = useLoad(() => api.get<any[]>('/dinabox/projects'), []);
 
   const fetchCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,7 +131,7 @@ export default function DinaboxProjects() {
         {data && (
           <div className="table-wrap">
             <table>
-              <thead><tr><th></th><th>Código</th><th>Projeto</th><th>Cliente</th><th>Versão</th><th>Buscado em</th><th>Aprovação</th><th className="num">Lotes</th></tr></thead>
+              <thead><tr><th></th><th>Código</th><th>Projeto</th><th>Cliente</th><th>Versão</th><th>Buscado em</th><th>Aprovação</th><th className="num">Lotes</th>{can('projects.delete') && <th></th>}</tr></thead>
               <tbody>
                 {rows.map((p) => (
                   <tr key={p.id} className={sel.includes(p.id) ? 'row-sel' : ''}>
@@ -141,9 +142,10 @@ export default function DinaboxProjects() {
                     <td>{fmtDate(p.lastImport?.createdAt)}</td>
                     <td>{p.approval ? <Link to={`/aprovacoes/${p.approval.id}`}><ApprovalBadge status={p.approval.status} missing={p.approval.missing} /></Link> : <span className="muted small">não enviado</span>}</td>
                     <td className="num">{p._count.lots}</td>
+                    {can('projects.delete') && <td><DeleteProjectButton compact projectId={p.id} onDone={() => { setSel((s) => s.filter((x) => x !== p.id)); reload(); }} /></td>}
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={8} className="muted">{data.length ? 'Nenhum projeto com esse filtro.' : 'Nenhum projeto buscado ainda.'}</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={9} className="muted">{data.length ? 'Nenhum projeto com esse filtro.' : 'Nenhum projeto buscado ainda.'}</td></tr>}
               </tbody>
             </table>
           </div>

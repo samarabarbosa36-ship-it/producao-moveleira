@@ -8,6 +8,7 @@ export const PERMISSIONS = {
   'materials.manage': 'Cadastrar e alterar materiais',
   'projects.view': 'Consultar projetos',
   'projects.manage': 'Cadastrar e alterar projetos',
+  'projects.delete': 'Excluir projeto (os buscados no Dinabox também): apaga o projeto, as buscas e as aprovações; precisa excluir os lotes dele antes (só Administrador por padrão)',
   'imports.manage': 'Importar CSV e gerenciar modelos de importação',
   'lots.view': 'Consultar lotes e peças',
   'lots.status': 'Alterar status de lotes',

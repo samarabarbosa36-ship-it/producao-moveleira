@@ -6,6 +6,7 @@ import { ErrorBox, Loading } from '../ui';
 import { NeedsView } from './NeedsView';
 import { useAuth } from '../auth';
 import ProjectCardLink from '../board/ProjectCardLink';
+import { DeleteProjectButton } from '../projects/DeleteProject';
 import { ApprovalBadge, RequestApproval } from '../approvals/common';
 
 const SOURCE: Record<string, string> = { MODULO: 'Módulo', PECA: 'Peça', CHAPA: 'Chapa', FITA: 'Fita', COMPRADO: 'Comprado' };
@@ -59,6 +60,7 @@ export default function DinaboxProject() {
           {(!approval.data || ['RECUSADO', 'ESTORNADO'].includes(approval.data.status)) && can('dinabox.import') && (
             <button className="primary" onClick={() => setAsking(true)}>Enviar para aprovação</button>
           )}
+          <DeleteProjectButton projectId={p.id} onDone={() => nav('/dinabox', { replace: true })} />
         </div>
       </div>
       {approval.data && (

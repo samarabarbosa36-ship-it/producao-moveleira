@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { closeLotOffcuts } from '../offcuts/reservations';
 import { LotStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -104,7 +105,14 @@ export class ProjectCancelService {
       // Lotes que ainda não começaram.
       const lots = await this.prisma.lot.findMany({ where: { projectId: project.id, status: { in: NOT_STARTED } } });
       for (const l of lots) {
-        const r = await this.prisma.lot.updateMany({ where: { id: l.id, status: l.status }, data: { status: 'CANCELADO' } });
+        const r = await this.prisma.$transaction(async (tx) => {
+          const upd = await tx.lot.updateMany({ where: { id: l.id, status: l.status }, data: { status: 'CANCELADO' } });
+          if (upd.count) {
+            const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, name: true } });
+            await closeLotOffcuts(tx, l, 'CANCELADO', user);
+          }
+          return upd;
+        });
         if (r.count) await this.prisma.lotEvent.create({ data: { lotId: l.id, userId, type: 'status', fromStatus: l.status, toStatus: 'CANCELADO', note: `Projeto cancelado: ${reason}` } });
       }
       if (lots.length) done.push(`${lots.length} lote(s) cancelado(s): ${lots.map((l) => l.code).join(', ')}`);

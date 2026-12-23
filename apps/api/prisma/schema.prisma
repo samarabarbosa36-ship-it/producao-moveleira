@@ -507,6 +507,16 @@ model Offcut {
   // Reservado para um lote (escolhido ao criar o lote ou ao gerar o plano). Outros lotes não usam sozinhos.
   reservedLotId String?
   reservedLot   Lot?           @relation("OffcutReservedLot", fields: [reservedLotId], references: [id], onDelete: SetNull)
+  // true = o plano de corte escolheu sozinho; false = alguém marcou este retalho para o lote.
+  reservedAuto  Boolean        @default(false)
+  reservedAt    DateTime?
+  // Reserva feita à mão, sem lote: para quem ou para quê.
+  reservedFor   String?
+  usedBy        String? // nome de quem pegou (usedNote = para quê)
+  usedAt        DateTime?
+  // Lote que ia usar este retalho e ficou sem ele (alguém usou ou liberou). Some quando o plano é refeito.
+  takenFromLotId String?
+  events        OffcutEvent[]
   usedInSheets  CutPlanSheet[] @relation("OffcutCutFrom")
   createdById   String
   createdBy     User           @relation("OffcutCreatedBy", fields: [createdById], references: [id])
@@ -515,6 +525,22 @@ model Offcut {
 
   @@index([materialId, status])
   @@index([reservedLotId])
+  @@index([takenFromLotId])
+}
+
+// Histórico do retalho: reservado, liberado, usado, devolvido, descartado (quem, para quê e quando).
+model OffcutEvent {
+  id        String   @id @default(uuid())
+  offcutId  String
+  offcut    Offcut   @relation(fields: [offcutId], references: [id], onDelete: Cascade)
+  type      String // CADASTRO | RESERVA | LIBERACAO | USO | DEVOLUCAO | DESCARTE | ALTERACAO
+  person    String? // quem pegou, ou para quem ficou reservado
+  lotCode   String?
+  note      String?
+  userName  String // quem registrou no sistema
+  createdAt DateTime @default(now())
+
+  @@index([offcutId, createdAt])
 }
 
 // ---------- Etiquetas ----------

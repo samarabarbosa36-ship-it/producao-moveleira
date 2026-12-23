@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { releaseFromLot } from '../offcuts/reservations';
 
 /**
  * Exclui um lote de vez (Michael 21/12: "botão de excluir lote, mesmo com o plano de corte aprovado", só com permissão).
@@ -10,7 +11,7 @@ import { Prisma } from '@prisma/client';
  *  - o que já foi cortado continua (o retalho existe fisicamente), só perde a ligação com o plano.
  * Lotes de reposição criados a partir deste lote travam a exclusão (exclua-os antes).
  */
-export async function deleteLot(tx: Prisma.TransactionClient, lotId: string) {
+export async function deleteLot(tx: Prisma.TransactionClient, lotId: string, me: { id: string; name: string }) {
   const lot = await tx.lot.findUnique({
     where: { id: lotId },
     select: { id: true, code: true, status: true, importId: true, import: { select: { fileId: true } }, replacements: { select: { code: true } } },
@@ -29,9 +30,15 @@ export async function deleteLot(tx: Prisma.TransactionClient, lotId: string) {
 
   // Retalhos do estoque usados como chapa e ainda não cortados: voltam ao estoque.
   const back = sheets.filter((s) => s.offcutId && !s.cutAt).map((s) => s.offcutId!);
-  const returned = back.length
-    ? (await tx.offcut.updateMany({ where: { id: { in: back }, status: 'USADO' }, data: { status: 'DISPONIVEL', usedNote: null } })).count
-    : 0;
+  // (reservados para o lote; ou USADO, nos planos aprovados antes de 23/12). Os só escolhidos também ficam livres.
+  const freed = await releaseFromLot(tx, lot, me, 'Lote excluído');
+  const returned = freed.filter((id) => back.includes(id)).length + (back.length
+    ? (await tx.offcut.updateMany({
+      where: { id: { in: back }, status: 'USADO', takenFromLotId: null, usedNote: { startsWith: `Lote ${lot.code}, plano v` } },
+      data: { status: 'DISPONIVEL', usedNote: null, usedBy: null, usedAt: null },
+    })).count
+    : 0);
+  await tx.offcut.updateMany({ where: { takenFromLotId: lotId }, data: { takenFromLotId: null } });
 
   // Sobras criadas pelos planos do lote.
   const created = await tx.offcut.findMany({

@@ -7,6 +7,7 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
 import { NO_PROJECT_CODE } from '../imports/imports.service';
+import { closeLotOffcuts, describeTaken, missingForLot, offcutsInPlan, releaseFromLot, reserveForLot } from '../offcuts/reservations';
 import { deleteLot } from './lot-delete';
 import { canTransition, LOT_STATUS_LABELS, LOT_TRANSITIONS } from './lot-status';
 
@@ -88,7 +89,7 @@ export class LotsController {
         events: { include: { user: { select: { name: true } } }, orderBy: { at: 'asc' } },
         sourceLot: { select: { id: true, code: true } },
         replacements: { select: { id: true, code: true, status: true }, orderBy: { createdAt: 'asc' } },
-        reservedOffcuts: { where: { status: 'DISPONIVEL' }, include: { material: { select: { id: true, code: true, name: true } } }, orderBy: { code: 'asc' } },
+        reservedOffcuts: { include: { material: { select: { id: true, code: true, name: true } } }, orderBy: { code: 'asc' } },
         _count: { select: { damages: { where: { status: 'ABERTA' } } } },
       },
     });
@@ -110,6 +111,7 @@ export class LotsController {
     const byId = new Map(counts.map((c) => [c.id, c.n]));
     return {
       ...lot,
+      missingOffcuts: await missingForLot(this.prisma, id),
       events: lot.events.map((e) => ({ ...e, id: e.id.toString() })),
       pieces: pieces.map((p) => ({ ...p, machiningCount: byId.get(p.id) ?? 0 })),
     };
@@ -130,7 +132,7 @@ export class LotsController {
         const lot = await tx.lot.findUnique({ where: { id }, select: { code: true, projectId: true, name: true } });
         if (!lot) throw new NotFoundException('Lote não encontrado.');
         if (confirm !== lot.code) throw new BadRequestException(`Para confirmar, digite o número do lote (${lot.code}).`);
-        const r = await deleteLot(tx, id);
+        const r = await deleteLot(tx, id, me);
         await this.audit.log({ userId: me.id, action: 'excluir_lote', entity: 'lot', entityId: id, details: { ...r, projectId: lot.projectId, name: lot.name, motivo: reason } }, tx);
         return { ok: true, ...r };
       },
@@ -274,12 +276,11 @@ export class LotsController {
     return this.prisma.$transaction(async (tx) => {
       const lot = await tx.lot.findUnique({ where: { id } });
       if (!lot) throw new NotFoundException('Lote não encontrado.');
-      const taken = await tx.offcut.findMany({ where: { id: { in: ids }, OR: [{ status: { not: 'DISPONIVEL' } }, { reservedLotId: { notIn: [id] } }] }, include: { reservedLot: { select: { code: true } } } });
-      if (taken.length) {
-        throw new BadRequestException(`Retalho indisponível: ${taken.map((o) => `${o.code}${o.reservedLot ? ` (reservado para o lote ${o.reservedLot.code})` : ''}`).join(', ')}.`);
-      }
-      await tx.offcut.updateMany({ where: { reservedLotId: id, id: { notIn: ids } }, data: { reservedLotId: null } });
-      await tx.offcut.updateMany({ where: { id: { in: ids } }, data: { reservedLotId: id } });
+      await reserveForLot(tx, lot, ids, me, { auto: false, strict: true, note: 'Escolhido para o lote' });
+      // Desmarcado: se o plano de agora ainda usa, continua guardado até gerar outro plano; senão fica livre.
+      const inPlan = [...(await offcutsInPlan(tx, id))];
+      await tx.offcut.updateMany({ where: { reservedLotId: id, id: { in: inPlan, notIn: ids } }, data: { reservedAuto: true } });
+      await releaseFromLot(tx, lot, me, 'Tirado da escolha do lote', { id: { notIn: [...ids, ...inPlan] } });
       await this.audit.log({ userId: me.id, action: 'retalhos_do_lote', entity: 'lot', entityId: id, details: { retalhos: ids.length } }, tx);
       return { ok: true, count: ids.length };
     });
@@ -308,12 +309,18 @@ export class LotsController {
           `Não é possível passar de "${LOT_STATUS_LABELS[lot.status]}" para "${LOT_STATUS_LABELS[to]}".`,
         );
       }
+      if (to === 'LIBERADO') {
+        const missing = await missingForLot(tx, id);
+        if (missing.length) {
+          throw new BadRequestException(`O plano usa retalho que não está mais guardado para este lote: ${await describeTaken(tx, missing.map((o) => o.id))}. Gere o plano de corte de novo.`);
+        }
+      }
       // Atualização condicional: se outro usuário mudou o status ao mesmo tempo, nada é gravado.
       const r = await tx.lot.updateMany({ where: { id, status: lot.status }, data: { status: to } });
       if (r.count !== 1) throw new BadRequestException('O lote foi alterado por outro usuário. Recarregue a página.');
       await tx.lotEvent.create({ data: { lotId: id, userId: me.id, type: 'status', fromStatus: lot.status, toStatus: to, note } });
       // Lote cancelado ou terminado devolve os retalhos reservados que não foram usados.
-      if (to === 'CANCELADO' || to === 'FINALIZADO') await tx.offcut.updateMany({ where: { reservedLotId: id }, data: { reservedLotId: null } });
+      if (to === 'CANCELADO' || to === 'FINALIZADO') await closeLotOffcuts(tx, lot, to, me);
       await this.audit.log({ userId: me.id, action: 'status', entity: 'lot', entityId: id, details: { de: lot.status, para: to, note } }, tx);
       return { ok: true, status: to };
     });

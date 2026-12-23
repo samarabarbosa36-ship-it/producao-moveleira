@@ -7,6 +7,7 @@ import { AuthUser } from '../common/decorators';
 import { bool, num, str } from '../common/http';
 import { LOT_STATUS_LABELS } from '../lots/lot-status';
 import { offcutsFromPlan } from '../offcuts/offcuts.service';
+import { logOffcuts, OffcutTaken, releaseFromLot, reserveForLot, undoApprovedPlans } from '../offcuts/reservations';
 import { makeZip } from '../common/zip';
 import { GcodeMachine, gcodeFileName, generateSheetGcode, GcodeSettings, GcodeTool, needsOtherSide, settingsFrom } from './gcode';
 import { sameCuts, simulateGcode } from './gcode-sim';
@@ -147,7 +148,7 @@ export class CutPlansService {
           orderBy: { index: 'asc' },
           include: {
             material: { select: { id: true, code: true, name: true, grain: true, thicknessMm: true, glossySide: true } },
-            offcut: { select: { id: true, code: true, status: true, location: true } },
+            offcut: { select: { id: true, code: true, status: true, location: true, takenFromLotId: true, usedBy: true, usedAt: true, usedNote: true } },
             checkedBy: { select: { id: true, name: true } },
             placements: {
               orderBy: [{ yMm: 'asc' }, { xMm: 'asc' }, { id: 'asc' }],
@@ -250,8 +251,16 @@ export class CutPlansService {
   }
 
   async generate(lotId: string, body: any, me: AuthUser) {
-    const { lot, sheets, unplaced, params, usedStock, notes } = await this.compute(lotId, body);
-    return this.save(lotId, lot, sheets, unplaced, params, usedStock, notes, me);
+    // Se outro lote reservar um dos retalhos enquanto este plano é calculado, calcula de novo sem ele.
+    for (let attempt = 1; ; attempt++) {
+      const { lot, sheets, unplaced, params, usedStock, notes } = await this.compute(lotId, body);
+      try {
+        return await this.save(lotId, lot, sheets, unplaced, params, usedStock, notes, me);
+      } catch (e) {
+        const lost = e instanceof OffcutTaken || (e as { code?: string })?.code === 'P2034';
+        if (!lost || attempt >= 3) throw e;
+      }
+    }
   }
 
   private async compute(lotId: string, body: any) {
@@ -327,6 +336,13 @@ export class CutPlansService {
     const minOffcutLength = bodyMinL ?? (machine ? Number(machine.minOffcutLengthMm) : 0);
     const minOffcutWidth = bodyMinW ?? (machine ? Number(machine.minOffcutWidthMm) : 0);
     const params: Record<string, unknown> = { minOffcutLengthMm: minOffcutLength, minOffcutWidthMm: minOffcutWidth, useOffcuts: useStock, useShapes, strategy, alternative, shapedPieces: shaped, materials: [] as unknown[], chosenNotUsed: [] as string[] };
+    // Sobra de chapa que ainda não foi cortada: a deste lote some quando o plano é refeito, e a de um plano que já foi
+    // trocado por outro nunca vai existir. Nenhuma das duas serve de chapa.
+    const uncut = await this.prisma.cutPlanSheet.findMany({
+      where: { cutAt: null, plan: { offcuts: { some: {} }, OR: [{ lotId }, { status: 'SUBSTITUIDO' }] } }, select: { planId: true, index: true },
+    });
+    const ghosts = new Set(uncut.map((s) => `${s.planId}:${s.index}`));
+    const real = (o: { sourcePlanId: string | null; sourceSheet: number | null }) => !ghosts.has(`${o.sourcePlanId}:${o.sourceSheet}`);
     const sheets: Prisma.CutPlanSheetCreateWithoutPlanInput[] = [];
     const usedStock: string[] = [];
     const preview: PreviewSheet[] = [];
@@ -348,12 +364,14 @@ export class CutPlansService {
       // 2) Se "usar retalhos do estoque" estiver ligado, os outros livres (não reservados para outro lote), do menor
       //    para o maior (como no Dinabox). Cada retalho vira uma chapa pequena, com o refilo e a fresa do material,
       //    e fica no plano só se couber peça. 3) O resto vai para chapas inteiras.
-      const chosen = await this.prisma.offcut.findMany({
-        where: { materialId: material.id, status: 'DISPONIVEL', OR: [{ reservedLotId: lotId }, ...(chosenIds.length ? [{ id: { in: chosenIds } }] : [])] },
-      });
+      // Os que o plano anterior deste lote reservou sozinho (reservedAuto) contam como livres para o plano novo.
+      const available = (await this.prisma.offcut.findMany({
+        where: { materialId: material.id, OR: [{ status: 'DISPONIVEL', reservedLotId: null }, { status: { in: ['DISPONIVEL', 'RESERVADO'] }, reservedLotId: lotId }] },
+      })).filter(real);
+      const chosen = available.filter((o) => (o.reservedLotId === lotId && !o.reservedAuto) || chosenIds.includes(o.id));
       chosen.sort((a, b) => Number(b.lengthMm) * Number(b.widthMm) - Number(a.lengthMm) * Number(a.widthMm));
       const others = useStock
-        ? (await this.prisma.offcut.findMany({ where: { materialId: material.id, status: 'DISPONIVEL', reservedLotId: null, id: { notIn: chosen.map((o) => o.id) } } }))
+        ? available.filter((o) => !chosen.includes(o))
           .sort((a, b) => Number(a.lengthMm) * Number(a.widthMm) - Number(b.lengthMm) * Number(b.widthMm))
         : [];
       for (const o of [...chosen, ...others]) {
@@ -427,6 +445,8 @@ export class CutPlansService {
         }
         const last = await tx.cutPlan.findFirst({ where: { lotId }, orderBy: { version: 'desc' } });
         const version = (last?.version ?? 0) + 1;
+        // Plano aprovado que está sendo refeito: devolve o que ele não chegou a cortar.
+        await undoApprovedPlans(tx, current, me, `Plano de corte refeito (v${version})`);
         await tx.cutPlan.updateMany({ where: { lotId, status: { not: 'SUBSTITUIDO' } }, data: { status: 'SUBSTITUIDO' } });
         const plan = await tx.cutPlan.create({
           data: {
@@ -443,6 +463,12 @@ export class CutPlansService {
         // Guarda o plano como saiu do otimizador, para "Redefinir chapa" depois de mover peças.
         const made = await tx.cutPlanSheet.findMany({ where: { planId: plan.id }, orderBy: { index: 'asc' }, include: { placements: true } });
         await tx.cutPlan.update({ where: { id: plan.id }, data: { original: snapshotOf(made) as unknown as Prisma.InputJsonValue } });
+
+        // Os retalhos deste plano ficam reservados para o lote já agora; os que o plano anterior segurava ficam livres.
+        const usedIds = made.flatMap((s) => (s.offcutId ? [s.offcutId] : []));
+        await releaseFromLot(tx, current, me, `Plano v${version} não usa este retalho`, { reservedAuto: true, id: { notIn: usedIds } });
+        await reserveForLot(tx, current, usedIds, me, { auto: true, strict: true, note: `Plano v${version} gerado` });
+        await tx.offcut.updateMany({ where: { takenFromLotId: lotId }, data: { takenFromLotId: null } });
 
         if (lot.status !== 'PLANO_GERADO') {
           await tx.lot.update({ where: { id: lotId }, data: { status: 'PLANO_GERADO' } });
@@ -500,17 +526,27 @@ export class CutPlansService {
         await tx.lotEvent.create({
           data: { lotId: plan.lotId, userId: me.id, type: 'plano', fromStatus: 'PLANO_GERADO', toStatus: 'AGUARDANDO_LIBERACAO', note: `Plano de corte v${plan.version} aprovado${unplaced ? ` com ${unplaced} peça(s) fora do plano` : ''}.` },
         });
-        // Retalhos do estoque usados como chapa: precisam continuar disponíveis e passam a USADO.
-        const fromStock = await tx.cutPlanSheet.findMany({ where: { planId, offcutId: { not: null } }, include: { offcut: true } });
+        // Retalhos do estoque usados como chapa: ficam reservados para o lote até a chapa ser cortada (aí viram USADO sozinhos).
+        const fromStock = await tx.cutPlanSheet.findMany({
+          where: { planId, offcutId: { not: null } },
+          include: { offcut: { select: { code: true, sourceSheet: true, sourcePlan: { select: { status: true, sheets: { select: { index: true, cutAt: true } } } } } } },
+        });
         for (const sh of fromStock) {
-          const o = sh.offcut!;
-          if (o.status !== 'DISPONIVEL') {
-            throw new BadRequestException(`O retalho ${o.code} (chapa ${sh.index}) não está mais disponível. Gere o plano de novo.`);
+          const src = sh.offcut!.sourcePlan;
+          if (src?.status === 'SUBSTITUIDO' && src.sheets.some((x) => x.index === sh.offcut!.sourceSheet && !x.cutAt)) {
+            throw new BadRequestException(`O retalho ${sh.offcut!.code} (chapa ${sh.index}) ia sair de um plano que foi refeito, então ele não existe. Gere o plano de novo.`);
           }
-          await tx.offcut.update({ where: { id: o.id }, data: { status: 'USADO', reservedLotId: null, usedNote: `Lote ${plan.lot.code}, plano v${plan.version}, chapa ${sh.index}` } });
         }
+        const stockIds = fromStock.map((s) => s.offcutId!);
+        try {
+          await reserveForLot(tx, plan.lot, stockIds, me, { auto: true, strict: true, note: `Plano v${plan.version}` });
+        } catch (e) {
+          if (e instanceof OffcutTaken) throw new BadRequestException(`${e.message} Gere o plano de novo.`);
+          throw e;
+        }
+        for (const sh of fromStock) await logOffcuts(tx, [sh.offcutId!], 'RESERVA', me.name, { lotCode: plan.lot.code, note: `Plano v${plan.version} aprovado: guardado até cortar a chapa ${sh.index}` });
         // Retalho reservado para o lote que não recebeu peça volta a ficar livre para outros lotes.
-        await tx.offcut.updateMany({ where: { reservedLotId: plan.lotId, status: 'DISPONIVEL' }, data: { reservedLotId: null } });
+        await releaseFromLot(tx, plan.lot, me, `Plano v${plan.version} aprovado sem usar este retalho`, { id: { notIn: stockIds } });
         // Usinar do outro lado: o plano faz a face A; a face B vai para a aba. Se alguém conferiu no plano, vale
         // a escolha (peças tiradas ou acrescentadas); senão vão sozinhas as peças com usinagem nas faces A e B.
         const planPieces = await tx.piece.findMany({ where: { placements: { some: { sheet: { planId } } } }, select: { id: true, machining: true } });

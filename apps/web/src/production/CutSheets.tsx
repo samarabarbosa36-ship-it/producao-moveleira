@@ -8,7 +8,7 @@ import { StageBars } from './StageProgress';
 import { beep } from './Scan';
 
 type Sheet = {
-  id: string; index: number; lengthMm: number; widthMm: number; cutAt: string | null; cutBy: string | null; offcut: boolean;
+  id: string; index: number; lengthMm: number; widthMm: number; cutAt: string | null; cutBy: string | null; offcut: boolean; offcutCode: string | null; offcutLocation: string | null; offcutMissing: { status: string; usedBy: string | null; usedNote: string | null } | null;
   material: { name: string; code: string }; pieces: number; glossyUp?: boolean | null;
   placements: { x: number; y: number; l: number; w: number; code: string; name: string }[];
 };
@@ -118,7 +118,8 @@ export default function CutSheets() {
               <span className="cs-num">{s.index}</span>
               <div>
                 <b>{s.material.name}</b>
-                <div className="muted">{s.pieces} {s.pieces === 1 ? 'peça' : 'peças'}{s.offcut ? ' · retalho' : ''}</div>
+                <div className="muted">{s.pieces} {s.pieces === 1 ? 'peça' : 'peças'}</div>
+                {s.offcut && <div className="cs-offcut">♻ Pegar o retalho <b>{s.offcutCode}</b>{s.offcutLocation ? ` · 📍 ${s.offcutLocation}` : ''}</div>}
               </div>
             </div>
             {s.glossyUp !== undefined && (
@@ -126,6 +127,7 @@ export default function CutSheets() {
                 {s.glossyUp == null ? '✨ Brilhante: não escolhido' : s.glossyUp ? '⬆ BRILHANTE PARA CIMA' : '⬇ BRILHANTE PARA BAIXO'}
               </div>
             )}
+            {s.offcutMissing && !s.cutAt && <div className="alert err" style={{ margin: 0 }}>⚠ {s.offcutMissing.usedBy ? `${s.offcutMissing.usedBy} usou este retalho${s.offcutMissing.usedNote ? ` (${s.offcutMissing.usedNote})` : ''}.` : 'Este retalho foi liberado do lote.'} Fale com o projetista antes de cortar.</div>}
             <SheetDrawing s={s} />
             {s.cutAt ? (
               <div className="cs-done">

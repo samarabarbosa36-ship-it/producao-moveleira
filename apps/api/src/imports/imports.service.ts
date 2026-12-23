@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { reserveForLot } from '../offcuts/reservations';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../common/prisma.service';
@@ -300,7 +301,8 @@ export class ImportsService {
         });
         // Retalhos escolhidos na tela Criar lote: ficam reservados para este lote (só os que ainda estão livres).
         if (meta.offcutIds?.length) {
-          await tx.offcut.updateMany({ where: { id: { in: meta.offcutIds }, status: 'DISPONIVEL', reservedLotId: null }, data: { reservedLotId: lot.id } });
+          const me = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, name: true } });
+          await reserveForLot(tx, lot, meta.offcutIds, me, { auto: false, strict: false, note: 'Escolhido ao criar o lote' });
         }
 
         const pieces: Prisma.PieceCreateManyInput[] = [];

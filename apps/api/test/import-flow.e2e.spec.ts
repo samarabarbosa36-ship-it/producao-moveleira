@@ -508,8 +508,8 @@ describe('Fluxo de importação (banco real)', () => {
       await api().patch(`/api/offcuts/${r.body[0].id}`).set(auth(admin)).send({ status: 'QUEBRADO' }).expect(400);
       const u = await api().patch(`/api/offcuts/${r.body[0].id}`).set(auth(admin)).send({ status: 'USADO', usedNote: 'Lote 76, peça 222502' }).expect(200);
       expect(u.body.status).toBe('USADO');
-      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'alterar_retalho', entityId: r.body[0].id } });
-      expect(log.details).toMatchObject({ status: { de: 'DISPONIVEL', para: 'USADO' } });
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'usar_retalho', entityId: r.body[0].id } });
+      expect(log.details).toMatchObject({ code: r.body[0].code, para: 'Lote 76, peça 222502' });
     });
   });
 
@@ -786,16 +786,16 @@ describe('Fluxo de importação (banco real)', () => {
       for (const s of fromStock) {
         const o = await prisma.offcut.findUniqueOrThrow({ where: { id: s.offcut.id } });
         expect([Number(s.lengthMm), Number(s.widthMm)]).toEqual([Number(o.lengthMm), Number(o.widthMm)]);
-        expect(o.status).toBe('DISPONIVEL');
+        // Já fica reservado para o lote ao gerar o plano.
+        expect([o.status, o.reservedLotId, o.reservedAuto]).toEqual(['RESERVADO', r.body.id, true]);
         expect(s.placements.length).toBeGreaterThan(0);
       }
-      // Ao aprovar (depois de conferir as chapas), o retalho usado sai do estoque.
+      // Ao aprovar (depois de conferir as chapas), o retalho fica guardado para o lote até a chapa ser cortada.
       const n = await prisma.cutPlanSheet.count({ where: { planId: g.id } });
       for (let i = 1; i <= n; i++) await api().post(`/api/cut-plans/${g.id}/sheets/${i}/check`).set(auth(admin)).send({}).expect(201);
       await api().post(`/api/cut-plans/${g.id}/approve`).set(auth(admin)).send({ acceptUnplaced: true }).expect(201);
       const used = await prisma.offcut.findUniqueOrThrow({ where: { id: fromStock[0].offcut.id } });
-      expect(used.status).toBe('USADO');
-      expect(used.usedNote).toMatch(/Lote 43-R1, plano v1, chapa/);
+      expect([used.status, used.reservedLotId]).toEqual(['RESERVADO', r.body.id]);
     });
 
     it('exclui lote com plano aprovado só com a permissão, devolvendo retalhos de chapas não cortadas', async () => {

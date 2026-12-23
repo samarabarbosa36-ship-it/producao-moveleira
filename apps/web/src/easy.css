@@ -183,6 +183,13 @@ input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; accent-
 .ov-kpi.err { background: var(--err-soft); border-color: var(--err); }
 .ov-kpi.warn { background: var(--warn-soft); border-color: #f59e0b; }
 .ov-kpi.on { outline-width: 4px; }
+/* O quadro cresce até caber o valor em reais inteiro (antes o número passava da borda). */
+@media (min-width: 901px) {
+  .ov-kpis { display: flex; flex-wrap: wrap; }
+  .ov-kpis > * { flex: 1 1 180px; max-width: 320px; }
+  .ov-kpi-v { white-space: nowrap; }
+}
+@media (max-width: 900px) { .ov-kpi-v { font-size: min(calc(28px * var(--fs)), 5vw); } }
 @media (max-width: 640px) { .ez-acts { width: 100%; } .ez-acts .ez-btn { flex: 1; } }
 @media (max-width: 640px) {
   .ez-tile-n { top: 8px; right: 8px; padding: 3px 9px; border-radius: 10px; }

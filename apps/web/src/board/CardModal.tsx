@@ -7,6 +7,7 @@ import { ProjectSteps } from '../projects/Progress';
 import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
 import { Timeline, TimelineBar, TimelineDetails } from './Timeline';
+import { DeleteCardButton } from './DeleteCard';
 import StageApprove from './StageApprove';
 import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
 import { ServiceBox } from '../service/CardService';
@@ -236,6 +237,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                 )}
                 {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
                 {manage && !c.cancelledAt && !c.sourceCardId && !c.labels.includes(CANCEL_PENDING) && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
+                {manage && <DeleteCardButton cardId={c.id} onDone={() => { onChanged(); onClose(); }} />}
                 <button onClick={close} aria-label="Fechar">✕</button>
               </div>
             </div>

@@ -344,18 +344,24 @@ function LotInfo({ lot, canEdit, materials, onSaved }: { lot: any; canEdit: bool
   return (
     <div className="panel lot-info">
       <ErrorBox error={err} />
+      {lot.missingOffcuts?.length > 0 && (
+        <div className="alert err">
+          <b>⚠ Este lote ficou sem retalho que o plano ia usar.</b> Gere o plano de corte de novo.
+          {lot.missingOffcuts.map((o: any) => <div key={o.id}>{o.code}: {o.usedBy ? `${o.status === 'DESCARTADO' ? 'descartado' : 'usado'} por ${o.usedBy} em ${fmtDate(o.usedAt)}${o.usedNote ? ` (${o.usedNote})` : ''}` : 'liberado do lote'}</div>)}
+        </div>
+      )}
       <div className="lot-info-grid">
         <div><span className="muted small">Previsão de entrega</span><b>{lot.dueDate ? new Date(lot.dueDate).toLocaleDateString('pt-BR') : '—'}</b>{days != null && <span className={days < 0 ? 'err-text small' : 'muted small'}>{days < 0 ? `${-days} dia(s) atrasado` : `em ${days} dia(s)`}</span>}</div>
         <div><span className="muted small">Observações</span><span>{lot.notes || '—'}</span></div>
         <div>
-          <span className="muted small">Retalhos escolhidos</span>
-          <span>{res.length ? res.map((o) => `${o.code} (${fmtMm(o.lengthMm)}×${fmtMm(o.widthMm)})`).join(', ') : 'nenhum'}</span>
+          <span className="muted small">Retalhos reservados para este lote</span>
+          <span>{res.length ? res.map((o) => `${o.code} (${fmtMm(o.lengthMm)}×${fmtMm(o.widthMm)}${o.location ? `, ${o.location}` : ''})`).join(', ') : 'nenhum'}</span>
         </div>
       </div>
       {canEdit && (
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
           <button onClick={open}>✎ Nome, entrega e observações</button>
-          <button onClick={() => setPick(res.map((o) => o.id))}>♻ Escolher retalhos</button>
+          <button onClick={() => setPick(res.filter((o) => !o.reservedAuto).map((o) => o.id))}>♻ Escolher retalhos</button>
         </div>
       )}
       {edit && (

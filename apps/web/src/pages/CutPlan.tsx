@@ -305,6 +305,7 @@ export default function CutPlan() {
                     {(sheet.offcuts ?? []).length > 0 && <span>{sheet.offcuts.length} retalho(s)</span>}
                     {sheet.material.grain !== 'NONE' && <span>{GRAIN[sheet.material.grain]}</span>}
                     {sheet.offcut && <span className="badge ok">Retalho {sheet.offcut.code}{sheet.offcut.location ? ` (${sheet.offcut.location})` : ''}</span>}
+                    {sheet.offcut?.takenFromLotId === p.lot.id && <span className="badge err">⚠ {sheet.offcut.usedBy ? `${sheet.offcut.usedBy} usou este retalho${sheet.offcut.usedNote ? `: ${sheet.offcut.usedNote}` : ''}` : 'Este retalho foi liberado'}. Gere o plano de novo.</span>}
                   </div>
                   {canApprove ? (
                     <button className={checkedByMe(sheet) ? 'cp-check on' : 'cp-check'} onClick={() => toggleCheck(sheet)}
@@ -994,7 +995,7 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [pickOpen, setPickOpen] = useState(false);
   useEffect(() => {
-    api.get<any[]>(`/offcuts?status=DISPONIVEL&livresPara=${lotId}`).then((r) => setChosen(r.filter((o) => o.reservedLot?.id === lotId).map((o) => o.id))).catch(() => setChosen([]));
+    api.get<any[]>(`/offcuts?status=DISPONIVEL&livresPara=${lotId}`).then((r) => setChosen(r.filter((o) => o.reservedLot?.id === lotId && !o.reservedAuto).map((o) => o.id))).catch(() => setChosen([]));
   }, [lotId]);
   // Sobra mínima padrão e "trabalhar com retalhos" vêm da máquina (Configurações).
   useEffect(() => {
@@ -1091,7 +1092,7 @@ function GenerateModal({ lotId, hasPlan, onClose, onDone }: { lotId: string; has
         <input type="checkbox" checked={useStock} onChange={(e) => setUseStock(e.target.checked)} /> <b>Usar também outros retalhos do estoque</b>
         <span className="muted small" style={{ display: 'block', marginLeft: 24 }}>
           Antes de abrir chapa nova, o sistema tenta encaixar peças nos retalhos disponíveis do mesmo material (do menor para o maior){stock !== null ? ` · ${stock} retalho(s) disponível(is) agora` : ''}.
-          O retalho usado sai do estoque quando o plano é aprovado.
+          O retalho usado fica reservado para este lote na hora e sai do estoque quando a chapa for cortada.
         </span>
       </label>
       <label className="switch" style={{ margin: '0 0 12px', display: 'block' }}>

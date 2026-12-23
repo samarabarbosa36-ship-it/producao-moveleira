@@ -3,6 +3,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { LotStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
+import { offcutCut, offcutUncut } from '../offcuts/reservations';
 
 /**
  * Etapas da peça na fábrica (Michael, 08/12): Corte (operador da CNC) → Duplagem (se tiver, antes da fita) → Fitagem
@@ -42,6 +43,10 @@ const pieceSelect = {
 export class ScansService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly board: BoardEventsService) {}
 
+  private userOf(tx: Prisma.TransactionClient, id: string) {
+    return tx.user.findUniqueOrThrow({ where: { id }, select: { id: true, name: true } });
+  }
+
   private checkStage(stage: string): Stage {
     if (!STAGES.includes(stage as Stage)) throw new BadRequestException('Etapa inválida.');
     return stage as Stage;
@@ -71,6 +76,7 @@ export class ScansService {
       const prev = await tx.pieceScan.findUnique({ where: { pieceId_stage: { pieceId: piece.id, stage } }, include: { user: { select: { name: true } } } });
       if (prev) return { result: 'repeated' as const, scan: prev };
       const scan = await tx.pieceScan.create({ data: { pieceId: piece.id, lotId: piece.lot.id, stage, userId }, include: { user: { select: { name: true } } } });
+      if (stage === 'Corte') await this.offcutsAllCut(tx, piece.id, { id: userId, name: scan.user.name });
       if (piece.lot.status === 'LIBERADO') {
         await tx.lot.update({ where: { id: piece.lot.id }, data: { status: 'EM_PRODUCAO' } });
         await tx.lotEvent.create({ data: { lotId: piece.lot.id, userId, type: 'status', fromStatus: 'LIBERADO', toStatus: 'EM_PRODUCAO', note: `Primeira peça bipada (${stage})` } });
@@ -85,6 +91,17 @@ export class ScansService {
       stage,
       progress: progress.stages.find((s) => s.stage === stage),
     };
+  }
+
+  /** Quem bipa peça por peça: quando a última peça de um retalho é cortada, o retalho sai do estoque. */
+  private async offcutsAllCut(tx: Prisma.TransactionClient, pieceId: string, me: { id: string; name: string }) {
+    const sheets = await tx.cutPlanSheet.findMany({
+      where: { offcutId: { not: null }, cutAt: null, plan: { status: 'APROVADO' }, placements: { some: { pieceId } } }, select: { id: true, placements: { select: { pieceId: true } } },
+    });
+    for (const s of sheets) {
+      const ids = [...new Set(s.placements.map((p) => p.pieceId))];
+      if ((await tx.pieceScan.count({ where: { stage: 'Corte', pieceId: { in: ids } } })) === ids.length) await offcutCut(tx, s.id, me);
+    }
   }
 
   /** Última peça do lote cortada: avisa o quadro (lote de avaria não conta). */
@@ -110,7 +127,7 @@ export class ScansService {
         sheets: {
           orderBy: { index: 'asc' },
           select: {
-            id: true, index: true, lengthMm: true, widthMm: true, cutAt: true, offcutId: true, glossyUp: true,
+            id: true, index: true, lengthMm: true, widthMm: true, cutAt: true, glossyUp: true, offcut: { select: { code: true, location: true, takenFromLotId: true, status: true, usedBy: true, usedNote: true } },
             cutBy: { select: { name: true } }, material: { select: { name: true, code: true, glossySide: true } },
             placements: { select: { xMm: true, yMm: true, lengthMm: true, widthMm: true, piece: { select: { externalId: true, name: true } } } },
           },
@@ -122,7 +139,9 @@ export class ScansService {
       cut: p.sheets.filter((s) => s.cutAt).length,
       sheets: p.sheets.map((s) => ({
         id: s.id, index: s.index, lengthMm: Number(s.lengthMm), widthMm: Number(s.widthMm), cutAt: s.cutAt, cutBy: s.cutBy?.name ?? null,
-        offcut: !!s.offcutId, material: s.material, glossyUp: s.material.glossySide ? s.glossyUp : undefined, pieces: s.placements.length,
+        offcut: !!s.offcut, offcutCode: s.offcut?.code ?? null, offcutLocation: s.offcut?.location ?? null,
+        offcutMissing: s.offcut && s.offcut.takenFromLotId === p.lot.id ? { status: s.offcut.status, usedBy: s.offcut.usedBy, usedNote: s.offcut.usedNote } : null,
+        material: s.material, glossyUp: s.material.glossySide ? s.glossyUp : undefined, pieces: s.placements.length,
         placements: s.placements.map((x) => ({ x: Number(x.xMm), y: Number(x.yMm), l: Number(x.lengthMm), w: Number(x.widthMm), code: x.piece.externalId, name: x.piece.name })),
       })),
     }));
@@ -146,6 +165,7 @@ export class ScansService {
       if (sheet.cutAt) return this.cutSheets(lot.id).then((r) => r[0]);
       await this.prisma.$transaction(async (tx) => {
         await tx.cutPlanSheet.update({ where: { id: sheetId }, data: { cutAt: new Date(), cutById: user.id } });
+        await offcutCut(tx, sheetId, await this.userOf(tx, user.id));
         await tx.pieceScan.createMany({ data: pieceIds.map((pieceId) => ({ pieceId, lotId: lot.id, stage: 'Corte', userId: user.id })), skipDuplicates: true });
         if (lot.status === 'LIBERADO') {
           await tx.lot.update({ where: { id: lot.id }, data: { status: 'EM_PRODUCAO' } });
@@ -163,10 +183,11 @@ export class ScansService {
         where: { pieceId: { in: pieceIds }, sheet: { planId: sheet.planId, id: { not: sheetId }, cutAt: { not: null } } }, select: { pieceId: true },
       });
       const keep = new Set(elsewhere.map((e) => e.pieceId));
-      await this.prisma.$transaction([
-        this.prisma.cutPlanSheet.update({ where: { id: sheetId }, data: { cutAt: null, cutById: null } }),
-        this.prisma.pieceScan.deleteMany({ where: { pieceId: { in: pieceIds.filter((id) => !keep.has(id)) }, stage: 'Corte' } }),
-      ]);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.cutPlanSheet.update({ where: { id: sheetId }, data: { cutAt: null, cutById: null } });
+        await offcutUncut(tx, sheetId, await this.userOf(tx, user.id));
+        await tx.pieceScan.deleteMany({ where: { pieceId: { in: pieceIds.filter((id) => !keep.has(id)) }, stage: 'Corte' } });
+      });
       await this.audit.log({ userId: user.id, action: 'chapa-desmarcada', entity: 'lot', entityId: lot.id, details: { chapa: sheet.index, pecas: pieceIds.length } });
     }
     return (await this.cutSheets(lot.id))[0];
@@ -178,7 +199,15 @@ export class ScansService {
     if (!s) throw new NotFoundException('Bipagem não encontrada.');
     const own = s.userId === user.id && Date.now() - s.createdAt.getTime() < 3600_000;
     if (!own && !user.permissions.includes('lots.status')) throw new ForbiddenException('Só quem bipou (na mesma hora) ou o gestor pode desfazer.');
-    await this.prisma.pieceScan.delete({ where: { id } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.pieceScan.delete({ where: { id } });
+      if (s.stage !== 'Corte') return;
+      const sheets = await tx.cutPlanSheet.findMany({ where: { offcutId: { not: null }, cutAt: null, plan: { status: 'APROVADO' }, placements: { some: { pieceId: s.pieceId } } }, select: { id: true } });
+      if (sheets.length) {
+        const me = await this.userOf(tx, user.id);
+        for (const x of sheets) await offcutUncut(tx, x.id, me);
+      }
+    });
     await this.audit.log({ userId: user.id, action: 'desfazer-bipagem', entity: 'lot', entityId: s.lotId, details: { peca: s.piece.externalId, etapa: s.stage, bipadoEm: s.createdAt } });
     return { ok: true };
   }

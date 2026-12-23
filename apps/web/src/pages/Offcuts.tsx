@@ -1,17 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
 import { BigIcon, EasyHead } from '../easy';
 import { useLoad, useSearchAsYouType } from '../hooks';
+import OffcutDetail, { Situation, UseForm } from '../offcuts/OffcutDetail';
+import { OFFCUT_STATUS, situationText } from '../offcuts/status';
+import '../offcuts/offcuts.css';
 import { ErrorBox, Loading, Modal } from '../ui';
 
-export const OFFCUT_STATUS: Record<string, [string, string]> = {
-  DISPONIVEL: ['Disponível', 'ok'],
-  RESERVADO: ['Reservado', 'warn'],
-  USADO: ['Usado', ''],
-  DESCARTADO: ['Descartado', 'err'],
-};
 
 function NewOffcut({ materials, onClose, onSaved }: { materials: any[]; onClose: () => void; onSaved: (created: any[]) => void }) {
   const [f, setF] = useState({ materialId: '', lengthMm: '', widthMm: '', quantity: '1', location: '', notes: '' });
@@ -52,47 +49,6 @@ function NewOffcut({ materials, onClose, onSaved }: { materials: any[]; onClose:
   );
 }
 
-function EditOffcut({ offcut, onClose, onSaved }: { offcut: any; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({
-    status: offcut.status, location: offcut.location ?? '', notes: offcut.notes ?? '', usedNote: offcut.usedNote ?? '',
-    lengthMm: String(Number(offcut.lengthMm)), widthMm: String(Number(offcut.widthMm)),
-  });
-  const [err, setErr] = useState<string | null>(null);
-  const save = async () => {
-    setErr(null);
-    try {
-      await api.patch(`/offcuts/${offcut.id}`, f);
-      onSaved();
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  };
-  return (
-    <Modal title={`Retalho ${offcut.code}`} onClose={onClose}
-      actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" onClick={save}>💾 Salvar</button></>}>
-      <ErrorBox error={err} />
-      <p className="small">{offcut.material.code} · {offcut.material.name}{offcut.sourceLotCode && <> · veio do lote {offcut.sourceLotCode}, chapa {offcut.sourceSheet}</>}</p>
-      <div className="row">
-        <label className="f" style={{ flex: 1 }}>Situação
-          <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
-            {Object.entries(OFFCUT_STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </label>
-        <label className="f" style={{ flex: 1 }}>Local<input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></label>
-      </div>
-      <div className="row" style={{ marginTop: 8 }}>
-        <label className="f" style={{ flex: 1 }}>Comprimento (mm)<input value={f.lengthMm} inputMode="decimal" onChange={(e) => setF({ ...f, lengthMm: e.target.value })} /></label>
-        <label className="f" style={{ flex: 1 }}>Largura (mm)<input value={f.widthMm} inputMode="decimal" onChange={(e) => setF({ ...f, widthMm: e.target.value })} /></label>
-      </div>
-      {(f.status === 'USADO' || f.status === 'RESERVADO') && (
-        <label className="f" style={{ marginTop: 8 }}>Usado / reservado para<input value={f.usedNote} placeholder="ex.: lote 80, peça 223010" onChange={(e) => setF({ ...f, usedNote: e.target.value })} /></label>
-      )}
-      <label className="f" style={{ marginTop: 8 }}>Observações<textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
-      <p className="muted small">Toda alteração fica registrada na auditoria.</p>
-    </Modal>
-  );
-}
-
 export default function Offcuts() {
   const { can } = useAuth();
   const [filters, setFilters] = useState({ materialId: '', status: 'DISPONIVEL,RESERVADO', minLength: '', minWidth: '', search: '' });
@@ -101,11 +57,26 @@ export default function Offcuts() {
   useSearchAsYouType(filters, (f) => { setApplied(f); setSel(new Set()); });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<any | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [using, setUsing] = useState<any | null>(null);
   const materials = useLoad(() => api.get<any[]>('/materials'), []);
   const qs = new URLSearchParams(Object.entries(applied).filter(([, v]) => v) as [string, string][]).toString();
   const list = useLoad(() => api.get<any[]>(`/offcuts?${qs}`), [qs]);
   const rows = list.data ?? [];
+  const sum = useLoad(() => api.get<Record<string, number>>('/offcuts/resumo'), []);
+  const refresh = () => { list.reload(); sum.reload(); };
+  // Reservas e baixas feitas pelo plano e pelo corte em outros computadores aparecem sozinhas.
+  useEffect(() => {
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') { list.reload(); sum.reload(); } }, 60_000);
+    return () => window.clearInterval(t);
+  }, [list.reload, sum.reload]);
+  /** Leitor de código de barras na busca: o código do retalho abre a ficha dele direto. */
+  const openByCode = async () => {
+    const code = filters.search.trim().toUpperCase();
+    if (!/^R-\d+$/.test(code)) return;
+    const hit = (await api.get<any[]>(`/offcuts?search=${encodeURIComponent(code)}`).catch(() => [])).find((o) => o.code === code);
+    if (hit) setOpen(hit.id);
+  };
   const manage = can('offcuts.manage');
 
   const toggle = (id: string) => {
@@ -121,7 +92,7 @@ export default function Offcuts() {
     const n = (v: unknown) => String(Number(v)).replace('.', ',');
     const head = ['Código', 'Material', 'Código do material', 'Comprimento (mm)', 'Largura (mm)', 'Área (m²)', 'Situação', 'Local', 'Origem', 'Entrada', 'Conferido'];
     const body = rows.map((o) => [q(o.code), q(o.material.name), q(o.material.code), n(o.lengthMm), n(o.widthMm), n(Math.round((Number(o.lengthMm) * Number(o.widthMm)) / 1e4) / 100),
-      q(OFFCUT_STATUS[o.status][0]), q(o.location), q(origin(o)), q(new Date(o.createdAt).toLocaleDateString('pt-BR')), ''].join(';'));
+      q(situationText(o)), q(o.location), q(origin(o)), q(new Date(o.createdAt).toLocaleDateString('pt-BR')), ''].join(';'));
     const blob = new Blob(['\ufeff' + [head.map(q).join(';'), ...body].join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -134,7 +105,7 @@ export default function Offcuts() {
   const noLoc = rows.filter((o) => !o.location && (o.status === 'DISPONIVEL' || o.status === 'RESERVADO')).length;
   const mats = new Set(rows.map((o) => o.material.id ?? o.material.code)).size;
   const setStatus = (v: string) => { const f = { ...filters, status: v }; setFilters(f); setApplied(f); setSel(new Set()); };
-  const STATUS_TABS: [string, string][] = [['DISPONIVEL,RESERVADO', 'Em estoque'], ['DISPONIVEL', 'Disponíveis'], ['RESERVADO', 'Reservados'], ['USADO', 'Usados'], ['DESCARTADO', 'Descartados'], ['', 'Todos']];
+  const STATUS_TABS: [string, string][] = [['DISPONIVEL,RESERVADO', 'Em estoque'], ['DISPONIVEL', 'Livres'], ['RESERVADO', 'Reservados'], ['USADO', 'Usados'], ['DESCARTADO', 'Descartados'], ['', 'Todos']];
 
   return (
     <>
@@ -146,7 +117,7 @@ export default function Offcuts() {
           <tbody>
             {rows.map((o) => (
               <tr key={o.id}><td><b>{o.code}</b></td><td>{o.material.name}</td><td className="num">{fmtMm(o.lengthMm)}</td><td className="num">{fmtMm(o.widthMm)}</td>
-                <td>{OFFCUT_STATUS[o.status][0]}</td><td>{o.location}</td><td>{origin(o)}</td><td className="off-check">☐</td></tr>
+                <td>{situationText(o)}</td><td>{o.location}</td><td>{origin(o)}</td><td className="off-check">☐</td></tr>
             ))}
           </tbody>
         </table>
@@ -160,18 +131,20 @@ export default function Offcuts() {
         <button disabled={!rows.length} onClick={() => window.print()}>🖨️ Imprimir lista</button>
         <button disabled={!rows.length} onClick={exportCsv}>📊 Planilha</button>
       </div>
-      {list.data && (
+      {sum.data && (
         <div className="ov-kpis stock-kpi-row">
-          <div className="ov-kpi"><span className="ov-kpi-v">{rows.length}</span><span className="ov-kpi-l">Retalhos na lista</span><span className="ov-kpi-h">{STATUS_TABS.find(([k]) => k === applied.status)?.[1] ?? ''}</span></div>
-          <div className="ov-kpi"><span className="ov-kpi-v">{totalArea.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m²</span><span className="ov-kpi-l">Área somada</span><span className="ov-kpi-h">{mats} material(is)</span></div>
-          <div className={`ov-kpi ${noLoc ? 'warn' : 'ok'}`}><span className="ov-kpi-v">{noLoc}</span><span className="ov-kpi-l">Sem local</span><span className="ov-kpi-h">falta dizer onde está guardado</span></div>
+          {([['DISPONIVEL', 'Livres', 'ok', 'pode usar'], ['RESERVADO', 'Reservados', 'warn', 'guardados, não usar'], ['USADO', 'Usados', '', 'veja quem usou'], ['DESCARTADO', 'Descartados', '', '']] as const).map(([k, l, cls, h]) => (
+            <button key={k} type="button" className={`ov-kpi ${sum.data![k] ? cls : ''}${applied.status === k ? ' on' : ''}`} aria-pressed={applied.status === k} onClick={() => setStatus(k)}>
+              <span className="ov-kpi-v">{sum.data![k]}</span><span className="ov-kpi-l">{l}</span><span className="ov-kpi-h">{h}</span>
+            </button>
+          ))}
         </div>
       )}
       <div className="panel stock-panel">
       <nav className="cm-tabs stock-tabs" aria-label="Situação">
         {STATUS_TABS.map(([k, l]) => <button key={k || 'todos'} type="button" className={applied.status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}</button>)}
       </nav>
-      <form className="row" style={{ marginBottom: 12, alignItems: 'flex-end' }} onSubmit={(e) => { e.preventDefault(); setApplied(filters); setSel(new Set()); }}>
+      <form className="row" style={{ marginBottom: 12, alignItems: 'flex-end' }} onSubmit={(e) => { e.preventDefault(); setApplied(filters); setSel(new Set()); openByCode(); }}>
         <label className="f">Material
           <select value={filters.materialId} onChange={(e) => setFilters({ ...filters, materialId: e.target.value })}>
             <option value="">Todos</option>
@@ -185,11 +158,12 @@ export default function Offcuts() {
             <input value={filters.minWidth} onChange={(e) => setFilters({ ...filters, minWidth: e.target.value })} placeholder="larg." inputMode="decimal" style={{ width: 80 }} />
           </span>
         </label>
-        <label className="f">Código, local ou lote<input value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} /></label>
+        <label className="f">Código, local, lote ou pessoa<input placeholder="ou bipe a etiqueta" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} /></label>
         <button className="primary" type="submit">Filtrar</button>
       </form>
       <ErrorBox error={list.error || materials.error} />
-      <Loading show={list.loading} />
+      <Loading show={list.loading && !list.data} />
+      {list.data && <p className="muted small" style={{ margin: '0 0 8px' }}>{rows.length} retalho(s) · {totalArea.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} m² · {mats} material(is){noLoc > 0 && <> · <b>{noLoc} sem local anotado</b></>}</p>}
       {list.data && (
         <>
           <div className="table-wrap">
@@ -197,35 +171,40 @@ export default function Offcuts() {
               <thead>
                 <tr>
                   <th><input type="checkbox" aria-label="Selecionar todos" checked={rows.length > 0 && sel.size === rows.length} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((o) => o.id)) : new Set())} /></th>
-                  <th>Código</th><th>Material</th><th className="num">Comprimento</th><th className="num">Largura</th><th>Situação</th><th>Local</th><th>Origem</th><th>Entrada</th><th></th>
+                  <th>Código</th><th>Material</th><th>Medida (mm)</th><th>Situação</th><th>Local</th><th>Entrada</th><th></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((o) => (
                   <tr key={o.id}>
                     <td><input type="checkbox" checked={sel.has(o.id)} onChange={() => toggle(o.id)} aria-label={`Selecionar ${o.code}`} /></td>
-                    <td><b>{o.code}</b></td>
+                    <td><button type="button" className="link off-code" onClick={() => setOpen(o.id)}>{o.code}</button></td>
                     <td>{o.material.name}<div className="muted small">{o.material.code}</div></td>
-                    <td className="num">{fmtMm(o.lengthMm)}</td>
-                    <td className="num">{fmtMm(o.widthMm)}</td>
-                    <td><span className={`badge ${OFFCUT_STATUS[o.status][1]}`}>{OFFCUT_STATUS[o.status][0]}</span>{o.usedNote && <div className="muted small">{o.usedNote}</div>}</td>
+                    <td className="off-size">{fmtMm(o.lengthMm)} × {fmtMm(o.widthMm)}</td>
+                    <td><Situation o={o} /></td>
                     <td>{o.location}</td>
                     <td className="small">
-                      {o.sourcePlan ? <Link to={`/lotes/${o.sourcePlan.lotId}/plano`}>Lote {o.sourceLotCode} · chapa {o.sourceSheet}</Link> : <span className="muted">manual</span>}
+                      {o.sourcePlan ? <Link to={`/lotes/${o.sourcePlan.lotId}/plano`}>Lote {o.sourceLotCode} · chapa {o.sourceSheet}</Link> : <span className="muted">cadastrado à mão</span>}
+                      <div className="muted">{new Date(o.createdAt).toLocaleDateString('pt-BR')} · {o.createdBy.name}</div>
+                      {o.origin === 'NAO_CORTADO' && <div className="off-wait">✂ chapa ainda não cortada</div>}
+                      {o.origin === 'NAO_EXISTE' && <div className="off-wait err">o plano foi refeito: confira se existe</div>}
                     </td>
-                    <td className="small">{new Date(o.createdAt).toLocaleDateString('pt-BR')}<div className="muted">{o.createdBy.name}</div></td>
-                    <td>{manage && <button onClick={() => setEditing(o)}>✏️ Editar</button>}</td>
+                    <td><div className="off-acts">
+                      {manage && o.status !== 'USADO' && o.status !== 'DESCARTADO' && !o.reservedLot && <button className="primary" onClick={() => setUsing(o)}>✋ Usar</button>}
+                      <button onClick={() => setOpen(o.id)}>Ver</button>
+                    </div></td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={10} className="muted">Nenhum retalho. As sobras acima do mínimo entram aqui quando um plano de corte é aprovado.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={8} className="muted">Nenhum retalho. As sobras acima do mínimo entram aqui quando um plano de corte é aprovado.</td></tr>}
               </tbody>
             </table>
           </div>
         </>
       )}
       </div>
-      {creating && <NewOffcut materials={materials.data ?? []} onClose={() => setCreating(false)} onSaved={(c) => { setCreating(false); list.reload(); setSel(new Set(c.map((o: any) => o.id))); }} />}
-      {editing && <EditOffcut offcut={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
+      {creating && <NewOffcut materials={materials.data ?? []} onClose={() => setCreating(false)} onSaved={(c) => { setCreating(false); refresh(); setSel(new Set(c.map((o: any) => o.id))); }} />}
+      {open && <OffcutDetail id={open} manage={manage} canRelease={can('offcuts.release')} onClose={() => setOpen(null)} onChanged={refresh} />}
+      {using && <UseForm offcut={using} onClose={() => setUsing(null)} onDone={() => { setUsing(null); refresh(); }} />}
       </div>
     </>
   );

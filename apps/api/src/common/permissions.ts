@@ -19,6 +19,7 @@ export const PERMISSIONS = {
   'cutplans.approve': 'Aprovar planos de corte (conferindo chapa por chapa antes)',
   'offcuts.view': 'Consultar estoque de retalhos',
   'offcuts.manage': 'Cadastrar e movimentar retalhos',
+  'offcuts.release': 'Liberar ou usar retalho que está reservado para um lote',
   'labels.manage': 'Criar e alterar modelos de etiqueta',
   'machines.manage': 'Configurar máquina e ferramentas',
   'damages.manage': 'Registrar avarias e criar lotes de reposição',
@@ -71,7 +72,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   PROJETISTA: ['tools.view', 'projects.cancel.request', 'materials.view', 'projects.view', 'projects.manage', 'imports.manage', 'lots.view', 'lots.status', 'cutplans.manage', 'offcuts.view', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'tickets.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'board.view', 'board.manage', 'agenda.view', 'service.view'],
   OPERADOR_CNC: ['tools.view', 'maintenance.done', 'materials.view', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'damages.manage', 'tickets.create', 'production.scan', 'production.pack', 'board.view', 'agenda.view', 'service.view'],
   ALMOXARIFE: ['tools.view', 'tools.manage', 'materials.view', 'materials.manage', 'projects.view', 'lots.view', 'offcuts.view', 'offcuts.manage', 'tickets.create', 'catalog.view', 'catalog.manage', 'stock.view', 'stock.move', 'stock.manage', 'board.view', 'agenda.view', 'service.view', 'purchases.view', 'purchases.manage'],
-  GESTOR: ['tools.view', 'tools.manage', 'maintenance.manage', 'maintenance.done', 'projects.cancel.request', 'lots.manual', 'imports.manage', 'materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage', 'agenda.view', 'agenda.manage', 'service.view', 'service.manage', 'purchases.view', 'purchases.manage'],
+  GESTOR: ['offcuts.release', 'tools.view', 'tools.manage', 'maintenance.manage', 'maintenance.done', 'projects.cancel.request', 'lots.manual', 'imports.manage', 'materials.view', 'projects.view', 'lots.view', 'lots.status', 'lots.release', 'audit.view', 'cutplans.manage', 'cutplans.approve', 'offcuts.view', 'offcuts.manage', 'labels.manage', 'machines.manage', 'damages.manage', 'tickets.create', 'otherside.handle', 'catalog.view', 'dinabox.import', 'stock.view', 'stock.move', 'production.scan', 'production.pack', 'board.view', 'board.manage', 'agenda.view', 'agenda.manage', 'service.view', 'service.manage', 'purchases.view', 'purchases.manage'],
   // Montador / motorista: só a agenda dele (tela de celular) e os chamados de assistência.
   MONTADOR: ['agenda.view', 'service.view'],
   VENDEDOR: ['projects.cancel.request', 'projects.view', 'tickets.create', 'board.view', 'board.manage', 'board.values', 'crm.view', 'crm.manage', 'agenda.view', 'agenda.manage', 'service.view', 'service.manage'],

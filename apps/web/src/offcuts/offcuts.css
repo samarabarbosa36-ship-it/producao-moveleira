@@ -1,0 +1,20 @@
+/* Retalhos: situação de cada um, ações e histórico. */
+.main button.off-code { all: unset; cursor: pointer; font-weight: 800; color: var(--accent); white-space: nowrap; }
+.main button.off-code:hover { text-decoration: underline; }
+.main button.off-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.off-size { font-weight: 700; white-space: nowrap; }
+.off-sit { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 150px; }
+.off-sit small { font-size: calc(12.5px * var(--fs)); overflow-wrap: anywhere; }
+.off-wait { font-size: calc(12px * var(--fs)); color: var(--warn); font-weight: 600; }
+.off-wait.err { color: var(--err); }
+.off-acts { display: flex; gap: 6px; justify-content: flex-end; }
+@media (max-width: 640px) { .off-acts { justify-content: flex-start; } }
+.off-big { border: 2px solid var(--s, var(--border)); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; }
+.off-big.DISPONIVEL { --s: #16a34a; } .off-big.RESERVADO { --s: #f59e0b; } .off-big.USADO { --s: #64748b; } .off-big.DESCARTADO { --s: #dc2626; }
+.off-big b.off-t { display: block; font-size: calc(20px * var(--fs)); }
+.off-opts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.off-hist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.off-hist li { border-left: 4px solid var(--border); padding: 2px 0 2px 12px; overflow-wrap: anywhere; }
+.off-form { display: flex; flex-direction: column; gap: 12px; }
+.off-form input:not([type=checkbox]), .off-form select, .off-form textarea { width: 100%; }
+.off-form .row > .f { flex: 1 1 120px; }

@@ -2743,4 +2743,6 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .how-row { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 .how-btn { display: inline-flex; align-items: center; gap: 8px; padding: 6px 16px 6px 8px; border: 2px solid var(--accent); border-radius: 999px; font-weight: 700; color: var(--link); }
 .how-btn span { display: grid; place-items: center; width: 26px; height: 26px; padding-left: 2px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; }
+.how-long, .how-short { font-weight: inherit; }
+.how-short { display: none; }
 .how-video { display: block; width: 100%; max-height: 72vh; border-radius: 12px; background: #0f172a; }

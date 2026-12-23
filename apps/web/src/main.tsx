@@ -6,6 +6,10 @@ import App from './App';
 import UploadBar from './UploadBar';
 import './styles.css';
 import './easy.css';
+import './phone.css';
+import { startPhone } from './phone';
+
+startPhone();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

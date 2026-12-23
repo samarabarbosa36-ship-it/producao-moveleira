@@ -30,7 +30,7 @@ export function HowItWorks() {
   return (
     <>
       <div className="how-row no-print">
-        <button type="button" className="how-btn" onClick={() => setOpen(file)} title={`Vídeo: como funciona ${title}`}><span aria-hidden="true">▶</span>Como funciona</button>
+        <button type="button" className="how-btn" onClick={() => setOpen(file)} title={`Vídeo: como funciona ${title}`}><span aria-hidden="true">▶</span><b className="how-long">Como funciona</b><b className="how-short">Vídeo</b></button>
       </div>
       {open === file && (
         <Modal wide title={`Como funciona: ${title}`} onClose={() => setOpen(null)} actions={<button onClick={() => setOpen(null)}>✕ Fechar</button>}>

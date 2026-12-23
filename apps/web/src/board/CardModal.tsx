@@ -238,7 +238,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                 {manage && <button className="primary" disabled={!dirty} onClick={save}>{saved && !dirty ? 'Salvo ✓' : 'Salvar'}</button>}
                 {manage && !c.cancelledAt && !c.sourceCardId && !c.labels.includes(CANCEL_PENDING) && <CancelProjectButton cardId={c.id} className="danger-solid" onDone={() => { reload(); onChanged?.(); }} />}
                 {manage && <DeleteCardButton cardId={c.id} onDone={() => { onChanged(); onClose(); }} />}
-                <button onClick={close} aria-label="Fechar">✕</button>
+                <button className="cm-close" onClick={close} aria-label="Fechar">✕</button>
               </div>
             </div>
             {c.timeline && !c.cancelledAt && (

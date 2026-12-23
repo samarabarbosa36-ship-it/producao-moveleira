@@ -64,6 +64,7 @@ const OtherSide = lazyPage(() => import('./pages/OtherSide'));
 import { Icon } from './icons';
 import { BigIcon } from './easy';
 import { PushBanner } from './push';
+import { HowItWorks } from './HowItWorks';
 import DailyRating from './ratings/DailyRating';
 const LabelTemplates = lazyPage(() => import('./labels/LabelTemplates'));
 const LabelEditor = lazyPage(() => import('./labels/LabelEditor'));
@@ -469,6 +470,7 @@ export default function App() {
         </aside>
       <main className="main">
         <PushBanner />
+        <HowItWorks />
         {EASY_BACK.has(loc.pathname) && !EASY_HEAD.has(loc.pathname) && can('lots.view') && <Link to="/fabrica" className="ez-back no-print"><BigIcon name="casa" />Início</Link>}
         {current && page && loc.pathname !== '/fabrica' && !EASY_BACK.has(loc.pathname) && (
           <div className="crumbs">{page[1] !== current.label && <><span>{current.label}</span><span aria-hidden="true">›</span></>}{isActive(page[0]) ? <b>{page[1]}</b> : <><Link to={page[0]}>{page[1]}</Link><span aria-hidden="true">›</span><b>Detalhe</b></>}</div>

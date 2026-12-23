@@ -2738,3 +2738,9 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
   --text: #1f2933; --muted: #6b7280; --border: #e6e8ec; --link: #1d4ed8; --accent-soft: #dbeafe; --err: #b91c1c; --err-soft: #fee2e2;
   --dk-bg-fff: #fff; --dk-bd-d1d5db: #d1d5db; --dk-bg-f9fafb: #f9fafb;
 }
+
+/* Botão "Como funciona": abre o vídeo curto que explica a tela (HowItWorks.tsx). */
+.how-row { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.how-btn { display: inline-flex; align-items: center; gap: 8px; padding: 6px 16px 6px 8px; border: 2px solid var(--accent); border-radius: 999px; font-weight: 700; color: var(--link); }
+.how-btn span { display: grid; place-items: center; width: 26px; height: 26px; padding-left: 2px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; }
+.how-video { display: block; width: 100%; max-height: 72vh; border-radius: 12px; background: #0f172a; }

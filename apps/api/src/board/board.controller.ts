@@ -12,6 +12,7 @@ import { TrelloFilesService } from './trello-files.service';
 import { TrelloSyncService } from './trello-sync.service';
 import { BoardStageApprovalService } from './stage-approval.service';
 import { BoardCardDeleteService } from './card-delete.service';
+import { BoardCardMatchService } from './card-match.service';
 
 const values = (me: AuthUser) => (me.permissions as string[]).includes('board.values');
 const fileName = (f: Express.Multer.File) => (Buffer.from(f.originalname, 'latin1').toString('utf8') || 'arquivo').replace(/[\r\n"\\/]/g, '_').slice(0, 200);
@@ -26,6 +27,7 @@ export class BoardController {
     private readonly archive: BoardArchiveService,
     private readonly stageApproval: BoardStageApprovalService,
     private readonly cardDelete: BoardCardDeleteService,
+    private readonly match: BoardCardMatchService,
   ) {}
 
   @Get()
@@ -133,6 +135,7 @@ export class BoardController {
       }
     }
     assertNewCard(body, files.length);
+    await this.match.assertNone({ name: String(body.clientName) }, [...(Array.isArray(body.environments) ? body.environments.map(String) : [String(body.environments)])]);
     const card = await this.svc.createCard(body, values(me), me.id);
     await this.svc.addFiles(card.id, files.map((f) => ({ name: fileName(f), mime: f.mimetype || 'application/octet-stream', file: f })), me.id, true);
     return card;
@@ -251,6 +254,20 @@ export class BoardController {
   @RequirePermissions('board.manage')
   approval(@Param('id') id: string, @Body() body: any, @CurrentUser() me: AuthUser) {
     return this.svc.sendToApproval(id, str(body, 'note', { max: 1000 }), me.id);
+  }
+
+  /** Cartões do mesmo cliente que podem ser o mesmo projeto (para juntar). */
+  @Get('cards/:id/repetidos')
+  @RequirePermissions('board.manage')
+  duplicates(@Param('id') id: string) {
+    return this.match.candidates(id);
+  }
+
+  /** Junta o cartão repetido neste: nada se perde, o repetido some. */
+  @Post('cards/:id/juntar')
+  @RequirePermissions('board.manage')
+  mergeCards(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
+    return this.match.merge(id, String(b?.otherId ?? ''), me.id);
   }
 
   /** O que some junto com o cartão, para a tela mostrar antes de confirmar. */

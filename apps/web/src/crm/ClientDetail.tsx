@@ -254,8 +254,9 @@ function DealBox({ d, meta, sel, manage, values, canBoard, act, onWa }: {
           <Link to={`/quadro?cartao=${d.card.id}`} className="small">🗂 Cartão #{d.card.number} · {d.card.column.name} →</Link>
         ) : manage && canBoard && isOpen ? (
           <button className="small" onClick={async () => {
-            if (!window.confirm('Criar o cartão deste atendimento no quadro de projetos (primeira coluna), com o cliente, o vendedor e o valor?')) return;
+            if (!window.confirm('Criar o cartão deste atendimento no quadro de projetos (primeira coluna), com o cliente, o vendedor e o valor? Se este projeto já tiver cartão, uso o que existe.')) return;
             const r = await act(() => api.post(`/crm/atendimentos/${d.id}/projeto`, {}));
+            if (r?.linked) window.alert(`Este projeto já tinha o cartão #${r.linked} no quadro. O atendimento foi ligado a ele.`);
             if (r?.notify?.length && r.card) onWa({ people: r.notify, text: r.notifyText, cardId: r.card.id });
           }}>Virar projeto no quadro</button>
         ) : null}

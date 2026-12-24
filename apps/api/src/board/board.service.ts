@@ -5,6 +5,7 @@ import { keepUpload, removeStored } from '../common/file-storage';
 import { AuditService } from '../common/audit.service';
 import { BoardStageApprovalService } from './stage-approval.service';
 import { DELETED_TRELLO_KEY } from './card-delete.service';
+import { BoardCardMatchService } from './card-match.service';
 import { BoardFinanceService } from './finance.service';
 import { BoardTimelineService } from './timeline.service';
 import { ProgressService } from '../projects/progress.service';
@@ -145,6 +146,7 @@ export class BoardService {
     private readonly finance: BoardFinanceService,
     private readonly timeline: BoardTimelineService,
     private readonly stageApproval: BoardStageApprovalService,
+    private readonly match: BoardCardMatchService,
   ) {}
 
   private actor(userId: string) {
@@ -524,6 +526,14 @@ export class BoardService {
     const c = await this.mustCard(cardId);
     await this.events.notify(cardId, 'anexo', `Novo anexo em "${c.title}": ${files.map((f) => f.name).join(', ')}`, await this.actor(userId));
     return { ok: true };
+  }
+
+  /** Medição colocada num cartão que já existia: fica no histórico e avisa o projetista e o vendedor. */
+  async measured(cardId: string, text: string, userId: string) {
+    const c = await this.mustCard(cardId);
+    await this.prisma.boardComment.create({ data: { cardId, userId, type: 'movido', text } });
+    const notifyText = `${text.replace(/\.$/, '')} no cartão "${c.title}".`;
+    return { notify: await this.events.notify(cardId, 'anexo', notifyText, await this.actor(userId)), notifyText };
   }
 
   async addLink(cardId: string, url: string, name: string | null, userId: string) {
@@ -989,6 +999,9 @@ export class BoardService {
     if (!p) throw new NotFoundException('Projeto não encontrado.');
     const existing = await this.prisma.boardCard.findFirst({ where: { dinaboxCode: p.code, sourceCardId: null } });
     if (existing) return this.card(existing.id, values);
+    // O cartão já existe sem o número (veio do CRM ou da medição): só liga.
+    const hit = p.client ? (await this.match.open({ name: p.client }, [p.name])).find((c) => c.same && !c.dinaboxCode) : undefined;
+    if (hit) return this.updateCard(hit.id, { dinaboxCode: p.code }, values, userId);
     const col = await this.prisma.boardColumn.findFirst({ where: { archived: false, done: false }, orderBy: { position: 'asc' } });
     if (!col) throw new BadRequestException('O quadro ainda não tem colunas.');
     return this.createCard({ columnId: col.id, title: p.client ? `${p.client} - ${p.name}` : p.name, clientName: p.client, dinaboxCode: p.code }, values, userId);

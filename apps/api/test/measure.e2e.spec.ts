@@ -98,12 +98,79 @@ describe('Medição (banco real)', () => {
     expect(card!.attachments.every((a) => a.storagePath && !a.content)).toBe(true);
 
     // Segunda medição do mesmo cliente não duplica o cadastro e aparece nos documentos dele.
-    const r2 = (await api().post('/api/medicao').set(as('vend')).field('dados', dados({ environments: 'Closet', designerId: id('Samara') }))
+    const r2 = (await api().post('/api/medicao').set(as('vend')).field('dados', dados({ environments: 'Closet', designerId: id('Samara'), newCard: true }))
       .attach('files', jpg, { filename: 'Closet - Foto 1.jpg', contentType: 'image/jpeg' }).expect(201)).body;
     expect(r2.column).toBe('Projeto de venda Samara');
     expect(r2.clientId).toBe(r.clientId);
     const docs = (await api().get('/api/documentos').set(as('adm')).expect(200)).body.items as any[];
     expect(new Set(docs.map((x) => x.clientKey))).toEqual(new Set([`c:${r.clientId}`]));
     expect((await api().get('/api/medicao/clientes?q=carla').set(as('vend')).expect(200)).body).toHaveLength(1);
+  });
+
+  it('o mesmo projeto do mesmo cliente não vira dois cartões; os repetidos antigos podem ser juntados', async () => {
+    const team = (await api().get('/api/board/team').set(as('adm')).expect(200)).body as any[];
+    const id = (n: string) => team.find((t) => t.name === n)!.id;
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const measure = (o: object) => api().post('/api/medicao').set(as('vend'))
+      .field('dados', JSON.stringify({ clientName: 'supermercado santana', environments: ['Sala de Descanso'], materials: 'MDF Cinza', sellerId: id('Rafael'), designerId: id('Samara'), dueDate: '2026-12-31', priority: 'ALTA', measures: [{ env: 'Sala de Descanso', label: 'fundo', mm: 4100 }], ...o }))
+      .attach('files', jpg, { filename: 'croqui.jpg', contentType: 'image/jpeg' });
+    const count = () => prisma.boardCard.count({ where: { title: { contains: 'Santana' } } });
+
+    // Cliente e atendimento feitos no CRM/orçamentos, que viraram cartão.
+    const cl = (await api().post('/api/crm/clientes').set(as('vend')).send({ name: 'Supermercado Santana' }).expect(201)).body;
+    const deal = await prisma.deal.create({ data: { clientId: cl.id, title: 'Sala de descanso', value: 9000 } });
+    const made = (await api().post(`/api/crm/atendimentos/${deal.id}/projeto`).set(as('vend')).send({}).expect(201)).body;
+    const first = made.card.id;
+
+    // A tela mostra o cartão; a medição entra nele, mesmo com o nome digitado e sem escolher nada.
+    const seen = (await api().get('/api/medicao/cartoes').query({ nome: 'Supermercado Santana', ambientes: 'sala de descanso' }).set(as('vend')).expect(200)).body;
+    expect(seen).toEqual([expect.objectContaining({ id: first, same: true })]);
+    const r = (await measure({}).expect(201)).body;
+    expect(r).toMatchObject({ cardId: first, existing: true });
+    // Cartão já existe: não pede de novo entrega, vendedor, projetista nem materiais.
+    expect((await measure({ materials: '', sellerId: null, designerId: '', dueDate: '', priority: '' }).expect(201)).body.cardId).toBe(first);
+    // Nem pedindo cartão novo: é o mesmo projeto.
+    expect((await measure({ newCard: true }).expect(201)).body.cardId).toBe(first);
+    expect(await count()).toBe(1);
+    const c = await prisma.boardCard.findUniqueOrThrow({ where: { id: first }, include: { attachments: true } });
+    expect(c).toMatchObject({ materials: 'MDF Cinza', environments: ['Sala de Descanso'], dealId: deal.id, priority: 'ALTA', clientId: cl.id });
+    expect(Number(c.saleValue)).toBe(9000);
+    expect(c.description).toContain('fundo 4100 mm');
+    expect(c.attachments).toHaveLength(3);
+
+    // Outro ambiente do mesmo cliente: precisa escolher (cartão existente ou projeto novo).
+    expect((await measure({ environments: ['Padaria'] }).expect(400)).body.message).toContain('já tem projeto no quadro');
+    const other = (await measure({ environments: ['Padaria'], newCard: true }).expect(201)).body;
+    expect(other.cardId).not.toBe(first);
+    await measure({ environments: ['Padaria'], cardId: '00000000-0000-0000-0000-000000000000' }).expect(400);
+
+    // Atendimento de um projeto que já está no quadro só liga; cartão à mão repetido é recusado.
+    const deal2 = await prisma.deal.create({ data: { clientId: cl.id, title: 'Padaria', value: 5000 } });
+    expect((await api().post(`/api/crm/atendimentos/${deal2.id}/projeto`).set(as('vend')).send({}).expect(201)).body.card.id).toBe(other.cardId);
+    const manual = { title: 'x', clientName: 'SUPERMERCADO SANTANA', environments: ['Padaria'], sellerId: id('Rafael'), designerId: id('Samara'), dueDate: '2026-12-31', priority: 'NORMAL' };
+    const rep = await api().post('/api/board/cards').set(as('vend')).field('dados', JSON.stringify(manual)).attach('files', jpg, { filename: 'a.jpg', contentType: 'image/jpeg' }).expect(409);
+    expect(rep.body.cardId).toBe(other.cardId);
+    expect(await count()).toBe(2);
+
+    // Repetido que já existia: junta no primeiro sem perder nada.
+    const col = await prisma.boardColumn.findFirstOrThrow({ where: { name: 'Projeto de venda Samara' } });
+    const dup = await prisma.boardCard.create({
+      data: {
+        columnId: col.id, position: 1, title: 'Supermercado Santana - Sala de descanso', clientName: 'Supermercado Santana', clientId: cl.id, environments: ['Sala de descanso'], materials: 'MDF Cinza, MDF Branco', handles: 'Cava',
+        attachments: { create: { fileName: 'z.pdf', url: 'https://x.test/z' } }, comments: { create: { text: 'oi' } }, payments: { create: { description: 'Entrada', amount: 100, date: new Date() } },
+        checklists: { create: { name: 'Só do repetido', position: 1, items: { create: { text: 'a', position: 1 } } } },
+      },
+    });
+    const cand = (await api().get(`/api/board/cards/${first}/repetidos`).set(as('vend')).expect(200)).body;
+    expect(cand.map((x: any) => [x.id, x.same])).toEqual([[dup.id, true], [other.cardId, false]]);
+    await api().post(`/api/board/cards/${first}/juntar`).set(as('op')).send({ otherId: dup.id }).expect(403);
+    await api().post(`/api/board/cards/${first}/juntar`).set(as('vend')).send({ otherId: r.clientId }).expect(400);
+    await api().post(`/api/board/cards/${first}/juntar`).set(as('vend')).send({ otherId: dup.id }).expect(201);
+    expect(await prisma.boardCard.findUnique({ where: { id: dup.id } })).toBeNull();
+    const all = await prisma.boardCard.findUniqueOrThrow({ where: { id: first }, include: { attachments: true, comments: true, payments: true, checklists: true } });
+    expect(all).toMatchObject({ materials: 'MDF Cinza, MDF Branco', handles: 'Cava', environments: ['Sala de Descanso'], dealId: deal.id });
+    expect([all.attachments.length, all.payments.length]).toEqual([4, 1]);
+    expect(all.comments.map((x) => x.text)).toContain('oi');
+    expect(all.checklists.map((x) => x.name)).toContain('Só do repetido');
   });
 });

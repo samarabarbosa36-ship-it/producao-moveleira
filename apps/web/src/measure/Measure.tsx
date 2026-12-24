@@ -15,6 +15,8 @@ import { exportSheet, fmtMm, measuresOf, newCroqui, photoToSheet, Sheet, uid } f
 type Draft = { envs: string[]; env: string; sheets: Sheet[] };
 type Options = { designers: { id: string; name: string; column: string | null }[]; sellers: { id: string; name: string }[]; meMemberId: string | null; hasColumn: boolean };
 type ClientHit = { id: string; name: string; phone: string | null; city: string | null };
+type CardHit = { id: string; number: number; title: string; column: string; same: boolean };
+type Saved = { cardId: string; number?: number; title: string; column: string; designer: string | null; existing?: boolean };
 const DRAFT_KEY = 'atual';
 const ENV_SUGGESTIONS = ['Cozinha', 'Lavanderia', 'Banheiro', 'Suíte', 'Quarto', 'Closet', 'Sala', 'Home theater', 'Escritório', 'Área gourmet'];
 
@@ -38,7 +40,7 @@ function Thumb({ s }: { s: Sheet }) {
   return src ? <img src={src} alt="" /> : <span className="muted small">…</span>;
 }
 
-/** Medição: ambientes, croquis e fotos com cotas; ao salvar vira cartão do projetista no Quadro de projetos. */
+/** Medição: ambientes, croquis e fotos com cotas; ao salvar entra no cartão do projeto (ou cria um, se ainda não existir). */
 export default function Measure() {
   const { me } = useAuth();
   const [d, setD] = useState<Draft>({ envs: [], env: '', sheets: [] });
@@ -46,7 +48,7 @@ export default function Measure() {
   const [editing, setEditing] = useState<string | null>(null);
   const [last, setLast] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState<{ cardId: string; title: string; column: string; designer: string } | null>(null);
+  const [done, setDone] = useState<Saved | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -124,7 +126,9 @@ export default function Measure() {
       <div className="ms-page">
         <div className="panel ms-done">
           <h1>✅ Medição salva</h1>
-          <p>O cartão <b>{done.title}</b> foi criado em <b>{done.column}</b>, com {done.designer}.</p>
+          {done.existing
+            ? <p>As medidas entraram no cartão que já existia: <b>#{done.number} {done.title}</b>, em <b>{done.column}</b>{done.designer && <>, com {done.designer}</>}.</p>
+            : <p>O cartão <b>{done.title}</b> foi criado em <b>{done.column}</b>, com {done.designer}.</p>}
           <div className="row" style={{ gap: 8 }}>
             <Link className="button primary" to={`/quadro?cartao=${done.cardId}`}>Abrir o cartão</Link>
             <button onClick={() => { setDone(null); setD({ envs: [], env: '', sheets: [] }); }}>Nova medição</button>
@@ -212,7 +216,7 @@ export default function Measure() {
 }
 
 /** Dados obrigatórios: cliente, ambientes, materiais e projetista. Valor que o cliente quer investir é opcional. */
-function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; onClose: () => void; onSaved: (r: { cardId: string; title: string; column: string; designer: string }) => void }) {
+function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; onClose: () => void; onSaved: (r: Saved) => void }) {
   const [opt, setOpt] = useState<Options | null>(null);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<ClientHit[]>([]);
@@ -240,16 +244,36 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
     return () => clearTimeout(t);
   }, [q, client]);
 
+  // Cartões que este cliente já tem: as medidas entram no do mesmo projeto, para não repetir cartão.
+  const [cards, setCards] = useState<CardHit[]>([]);
+  const [pick, setPick] = useState('');
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    const nome = q.trim();
+    if (!client && nome.length < 2) { setCards([]); setChecking(false); return; }
+    let live = true;
+    setChecking(true);
+    const t = setTimeout(() => {
+      const p = new URLSearchParams({ ambientes: envs, ...(client ? { cliente: client.id } : { nome }) });
+      api.get<CardHit[]>(`/medicao/cartoes?${p}`).then((r) => { if (live) setCards(r); }).catch((e) => { if (live) setErr(e.message); }).finally(() => { if (live) setChecking(false); });
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [client, q, envs]);
+  const same = cards.filter((c) => c.same);
+  // Mesmo projeto: já vem marcado e não dá para criar outro. Sem igual: a pessoa escolhe.
+  const chosen = cards.some((c) => c.id === pick) ? pick : pick === 'novo' && !same.length ? 'novo' : same[0]?.id ?? '';
+  const target = cards.find((c) => c.id === chosen) ?? null;
+
   const MATS = ['MDF Branco', 'MDF Amadeirado', 'MDF Cinza', 'Laca', 'Vidro', 'Espelho', 'Granito/Pedra'];
   const toggleMat = (m: string) => {
     const l = materials.split(',').map((x) => x.trim()).filter(Boolean);
     setMaterials((l.includes(m) ? l.filter((x) => x !== m) : [...l, m]).join(', '));
   };
   const name = client?.name ?? q.trim();
-  const missing = [
-    !name && 'Cliente', !envs.trim() && 'Ambiente', !materials.trim() && 'Materiais', !sellerId && 'Vendedor',
+  const missing = (target ? [!envs.trim() && 'Ambiente'] : [
+    !name && 'Cliente', cards.length > 0 && !chosen && 'De qual projeto são as medidas', !envs.trim() && 'Ambiente', !materials.trim() && 'Materiais', !sellerId && 'Vendedor',
     !dueDate && 'Data de entrega', !priority && 'Prioridade', !designerId && 'Projetista',
-  ].filter(Boolean) as string[];
+  ]).filter(Boolean) as string[];
 
   async function save() {
     setErr(null);
@@ -265,6 +289,7 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
       form.append('dados', JSON.stringify({
         clientId: client?.id ?? null, clientName: name, phone: client ? undefined : phone, city: client ? undefined : city,
         environments: envs.split(/[,;]/).map((x) => x.trim()).filter(Boolean), materials, budget, sellerId: sellerId || null, designerId, dueDate, priority, notes, measures,
+        cardId: target?.id ?? null, newCard: chosen === 'novo',
       }));
       onSaved(await api.upload('/medicao', form));
     } catch (e) {
@@ -276,7 +301,7 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
   }
 
   return (
-    <Modal title="Salvar medição" onClose={onClose} wide actions={<><button onClick={onClose}>← Voltar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Enviando…' : 'Salvar e criar cartão'}</button></>}>
+    <Modal title="Salvar medição" onClose={onClose} wide actions={<><button onClick={onClose}>← Voltar</button><button className="primary" disabled={busy || checking} onClick={save}>{busy ? 'Enviando…' : target ? `Salvar no cartão #${target.number}` : 'Salvar e criar cartão'}</button></>}>
       <ErrorBox error={err} />
       {opt && !opt.hasColumn && <div className="alert err">Não existe a lista "Projeto de venda" no Quadro de projetos. Crie a coluna antes de salvar.</div>}
       <div className="form-grid two">
@@ -293,12 +318,23 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
         {!client && <label className="f">WhatsApp<input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(38) 99999-1234" inputMode="tel" /></label>}
         {!client && <label className="f">Cidade<input value={city} onChange={(e) => setCity(e.target.value)} /></label>}
         <label className="f span2">Ambientes *<input value={envs} onChange={(e) => setEnvs(e.target.value)} placeholder="Cozinha, Lavanderia" /></label>
-        <label className="f span2">Materiais *
+        {cards.length > 0 && (
+          <div className="f span2">{same.length ? 'Este projeto já tem cartão. As medidas vão para ele:' : 'Este cliente já tem projeto no quadro. As medidas são de qual? *'}
+            <div className="ms-cards">
+              {(same.length ? same : cards).map((c) => (
+                <button key={c.id} type="button" className={chosen === c.id ? 'on' : ''} aria-pressed={chosen === c.id} onClick={() => setPick(c.id)}><b>{chosen === c.id ? '✓ ' : ''}#{c.number} {c.title}</b><span className="muted small">em {c.column}</span></button>
+              ))}
+              {!same.length && <button type="button" className={chosen === 'novo' ? 'on' : ''} aria-pressed={chosen === 'novo'} onClick={() => setPick('novo')}><b>{chosen === 'novo' ? '✓ ' : '+ '}É um projeto novo</b><span className="muted small">cria outro cartão</span></button>}
+            </div>
+            {same.length > 0 && <span className="muted small">É outro projeto? Mude o nome do ambiente (ex.: Cozinha 2).</span>}
+          </div>
+        )}
+        <label className="f span2">Materiais{target ? '' : ' *'}
           <input value={materials} onChange={(e) => setMaterials(e.target.value)} placeholder="MDF Branco, Amadeirado Freijó…" />
           <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 4 }}>{MATS.map((m) => <button key={m} type="button" className={`small-btn${materials.split(',').map((x) => x.trim()).includes(m) ? ' primary' : ''}`} onClick={() => toggleMat(m)}>{m}</button>)}</div>
         </label>
         <label className="f">Quanto o cliente quer investir (R$)<input value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="opcional" inputMode="decimal" /></label>
-        <label className="f">Data de entrega *<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
+        {!target && <><label className="f">Data de entrega *<input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
         <label className="f">Prioridade *
           <select value={priority} onChange={(e) => setPriority(e.target.value)}>
             <option value="">Escolha…</option>
@@ -320,7 +356,7 @@ function SaveModal({ draft, onClose, onSaved }: { draft: Draft; meName: string; 
             ))}
             {opt && !opt.designers.length && <span className="muted small">Ninguém marcado como projetista em Colunas e equipe.</span>}
           </div>
-        </div>
+        </div></>}
         <label className="f span2">Observações<textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Prazo que o cliente quer, estilo, eletros…" /></label>
       </div>
       <p className="muted small">{draft.sheets.length} arquivo(s) vão para o cartão e para Documentos dos projetos.</p>

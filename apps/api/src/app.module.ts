@@ -92,6 +92,7 @@ import { AgendaService } from './agenda/agenda.service';
 import { AgendaController } from './agenda/agenda.controller';
 import { ProjectCancelService } from './projects/cancel.service';
 import { BoardCardDeleteService } from './board/card-delete.service';
+import { BoardCardMatchService } from './board/card-match.service';
 import { ProjectDeleteService } from './projects/delete.service';
 import { ProjectCancelController } from './projects/cancel.controller';
 import { ServiceCaseService } from './service/service.service';
@@ -110,6 +111,6 @@ if (!secret) throw new Error('Defina a variável JWT_SECRET.');
     OffcutsController, LabelsController, MachinesController, CamController, AspireController, DamagesController, TicketsController, OtherSideController,
     CatalogController, DinaboxController, StockController, ApprovalsController, ScansController, PackingController, BoardController, CrmController, CompaniesController, AgendaController, ProjectCancelController, ServiceCaseController, ManualLotController, OverviewController, ReportsController, PurchasesController, PayablesController, ResultsController, PortalController, CaixaController, ProductivityController, ChatController, QuotesController, PontoController, RatingsController, ShopToolsController,
   ],
-  providers: [PrismaService, AuditService, PushService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, BoardTimelineService, BoardStageApprovalService, BoardCardDeleteService, ManualLotService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, CompaniesService, AgendaService, ProjectCancelService, ProjectDeleteService, ServiceCaseService, OverviewService, ReportsService, PurchasesService, PayablesService, ResultsService, PortalService, CaixaService, ProductivityService, ChatService, QuotesService, QuoteImagesService, TvService, PontoService, RatingsService, ShopToolsService, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_INTERCEPTOR, useClass: UploadCleanupInterceptor }],
+  providers: [PrismaService, AuditService, PushService, MaterialInfoService, ImportsService, CutPlansService, OffcutsService, LabelsService, CatalogService, DinaboxService, StockService, ApprovalsService, ScansService, PackingService, ProgressService, BoardService, BoardFinanceService, BoardTimelineService, BoardStageApprovalService, BoardCardDeleteService, BoardCardMatchService, ManualLotService, BoardArchiveService, BoardEventsService, TrelloFilesService, TrelloSyncService, CrmService, CompaniesService, AgendaService, ProjectCancelService, ProjectDeleteService, ServiceCaseService, OverviewService, ReportsService, PurchasesService, PayablesService, ResultsService, PortalService, CaixaService, ProductivityService, ChatService, QuotesService, QuoteImagesService, TvService, PontoService, RatingsService, ShopToolsService, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_INTERCEPTOR, useClass: UploadCleanupInterceptor }],
 })
 export class AppModule {}

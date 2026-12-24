@@ -8,6 +8,7 @@ import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
 import { Timeline, TimelineBar, TimelineDetails } from './Timeline';
 import { DeleteCardButton } from './DeleteCard';
+import { DuplicateBanner } from './MergeCards';
 import StageApprove from './StageApprove';
 import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
 import { ServiceBox } from '../service/CardService';
@@ -215,6 +216,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                     {onOpen ? <button className="link" onClick={() => onOpen(c.sourceCard!.id)}>Abrir o cartão do projeto →</button> : <Link to={`/quadro?cartao=${c.sourceCard.id}`}>Abrir o cartão do projeto →</Link>}
                   </div>
                 )}
+                {manage && !c.sourceCardId && !c.cancelledAt && !c.archived && !c.column.done && <DuplicateBanner cardId={c.id} number={c.number} dirty={dirty} onDone={() => { reload(); onChanged(); }} />}
                 {c.cancelledAt && <CancelledBanner reason={c.cancelReason} cardId={c.id} onChanged={() => { reload(); onChanged?.(); }} />}
                 {!c.cancelledAt && !c.sourceCardId && c.labels.includes(CANCEL_PENDING) && <CancelRequestBanner cardId={c.id} onChanged={() => { reload(); onChanged?.(); }} />}
                 {c.financeMissing && board.canValues && !c.cancelledAt && <FinanceMissing why={c.financeMissing} />}

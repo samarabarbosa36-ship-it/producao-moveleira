@@ -1112,6 +1112,14 @@ model TeamMember {
   toolUses      ShopToolUse[]
 }
 
+// Etiqueta do quadro (nome e cor). O cartão guarda o nome em BoardCard.labels.
+model BoardLabel {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  color     String
+  createdAt DateTime @default(now())
+}
+
 model BoardColumn {
   id         String   @id @default(uuid())
   name       String

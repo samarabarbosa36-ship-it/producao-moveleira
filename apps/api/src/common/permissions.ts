@@ -42,6 +42,7 @@ export const PERMISSIONS = {
   'board.manage': 'Criar, editar e mover cartões do quadro de projetos',
   'board.values': 'Ver e alterar valor e forma de pagamento dos cartões (chefes e vendedores)',
   'board.setup': 'Configurar colunas e equipe do quadro e importar do Trello',
+  'board.labels': 'Criar, mudar e apagar as etiquetas do quadro de projetos (só Administrador por padrão)',
   'crm.view': 'Ver o CRM (clientes, atendimentos e histórico de contatos)',
   'crm.manage': 'Cadastrar clientes, atendimentos e contatos no CRM',
   'agenda.view': 'Ver a agenda de entregas e montagens (e marcar como feito o que é seu)',

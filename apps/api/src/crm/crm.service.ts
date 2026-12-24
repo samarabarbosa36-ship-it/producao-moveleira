@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { BoardService } from '../board/board.service';
+import { BoardCardMatchService } from '../board/card-match.service';
 import { norm } from '../board/trello';
 
 /** Etapas do atendimento, na ordem do funil. GANHO e PERDIDO encerram. */
@@ -67,7 +68,7 @@ const member = { select: { id: true, name: true, phone: true } } as const;
 
 @Injectable()
 export class CrmService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly board: BoardService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly board: BoardService, private readonly match: BoardCardMatchService) {}
 
   private me(userId: string) {
     return this.prisma.teamMember.findUnique({ where: { userId } });
@@ -328,6 +329,23 @@ export class CrmService {
       ? await this.prisma.boardColumn.findFirst({ where: { id: String(b.columnId), archived: false } })
       : await this.prisma.boardColumn.findFirst({ where: { archived: false, done: false, lost: false }, orderBy: { position: 'asc' } });
     if (!col) throw new BadRequestException('O quadro de projetos ainda não tem colunas.');
+    // O projeto já está no quadro (ex.: veio da medição): liga o atendimento a ele em vez de criar outro cartão.
+    const hit = (await this.match.open({ clientId: d.clientId, name: d.client.name, companyId: co }, [d.title])).find((c) => c.same);
+    if (hit) {
+      if (hit.dealId) throw new BadRequestException(`Este projeto já é o cartão #${hit.number} "${hit.title}" do quadro.`);
+      const cur = await this.prisma.boardCard.findUniqueOrThrow({ where: { id: hit.id }, select: { sellerId: true, saleValue: true } });
+      await this.prisma.boardCard.update({
+        where: { id: hit.id },
+        data: {
+          clientId: d.clientId, dealId: d.id, sellerId: cur.sellerId ?? d.sellerId,
+          ...(values && cur.saleValue == null && d.value != null ? { saleValue: d.value } : {}),
+          comments: { create: { userId, type: 'movido', text: `Atendimento #${d.number} do CRM ligado a este cartão.` } },
+        },
+      });
+      if (OPEN_STAGES.indexOf(d.stage) < OPEN_STAGES.indexOf('PROJETO')) await this.prisma.deal.update({ where: { id }, data: { stage: 'PROJETO', stageAt: new Date() } });
+      await this.log(d.clientId, d.id, `Ligado ao cartão #${hit.number}, que já estava no quadro ("${hit.column.name}").`, userId);
+      return { ...(await this.deal(co, id, values)), notify: [], notifyText: '', linked: hit.number };
+    }
     const card = await this.board.createCard({
       columnId: col.id, title: `${d.client.name} - ${d.title}`.slice(0, 200), clientName: d.client.name, phone: d.client.phone, city: d.client.city,
       sellerId: d.sellerId, ...(d.value != null ? { saleValue: Number(d.value) } : {})

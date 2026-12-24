@@ -452,6 +452,8 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
   const [busy, setBusy] = useState(false);
   const [alert, setAlert] = useState<string[] | null>(null);
   const [tried, setTried] = useState(false);
+  // Este cliente já tem cartão deste projeto: abre o que existe em vez de repetir.
+  const [dup, setDup] = useState<{ id: string; number: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const envs = f.environments.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
   // Mesma lista do servidor: sem tudo isso o cartão não é criado.
@@ -464,6 +466,7 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
     setTried(true);
     if (missing.length) return setAlert(missing);
     setBusy(true);
+    setDup(null);
     try {
       const form = new FormData();
       form.append('dados', JSON.stringify({ ...f, title: f.title.trim() || `${f.clientName.trim()} - ${envs.join(', ')}`, columnId: column.id, environments: envs }));
@@ -471,7 +474,9 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
       const c = await api.upload<{ id: string }>('/board/cards', form);
       onCreated(c.id);
     } catch (e) {
-      const miss = (e as ApiError).data?.missing;
+      const info = (e as ApiError).data;
+      const miss = info?.missing;
+      if ((e as ApiError).status === 409 && info?.cardId) setDup({ id: info.cardId, number: info.number });
       if (Array.isArray(miss) && miss.length) setAlert(miss);
       else setErr((e as Error).message);
       setBusy(false);
@@ -480,6 +485,7 @@ function NewCard({ column, data, onClose, onCreated }: { column: Column; data: B
   return (
     <Modal title={`Novo projeto em "${column.name}"`} onClose={onClose} wide actions={<><button onClick={onClose}>✕ Cancelar</button><button className="primary" disabled={busy} onClick={save}>{busy ? 'Criando…' : 'Criar projeto'}</button></>}>
       <ErrorBox error={err} />
+      {dup && <button type="button" className="primary" style={{ marginBottom: 10 }} onClick={() => onCreated(dup.id)}>Abrir o cartão #{dup.number}</button>}
       <p className="muted small" style={{ marginTop: 0 }}>Campos com <b className="err-text">*</b> são obrigatórios: sem eles o cartão não é criado.</p>
       <div className="form-grid two">
         <label className="f" style={{ gridColumn: '1 / -1' }}>Nome do cartão <span className="muted small">(se deixar vazio: cliente - ambientes)</span><input autoFocus value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ex.: Cozinha e painel da sala - Carla" /></label>

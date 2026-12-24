@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useUrlQuery } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { Supplier, fmtPhone, waUrl } from './common';
 
@@ -13,7 +13,7 @@ export default function Suppliers() {
   const { data, error, loading, reload } = useLoad<Supplier[]>(() => api.get('/compras/fornecedores'), []);
   const names = useLoad<{ name: string; entries: number }[]>(() => (manage ? api.get('/compras/fornecedores/do-estoque') : Promise.resolve([])), [manage]);
   const [edit, setEdit] = useState<Supplier | 'new' | null>(null);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlQuery();
   const [inactive, setInactive] = useState(false);
   const [pick, setPick] = useState<string[]>([]);
   const [msg, setMsg] = useState<string | null>(null);

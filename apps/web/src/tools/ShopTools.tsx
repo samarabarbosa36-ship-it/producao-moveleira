@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { waLink } from '../board/common';
-import { useLoad } from '../hooks';
+import { useLoad, useUrlQuery } from '../hooks';
 import { useBlobUrl } from '../tickets/attachments';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { DamageForm, LendForm, PhotoForm, ReadyForm, ReserveForm, RetireForm, ReturnForm, ToolForm } from './forms';
@@ -53,7 +53,7 @@ export default function ShopTools() {
   const { data, error, loading, reload } = useLoad<Data>(() => api.get('/ferramentas'), []);
   const [view, setView] = useState<View>('cartoes');
   const [filter, setFilter] = useState('');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlQuery();
   const [open, setOpen] = useState<string | null>(null);
   const [act, setAct] = useState<Action | null>(null);
   const [err, setErr] = useState<string | null>(null);

@@ -1135,6 +1135,8 @@ model BoardColumn {
   required   String[] @default([])
   // Dias que o cartão pode ficar nesta coluna antes de aparecer "parado há X dias" (vazio = sem limite).
   maxDays    Int?
+  // Prazos das etapas: quantos dias antes da entrega o projeto precisa sair desta coluna (vazio = sem prazo).
+  daysBefore Int?
   // Sair desta coluna para a direita exige o botão APROVAR (senha do quadro). Do GCODE em diante: livre.
   approval   Boolean  @default(false)
   // Fase do quadro (ETAPA DE VENDA, ETAPA DE EXECUTIVO...): colunas seguidas com a mesma fase ficam juntas, com título e cor.

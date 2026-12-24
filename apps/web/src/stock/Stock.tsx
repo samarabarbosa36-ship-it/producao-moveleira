@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { useLoad } from '../hooks';
+import { useLoad, useUrlQuery } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { NewProduct, StockPrices } from './StockPrices';
 
@@ -343,7 +343,7 @@ export default function Stock() {
   const data = useLoad(() => api.get<{ items: StockItem[]; totals: { items: number; negative: number; reorder: number; zero: number; value: number; noLocation: number } }>('/stock'), []);
   const [view, setView] = useState<'lista' | 'locais' | 'historico' | 'precos'>('lista');
   const [novo, setNovo] = useState(false);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useUrlQuery();
   const [cat, setCat] = useState('');
   const [status, setStatus] = useState('');
   const [kind, setKind] = useState('');

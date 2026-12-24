@@ -10,6 +10,7 @@ import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
 import { QuickCard, TimelineDots } from './Timeline';
 import HScroll from './HScroll';
 import { LabelManager } from './Labels';
+import { StageBadge } from './StageDays';
 import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, LabelColors, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, moveAllowed, needsApproval, WhatsAppNotify } from './common';
 
 type Prod = BoardData['production'][string];
@@ -312,7 +313,7 @@ function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onAppr
                 >
                   {over?.col === col.id && over.before === c.id && drag?.id !== c.id && <div className="drop-mark" />}
                   <CardTile
-                    c={c} done={col.done} maxDays={col.maxDays} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined}
+                    c={c} done={col.done} maxDays={col.maxDays} daysBefore={col.daysBefore} canValues={data.canValues} draggable={manage} dragging={drag?.id === c.id} prod={c.dinaboxCode ? data.production[c.dinaboxCode] : undefined}
                     onClick={() => onOpen(c.id)} onQuick={() => onQuick(c.id)}
                     onDragStart={() => setDrag(c)} onDragEnd={() => { setDrag(null); setOver(null); }}
                     onReady={manage && col.queue && c.sourceCardId && !col.reviewerIds?.length ? () => onReady(c) : undefined}
@@ -340,8 +341,8 @@ function Columns({ data, cards, manage, isAdmin, onOpen, onQuick, onMove, onAppr
   );
 }
 
-export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady, onQuick, approve, extra }: {
-  c: CardSummary; done: boolean; maxDays?: number | null; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
+export function CardTile({ c, done, maxDays, daysBefore, canValues, draggable, dragging, onClick, onDragStart, onDragEnd, columnName, prod, onReady, onQuick, approve, extra }: {
+  c: CardSummary; done: boolean; maxDays?: number | null; daysBefore?: number | null; canValues: boolean; draggable?: boolean; dragging?: boolean; onClick: () => void;
   onDragStart?: () => void; onDragEnd?: () => void; columnName?: string; prod?: Prod; onReady?: () => void; onQuick?: () => void;
   extra?: ReactNode;
   approve?: { needs: boolean; next: Column | null; onApprove: () => void; onAdvance: (columnId: string) => void };
@@ -387,6 +388,7 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
       {c.timeline && !c.cancelledAt && <TimelineDots tl={c.timeline} onClick={onQuick ?? onClick} />}
       <div className="tile-foot">
         <DueBadge due={c.dueDate} done={done} />
+        {!done && !c.sourceCardId && <StageBadge due={c.dueDate} daysBefore={daysBefore} />}
         {isStuck && <span className="badge err" title={`Limite desta etapa: ${maxDays} dias`}>⏱ parado há {stuck} dias</span>}
         {c.dinaboxCode && <span className="badge" title="Nº do Dinabox">DBX {c.dinaboxCode}</span>}
         {c.checkTotal > 0 && <span className={`badge${c.checkDone === c.checkTotal ? ' ok' : ''}`} title="Checklist">✓ {c.checkDone}/{c.checkTotal}</span>}

@@ -9,12 +9,15 @@ import CardModal from './CardModal';
 import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
 import { QuickCard, TimelineDots } from './Timeline';
 import HScroll from './HScroll';
-import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, moveAllowed, needsApproval, WhatsAppNotify } from './common';
+import { LabelManager } from './Labels';
+import { Avatar, BoardData, CardSummary, Column, daysIn, DueBadge, dueState, fmtMoney, LabelChip, LabelColors, NotifyTarget, Person, PersonSelect, PRIORITY_LABEL, moveAllowed, needsApproval, WhatsAppNotify } from './common';
 
 type Prod = BoardData['production'][string];
 type Toast = { people: NotifyTarget[]; text: string; cardId: string };
 
 /** Quadro de projetos (comercial e projetistas), em colunas como o Trello, com a cara da Paracatu. */
+const NO_COLORS: Record<string, string> = {};
+
 export default function Board() {
   const { can, me } = useAuth();
   const { data, setData, error, loading, reload } = useLoad<BoardData>(() => api.get('/board'), []);
@@ -58,6 +61,7 @@ export default function Board() {
     return () => { window.removeEventListener('resize', fit); window.clearTimeout(t); };
   }, [!!data]);
 
+  const [tags, setTags] = useState(false);
   const doneCols = useMemo(() => new Set((data?.columns ?? []).filter((c) => c.done).map((c) => c.id)), [data]);
   // Atraso só conta para projeto em andamento: fora concluídos, perdidos, filas separadas e cancelados (mesma conta da Visão geral).
   const noLateCols = useMemo(() => new Set((data?.columns ?? []).filter((c) => c.done || c.lost || c.queue).map((c) => c.id)), [data]);
@@ -131,6 +135,7 @@ export default function Board() {
   const atIdx = Math.max(0, stages.findIndex((c) => c.id === at));
 
   return (
+    <LabelColors.Provider value={data?.labelColors ?? NO_COLORS}>
     <div className="board-page staged" ref={pageRef}>
       <div className="page-head">
         <div>
@@ -140,6 +145,7 @@ export default function Board() {
         <div className="row">
           <Link className="btn" to="/quadro/concluidos">Concluídos por mês</Link>
           <Link className="btn" to="/quadro/arquivados">Projetos arquivados</Link>
+          {can('board.labels') && <button className="btn" onClick={() => setTags(true)}>🏷 Etiquetas</button>}
           {can('board.setup') && <Link className="btn" to="/quadro/configurar">Colunas e equipe</Link>}
         </div>
       </div>
@@ -168,6 +174,7 @@ export default function Board() {
               <option value="">Todas as etiquetas</option>
               {data.labels.map((l) => <option key={l}>{l}</option>)}
             </select>
+            {phone && can('board.labels') && <button type="button" className="bf-x" onClick={() => setTags(true)}>🏷 Etiquetas</button>}
             {data.meMemberId && (
               <label className="row small bf-x" style={{ alignItems: 'center', gap: 6 }}>
                 <input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); localStorage.setItem('quadro.meus', e.target.checked ? '1' : '0'); }} /> meus projetos
@@ -220,7 +227,9 @@ export default function Board() {
       {showDone && data && <QueueDone column={showDone} data={data} onOpen={setOpen} onClose={() => setShowDone(null)} reloadKey={doneKey} />}
       {quick && data && !open && <QuickCard id={quick} canValues={data.canValues} board={data} onClose={() => setQuick(null)} onOpenFull={() => { setOpen(quick); setQuick(null); }} onChanged={reload} />}
       {open && data && <CardModal id={open} board={data} onClose={() => setOpen(null)} onChanged={() => { reload(); setDoneKey((k) => k + 1); }} onOpen={setOpen} />}
+      {tags && <LabelManager onClose={() => setTags(false)} onChanged={reload} />}
     </div>
+    </LabelColors.Provider>
   );
 }
 
@@ -350,10 +359,10 @@ export function CardTile({ c, done, maxDays, canValues, draggable, dragging, onC
       onKeyDown={(e) => e.key === 'Enter' && onClick()}
     >
       {columnName && <div className="tile-col">{columnName}</div>}
-      {(c.labels.length > 0 || c.priority === 'URGENTE' || c.priority === 'ALTA') && (
+      {c.labels.length > 0 && <div className="tile-tags">{c.labels.map((l) => <LabelChip key={l} name={l} />)}</div>}
+      {(c.priority === 'URGENTE' || c.priority === 'ALTA') && (
         <div className="tile-labels">
           {(c.priority === 'URGENTE' || c.priority === 'ALTA') && <span className={`badge ${c.priority === 'URGENTE' ? 'err' : 'warn'}`}>{PRIORITY_LABEL[c.priority]}</span>}
-          {c.labels.map((l) => <LabelChip key={l} name={l} />)}
         </div>
       )}
       {c.stageApprovedColumnId && c.stageApprovedColumnId === c.columnId && <div className="tile-approved" title={`Aprovado por ${c.stageApprovedBy ?? '—'}: pode ir para a próxima etapa`}>✓ APROVADO · pode avançar</div>}

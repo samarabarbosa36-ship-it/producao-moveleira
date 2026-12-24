@@ -751,6 +751,23 @@ a.step:hover { text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .tile.stuck { background: var(--dk-bg-fff7f5, #fff7f5); }
 .tile-col { font-size: calc(11px * var(--fs)); color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
 .tile-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Etiqueta na frente do cartão: faixa cheia, cor forte, para ler de longe. */
+.tile-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tile-tags .lbl { flex: 1 1 auto; justify-content: center; text-align: center; padding: 5px 8px; border-radius: 6px; font-size: calc(12.5px * var(--fs)); font-weight: 800; line-height: 1.2; text-transform: uppercase; letter-spacing: .02em; overflow-wrap: anywhere; }
+.lbl-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.lbl-pick > button { padding: 8px 12px; border: 2px solid transparent; border-radius: 8px; font-weight: 700; opacity: .5; box-shadow: none; }
+.lbl-pick > button:hover:not(:disabled) { opacity: .85; }
+.lbl-pick > button.on { opacity: 1; outline: 2px solid var(--text); outline-offset: 1px; }
+.lbl-pick > button.lbl-new { opacity: 1; background: var(--panel); color: var(--text); border: 2px dashed var(--border); }
+.lbl-form { display: flex; flex-direction: column; gap: 12px; }
+.lbl-colors { display: flex; flex-wrap: wrap; gap: 8px; }
+.lbl-colors button { width: 42px; height: 42px; padding: 0; border-radius: 10px; border: 2px solid transparent; color: #fff; font-size: 18px; box-shadow: none; }
+.lbl-colors button.on { outline: 3px solid var(--text); outline-offset: 2px; }
+.lbl-demo { padding: 8px 12px; border-radius: 6px; font-weight: 800; text-transform: uppercase; text-align: center; overflow-wrap: anywhere; }
+.lbl-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.lbl-row { display: flex; align-items: center; gap: 8px; }
+.lbl-row .lbl-demo { flex: 1; min-width: 0; }
+.lbl-row .muted { white-space: nowrap; }
 .tile-title { font-weight: 600; line-height: 1.3; }
 .tile-sub { font-size: calc(12px * var(--fs)); color: var(--muted); }
 .tile-spec { display: flex; flex-direction: column; font-size: calc(12px * var(--fs)); color: var(--dk-fg-4b5563, #4b5563); }
@@ -770,7 +787,7 @@ a.step:hover { text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .modal.card-modal { max-width: 1180px; padding: 0; display: flex; flex-direction: column; }
 .cm-head { display: flex; justify-content: space-between; gap: 12px; padding: 16px 20px 12px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--dk-bg-fff, #fff); z-index: 2; flex-wrap: wrap; }
 .cm-title { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 280px; }
-.cm-title-input { font-size: calc(20px * var(--fs)); font-weight: 700; border-color: transparent; padding: 4px 6px; margin-left: -6px; }
+.cm-title-input { resize: none; overflow: hidden; line-height: 1.25; font-family: inherit; min-height: 0; font-size: calc(20px * var(--fs)); font-weight: 700; border-color: transparent; padding: 4px 6px; margin-left: -6px; }
 .cm-title-input:hover:not(:disabled) { border-color: var(--border); }
 .cm-title-input:disabled { background: transparent; color: var(--text); }
 .cm-body { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; padding: 16px 20px 20px; }
@@ -782,8 +799,6 @@ a.step:hover { text-decoration: none; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .cm-people { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .cm-people select { width: auto !important; }
 .person-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--dk-bg-f3f4f6, #f3f4f6); border-radius: 999px; padding: 2px 8px 2px 2px; font-size: calc(12px * var(--fs)); }
-.labels-edit { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--text); }
-.labels-edit input { width: 140px !important; }
 .cm-side { border-left: 1px solid var(--border); padding-left: 20px; min-width: 0; }
 .cm-side section:first-child h3 { margin-top: 0; }
 .cm-side .steps { grid-template-columns: 1fr !important; gap: 4px; }

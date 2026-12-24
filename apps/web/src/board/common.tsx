@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 /** Tipos e pedacinhos visuais do quadro de projetos. */
 
 export type Person = { id: string; name: string; functions: string[]; active: boolean; phone: string | null; userId: string | null; user: { id: string; name: string; email: string } | null };
@@ -17,7 +17,7 @@ export type CardSummary = {
 };
 export type Priority = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
 export type BoardData = {
-  columns: Column[]; cards: CardSummary[]; team: Person[]; labels: string[]; functions: Record<string, string>; canValues: boolean; doneDays: number;
+  columns: Column[]; cards: CardSummary[]; team: Person[]; labels: string[]; labelColors: Record<string, string>; functions: Record<string, string>; canValues: boolean; doneDays: number;
   production: Record<string, { current: string; overall: number; late: boolean; projectId: string }>; meMemberId: string | null;
   autoStages: Record<string, string>; requiredFields: Record<string, string>;
   queueDone: Record<string, number>;
@@ -73,11 +73,20 @@ export function Avatar({ name, title, size = 24 }: { name: string; title?: strin
   );
 }
 
-/** Cor fixa de cada etiqueta pelo nome. */
+/** Cores escolhidas pelo administrador (nome da etiqueta -> cor). */
+export const LabelColors = createContext<Record<string, string>>({});
+
+/** Fundo cheio e letra que dá para ler em cima. Etiqueta sem cor cadastrada (veio do Trello) ganha uma cor fixa pelo nome. */
+export function labelStyle(name: string, color?: string | null) {
+  if (!color) return { background: `hsl(${hueOf(name)} 65% 34%)`, color: '#fff' };
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  return { background: color, color: r * 0.299 + g * 0.587 + b * 0.114 > 160 ? '#111827' : '#fff' };
+}
+
 export function LabelChip({ name, onRemove }: { name: string; onRemove?: () => void }) {
-  const h = hueOf(name);
+  const colors = useContext(LabelColors);
   return (
-    <span className="lbl" style={{ background: `hsl(${h} 75% 93%)`, color: `hsl(${h} 55% 30%)` }}>
+    <span className="lbl" style={labelStyle(name, colors[name])}>
       {name}
       {onRemove && <button type="button" className="lbl-x" onClick={onRemove} aria-label={`Tirar ${name}`}>×</button>}
     </span>

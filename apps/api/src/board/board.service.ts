@@ -6,6 +6,7 @@ import { AuditService } from '../common/audit.service';
 import { BoardStageApprovalService } from './stage-approval.service';
 import { DELETED_TRELLO_KEY } from './card-delete.service';
 import { BoardCardMatchService } from './card-match.service';
+import { BoardLabelService } from './label.service';
 import { BoardFinanceService } from './finance.service';
 import { BoardTimelineService } from './timeline.service';
 import { ProgressService } from '../projects/progress.service';
@@ -147,6 +148,7 @@ export class BoardService {
     private readonly timeline: BoardTimelineService,
     private readonly stageApproval: BoardStageApprovalService,
     private readonly match: BoardCardMatchService,
+    private readonly labels: BoardLabelService,
   ) {}
 
   private actor(userId: string) {
@@ -183,7 +185,9 @@ export class BoardService {
       }),
       this.team(),
     ]);
-    const labels = [...new Set(cards.flatMap((c) => c.labels))].sort();
+    const defs = await this.labels.list();
+    const labels = [...new Set([...defs.map((l) => l.name), ...cards.flatMap((c) => c.labels)])];
+    const labelColors = Object.fromEntries(defs.filter((l) => l.color).map((l) => [l.name, l.color]));
     // Filas separadas: quantos já estão prontos (ficam na pastinha "Prontos", fora da coluna).
     const ready = await this.prisma.boardCard.groupBy({ by: ['columnId'], where: { archived: false, queueDoneAt: { not: null } }, _count: true });
     const queueDone = Object.fromEntries(ready.map((r) => [r.columnId, r._count]));
@@ -201,7 +205,7 @@ export class BoardService {
       (c) => { const code = cards.find((x) => x.id === c.id)?.dinaboxCode; return code ? production[code] : null; },
     );
     return {
-      columns, cards: cards.map((c) => ({ ...shapeSummary(c, values), financeMissing: fin.get(c.id)?.why ?? null, timeline: tl.get(c.id) ?? null })), team, labels, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
+      columns, cards: cards.map((c) => ({ ...shapeSummary(c, values), financeMissing: fin.get(c.id)?.why ?? null, timeline: tl.get(c.id) ?? null })), team, labels, labelColors, functions: FUNCTIONS, canValues: values, doneDays: DONE_DAYS_ON_BOARD,
       production, meMemberId: me?.id ?? null, autoStages: AUTO_STAGES, requiredFields: REQUIRED_FIELDS, queueDone,
       approveRule: await this.stageApproval.active(),
     };
@@ -294,7 +298,7 @@ export class BoardService {
     }
     if ('labels' in (body ?? {})) {
       const list = Array.isArray(body.labels) ? body.labels : [];
-      data.labels = [...new Set<string>(list.map((x: unknown) => String(x).trim().slice(0, 40)).filter(Boolean))].slice(0, 20);
+      data.labels = await this.labels.known(list.map((x: unknown) => String(x).trim().slice(0, 40)).filter(Boolean).slice(0, 20));
     }
     for (const k of ['sellerId', 'designerId'] as const) {
       if (!(k in (body ?? {}))) continue;

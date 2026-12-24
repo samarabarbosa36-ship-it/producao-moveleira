@@ -570,4 +570,33 @@ describe('Quadro de projetos (banco real)', () => {
     await prisma.user.deleteMany({ where: { id: { in: [prov.id] } } });
     await prisma.user.update({ where: { id: op.id }, data: { active: false } });
   });
+
+  it('etiquetas: só o administrador cria, muda e apaga; mudar vale em todos os cartões', async () => {
+    const card = (await newCard(app.getHttpServer(), as('adm'), prisma, { columnId: (await prisma.boardColumn.findFirstOrThrow({ where: { queue: false } })).id, title: 'Etiqueta Teste' }).expect(201)).body;
+    const url = '/api/board/etiquetas';
+    const mark = (labels: string[]) => api().patch(`/api/board/cards/${card.id}`).set(as('vend')).send({ labels });
+    await api().post(url).set(as('vend')).send({ name: 'VIP', color: '#dc2626' }).expect(403);
+    await mark(['VIP']).expect(400);
+    await api().post(url).set(as('adm')).send({ name: '  Cliente   VIP ', color: '#DC2626' }).expect(201);
+    await api().post(url).set(as('adm')).send({ name: 'cliente vip', color: '#dc2626' }).expect(409);
+    await api().post(url).set(as('adm')).send({ name: 'Aguardando cancelamento', color: '#dc2626' }).expect(400);
+    await api().post(url).set(as('adm')).send({ name: 'Sem cor', color: 'red' }).expect(400);
+    expect((await mark(['CLIENTE VIP']).expect(200)).body.labels).toEqual(['Cliente VIP']);
+
+    // Etiqueta que veio do Trello aparece na lista mesmo sem cor e pode ganhar uma.
+    await prisma.boardCard.update({ where: { id: card.id }, data: { labels: ['Cliente VIP', 'Do Trello'] } });
+    const list = (await api().get(url).set(as('vend')).expect(200)).body;
+    expect(list).toEqual(expect.arrayContaining([{ name: 'Cliente VIP', color: '#dc2626', uses: 1 }, { name: 'Do Trello', color: null, uses: 1 }]));
+    await api().put(url).set(as('vend')).send({ name: 'Do Trello', newName: 'X', color: '#16a34a' }).expect(403);
+    await api().put(url).set(as('adm')).send({ name: 'Do Trello', newName: 'cliente vip', color: '#16a34a' }).expect(409);
+    await api().put(url).set(as('adm')).send({ name: 'Do Trello', newName: 'Obra atrasada', color: '#16a34a' }).expect(200);
+    const board = (await api().get('/api/board').set(as('vend')).expect(200)).body;
+    expect(board.cards.find((c: any) => c.id === card.id).labels).toEqual(['Cliente VIP', 'Obra atrasada']);
+    expect(board.labelColors).toMatchObject({ 'Cliente VIP': '#dc2626', 'Obra atrasada': '#16a34a' });
+
+    await api().delete(url).set(as('vend')).send({ name: 'Cliente VIP' }).expect(403);
+    await api().delete(url).set(as('adm')).send({ name: 'Cliente VIP' }).expect(200);
+    expect((await prisma.boardCard.findUniqueOrThrow({ where: { id: card.id } })).labels).toEqual(['Obra atrasada']);
+    await api().delete(url).set(as('adm')).send({ name: 'Cliente VIP' }).expect(404);
+  });
 });

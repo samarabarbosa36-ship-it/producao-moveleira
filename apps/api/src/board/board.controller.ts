@@ -12,6 +12,7 @@ import { TrelloFilesService } from './trello-files.service';
 import { TrelloSyncService } from './trello-sync.service';
 import { BoardStageApprovalService } from './stage-approval.service';
 import { BoardCardDeleteService } from './card-delete.service';
+import { BoardLabelService } from './label.service';
 import { BoardCardMatchService } from './card-match.service';
 
 const values = (me: AuthUser) => (me.permissions as string[]).includes('board.values');
@@ -28,12 +29,39 @@ export class BoardController {
     private readonly stageApproval: BoardStageApprovalService,
     private readonly cardDelete: BoardCardDeleteService,
     private readonly match: BoardCardMatchService,
+    private readonly labels: BoardLabelService,
   ) {}
 
   @Get()
   @RequirePermissions('board.view')
   board(@CurrentUser() me: AuthUser, @Query('arquivados') arq?: string) {
     return this.svc.board(values(me), { archived: arq === '1', userId: me.id });
+  }
+
+  // ---------- Etiquetas (só quem tem board.labels cria, muda e apaga) ----------
+
+  @Get('etiquetas')
+  @RequirePermissions('board.view')
+  labelList() {
+    return this.labels.list();
+  }
+
+  @Post('etiquetas')
+  @RequirePermissions('board.labels')
+  labelCreate(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.labels.create(body, me.id);
+  }
+
+  @Put('etiquetas')
+  @RequirePermissions('board.labels')
+  labelUpdate(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.labels.update(body, me.id);
+  }
+
+  @Delete('etiquetas')
+  @RequirePermissions('board.labels')
+  labelRemove(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.labels.remove(body?.name, me.id);
   }
 
   @Get('concluidos')

@@ -8,6 +8,7 @@ import { ClientSearch } from '../crm/common';
 import { CardAgenda } from '../agenda/CardAgenda';
 import { Timeline, TimelineBar, TimelineDetails } from './Timeline';
 import { DeleteCardButton } from './DeleteCard';
+import { LabelPicker } from './Labels';
 import { DuplicateBanner } from './MergeCards';
 import StageApprove from './StageApprove';
 import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
@@ -17,7 +18,7 @@ import { DinaboxPreview } from './DinaboxPreview';
 import { CANCEL_PENDING, FinanceBox, FinanceData, FinanceMissing } from './Finance';
 import { CancelledBanner, CancelProjectButton, CancelRequestBanner } from '../projects/CancelProject';
 import { ErrorBox, Loading } from '../ui';
-import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, moveAllowed, stageNeedsApproval, WhatsAppNotify } from './common';
+import { Avatar, BoardData, DueBadge, fmtDate, LabelChip, LabelColors, NotifyTarget, Person, PersonSelect, Priority, PRIORITY_LABEL, moveAllowed, stageNeedsApproval, WhatsAppNotify } from './common';
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 type Tab = 'dados' | 'financeiro' | 'producao' | 'checklists' | 'conversa';
@@ -184,6 +185,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
   );
 
   return (
+    <LabelColors.Provider value={board.labelColors}>
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="modal card-modal" role="dialog" aria-label="Cartão do projeto">
         {!c || !f ? (
@@ -200,7 +202,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
             <div className="cm-head">
               <div className="cm-title">
                 <span className="muted small">#{c.number} · em <strong>{c.column.name}</strong>{c.completedAt && ` · concluído em ${fmtDate(c.completedAt)}`}</span>
-                {!phone && <input className="cm-title-input" value={f.title} disabled={!manage} onChange={(e) => set('title', e.target.value)} />}
+                {!phone && <textarea className="cm-title-input" rows={1} ref={fitTitle} value={f.title} disabled={!manage} aria-label="Nome do projeto" onChange={(e) => { set('title', e.target.value.replace(/\n/g, ' ')); fitTitle(e.target); }} />}
                 <div className="row" style={{ gap: 6, alignItems: 'center' }}>
                   <DueBadge due={c.dueDate} done={c.column.done} />
                   {c.priority !== 'NORMAL' && <span className={`badge ${c.priority === 'URGENTE' ? 'err' : c.priority === 'ALTA' ? 'warn' : ''}`}>Prioridade {PRIORITY_LABEL[c.priority].toLowerCase()}</span>}
@@ -304,8 +306,10 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
                     <label className="f">Material e cores<textarea rows={3} value={f.materials} onChange={(e) => set('materials', e.target.value)} placeholder="MDF Branco TX 18 mm, Freijó com manteiga de cacau…" /></label>
                     <label className="f">Puxadores<textarea rows={3} value={f.handles} onChange={(e) => set('handles', e.target.value)} placeholder="Cava 45°, perfil Gola preto, puxador ponto…" /></label>
                     <label className="f">Ferragens e acessórios<textarea rows={3} value={f.hardware} onChange={(e) => set('hardware', e.target.value)} placeholder="Corrediça telescópica, dobradiça com amortecedor, LED…" /></label>
-                    <label className="f">Etiquetas<LabelsEditor labels={f.labels} all={board.labels} onChange={(v) => set('labels', v)} /></label>
                   </div>
+
+                  <h3>Etiquetas</h3>
+                  <LabelPicker labels={f.labels} disabled={!manage} onChange={(v) => set('labels', v)} />
 
                   <h3>Detalhes e observações</h3>
                   <textarea className="cm-desc" rows={5} value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="Particularidades do projeto, medidas, combinados com o cliente…" />
@@ -394,6 +398,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
         )}
       </div>
     </div>
+    </LabelColors.Provider>
   );
 }
 
@@ -413,20 +418,11 @@ function PeoplePicker({ ids, team, people, onChange }: { ids: string[]; team: Pe
   );
 }
 
-function LabelsEditor({ labels, all, onChange }: { labels: string[]; all: string[]; onChange: (v: string[]) => void }) {
-  const [t, setT] = useState('');
-  const add = () => {
-    const v = t.trim();
-    if (v && !labels.includes(v)) onChange([...labels, v]);
-    setT('');
-  };
-  return (
-    <div className="labels-edit">
-      {labels.map((l) => <LabelChip key={l} name={l} onRemove={() => onChange(labels.filter((x) => x !== l))} />)}
-      <input list="board-labels" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} onBlur={add} placeholder="+ etiqueta" style={{ width: 140 }} />
-      <datalist id="board-labels">{all.filter((l) => !labels.includes(l)).map((l) => <option key={l} value={l} />)}</datalist>
-    </div>
-  );
+/** O nome do projeto aparece inteiro, em quantas linhas precisar. */
+function fitTitle(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + 2}px`;
 }
 
 function Checklists({ c, manage, act }: { c: Full; manage: boolean; act: (fn: () => Promise<unknown>) => void }) {

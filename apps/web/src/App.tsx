@@ -64,6 +64,7 @@ const OtherSide = lazyPage(() => import('./pages/OtherSide'));
 import { Icon } from './icons';
 import { BigIcon } from './easy';
 import { PushBanner } from './push';
+import { GlobalSearch } from './search/GlobalSearch';
 import { HOW_SLOT, HowItWorks } from './HowItWorks';
 import DailyRating from './ratings/DailyRating';
 const LabelTemplates = lazyPage(() => import('./labels/LabelTemplates'));
@@ -115,6 +116,7 @@ const ServiceDetail = lazyPage(() => import('./service/ServiceDetail'));
 const BoardSetup = lazyPage(() => import('./board/BoardSetup'));
 const BoardNotifications = lazyPage(() => import('./board/Notifications'));
 const Overview = lazyPage(() => import('./gestao/Overview'));
+const DailySummary = lazyPage(() => import('./daily/DailySummary'));
 const Reports = lazyPage(() => import('./gestao/Reports'));
 const Purchases = lazyPage(() => import('./purchases/Purchases'));
 const PurchaseOrderPage = lazyPage(() => import('./purchases/PurchaseOrder'));
@@ -141,7 +143,7 @@ const ROLE_LABEL: Record<string, string> = {
 
 // Visual fácil: ícone grande em cada item do menu e telas pouco usadas guardadas em "Mais opções".
 const NAV_ICON: Record<string, string> = {
-  '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/comissoes': '🤝', '/fluxo-caixa': '📈', '/resultados': '⚖️',
+  '/resumo': '☀️', '/gestao': '🏠', '/quadro': '📋', '/quadro/avisos': '🔔', '/quadro/vendas': '💰', '/contas-pagar': '💸', '/relatorios': '📊', '/comissoes': '🤝', '/fluxo-caixa': '📈', '/resultados': '⚖️',
   '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
   '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/crm/conversas': '💬', '/ponto': '⏰', '/ponto/equipe': '🕒', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/ferramentas': '🧰', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
@@ -308,6 +310,7 @@ export default function App() {
     { key: 'gestao', label: 'Quadro de Gestão', icon: 'quadro', tab: true, items: [
       // Quadro de projetos primeiro: é a tela que abre quando entra no sistema (pedido do Michael).
       ['/quadro', 'Quadro de projetos', can('board.view')],
+      ['/resumo', 'Resumo do dia', true],
       ['/gestao', 'Visão geral', true],
       ['/fluxo-caixa', 'Fluxo de caixa', can('payables.view') && can('board.values')],
       ['/comissoes', 'Comissões', can('commissions.view') || can('board.values')],
@@ -419,6 +422,7 @@ export default function App() {
             </Link>
           ))}
         </nav>
+        <GlobalSearch screens={visible.flatMap((m) => m.items.map(([to, label]) => ({ to, label, module: m.label })))} />
         <div className="topbar-user">
           {config && <Link to={config.items[0][0]} className={`mod-tab mod-gear${current?.key === 'config' ? ' active' : ''}`} title="Configurações"><Icon name="maquina" /><span>Configurações</span></Link>}
           <div className="topbar-me"><div>{me.name}</div><div className="muted">{ROLE_LABEL[me.role] ?? me.role}</div></div>
@@ -532,6 +536,7 @@ export default function App() {
           <Route path="/embalagem" element={<Packing />} />
           <Route path="/acompanhamento" element={<ProgressList />} />
           <Route path="/gestao" element={<Overview />} />
+          <Route path="/resumo" element={<DailySummary />} />
           <Route path="/relatorios" element={<Reports />} />
           <Route path="/resultados" element={<Results />} />
           <Route path="/compras" element={<Purchases />} />

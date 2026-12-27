@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, fmtMm } from '../api';
 import { useAuth } from '../auth';
-import { useLoad, useSearchAsYouType } from '../hooks';
+import { useLoad, useSearchAsYouType, useUrlQuery } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { Combo } from '../quotes/md/Combo';
 import { useBlobUrl } from '../tickets/attachments';
@@ -405,8 +405,8 @@ function MaterialCard({ m, onEdit, onDeactivate, canManage }: { m: any; onEdit: 
 
 export default function Materials() {
   const { can } = useAuth();
-  const [q, setQ] = useState('');
-  const [search, setSearch] = useState('');
+  const [q, setQ] = useUrlQuery();
+  const [search, setSearch] = useState(q);
   useSearchAsYouType(q, (v) => setSearch(v.trim()));
   const [inactive, setInactive] = useState(false);
   const [view, setView] = useState<'cards' | 'table' | 'precos'>(() => {

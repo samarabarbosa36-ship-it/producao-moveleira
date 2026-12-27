@@ -634,6 +634,30 @@ export class BoardService {
     return n;
   }
 
+  /** Salva de uma vez o prazo de todas as etapas (vazio = sem prazo). Etapa mais à frente não pode ter mais dias que a anterior. */
+  async saveStageDays(rows: unknown, userId: string) {
+    if (!Array.isArray(rows)) throw new BadRequestException('Envie as etapas.');
+    const cols = await this.prisma.boardColumn.findMany({ where: { archived: false }, orderBy: { position: 'asc' }, select: { id: true, name: true, done: true, lost: true, queue: true } });
+    const days = new Map<string, number | null>();
+    for (const r of rows as any[]) {
+      const col = cols.find((c) => c.id === r?.id);
+      if (!col || col.done || col.lost || col.queue) throw new BadRequestException('Etapa não encontrada. Atualize a página e tente de novo.');
+      const n = r.daysBefore === null || r.daysBefore === '' || r.daysBefore === undefined ? null : Number(r.daysBefore);
+      if (n !== null && (!Number.isInteger(n) || n < 0 || n > 365)) throw new BadRequestException(`"${col.name}": use de 0 a 365 dias.`);
+      days.set(col.id, n);
+    }
+    let prev: { name: string; n: number } | null = null;
+    for (const c of cols) {
+      const n = days.get(c.id);
+      if (n == null) continue;
+      if (prev && n > prev.n) throw new BadRequestException(`"${c.name}" vem depois de "${prev.name}", então precisa ter ${prev.n} dias ou menos.`);
+      prev = { name: c.name, n };
+    }
+    await this.prisma.$transaction([...days].map(([id, daysBefore]) => this.prisma.boardColumn.update({ where: { id }, data: { daysBefore } })));
+    await this.audit.log({ userId, action: 'prazos-das-etapas', entity: 'board-column', details: Object.fromEntries([...days].map(([id, n]) => [cols.find((c) => c.id === id)!.name, n])) });
+    return { ok: true };
+  }
+
   private async owners(v: unknown) {
     const ids = Array.isArray(v) ? [...new Set(v.map(String))] : [];
     if (ids.length && (await this.prisma.teamMember.count({ where: { id: { in: ids } } })) !== ids.length) throw new BadRequestException('Pessoa não encontrada na equipe.');

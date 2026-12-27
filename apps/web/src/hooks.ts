@@ -1,4 +1,16 @@
 import { DependencyList, useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+
+/** Texto de busca da tela que começa com o ?q= do endereço (é assim que a busca geral abre a lista já filtrada). */
+export function useUrlQuery() {
+  const { search, key } = useLocation();
+  const [q, setQ] = useState(() => new URLSearchParams(search).get('q') ?? '');
+  useEffect(() => {
+    const v = new URLSearchParams(search).get('q');
+    if (v != null) setQ(v);
+  }, [search, key]);
+  return [q, setQ] as const;
+}
 
 /** Carrega dados da API e expõe recarregar/erro/carregando. */
 export function useLoad<T>(fn: () => Promise<T>, deps: DependencyList) {

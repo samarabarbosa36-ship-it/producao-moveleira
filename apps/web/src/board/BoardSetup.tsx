@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { StageDays } from './StageDays';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useLoad } from '../hooks';
@@ -39,6 +40,7 @@ export default function BoardSetup() {
           <div>
             <ApprovePassword />
             <Columns data={data} act={act} />
+            <StageDays data={data} act={act} />
             <TrelloImport onDone={(m) => act(async () => undefined, m)} />
             <TrelloFiles />
           </div>

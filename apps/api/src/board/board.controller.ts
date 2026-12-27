@@ -38,6 +38,13 @@ export class BoardController {
     return this.svc.board(values(me), { archived: arq === '1', userId: me.id });
   }
 
+  /** Prazos das etapas: dias antes da entrega em que o projeto precisa sair de cada coluna. */
+  @Put('prazos')
+  @RequirePermissions('board.setup')
+  stageDays(@Body() body: any, @CurrentUser() me: AuthUser) {
+    return this.svc.saveStageDays(body?.rows, me.id);
+  }
+
   // ---------- Etiquetas (só quem tem board.labels cria, muda e apaga) ----------
 
   @Get('etiquetas')

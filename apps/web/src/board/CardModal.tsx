@@ -9,6 +9,7 @@ import { CardAgenda } from '../agenda/CardAgenda';
 import { Timeline, TimelineBar, TimelineDetails } from './Timeline';
 import { DeleteCardButton } from './DeleteCard';
 import { LabelPicker } from './Labels';
+import { StagePlan } from './StageDays';
 import { DuplicateBanner } from './MergeCards';
 import StageApprove from './StageApprove';
 import { QueueConcludeModal, QueueReviewButtons } from './QueueReview';
@@ -263,6 +264,7 @@ export default function CardModal({ id, board, onClose, onChanged, onOpen }: { i
               <div className="cm-timeline">
                 <TimelineBar tl={c.timeline} />
                 <TimelineDetails c={c} canValues={board.canValues} onChanged={() => { reload(); onChanged(); }} />
+                {!c.sourceCardId && !c.column.done && <StagePlan columns={board.columns} columnId={c.columnId} due={c.dueDate} />}
               </div>
             )}
             <ErrorBox error={err} />

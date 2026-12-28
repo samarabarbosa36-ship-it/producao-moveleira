@@ -54,7 +54,7 @@ export function FerrSel({ m, set, a, cfg, prods, cls = 'calc-f calc-ferr-f' }: {
         const ops = opcoesFerr(k, prods);
         const pad = ferrDe(k, { ...m, ferr: undefined }, a, cfg, prods);
         return (
-          <label key={k} className={cls}>{k === 'puxador' ? 'Modelo do puxador' : k === 'rodape' ? 'Madeira do rodapé' : PRECO_LABEL[k][0]}
+          <label key={k} className={cls}>{k === 'puxador' ? 'Modelo do puxador' : k === 'rodape' ? 'Madeira do rodapé' : k === 'fitaRodape' ? 'Fita do rodapé' : PRECO_LABEL[k][0]}
             <select value={m.ferr?.[k] ?? ''} onChange={(e) => setF(k, e.target.value)} title={ops.length ? '' : 'Nenhum produto desse tipo no Estoque'}>
               <option value="">{pad ? `Padrão: ${pad.name} (${R(pad.cost)})` : 'Sem produto no Estoque'}</option>
               {ops.map((p) => <option key={p.id} value={p.id}>{p.name} · {R(p.cost)}/{p.unit}</option>)}

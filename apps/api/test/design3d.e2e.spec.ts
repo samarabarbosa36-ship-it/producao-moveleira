@@ -129,4 +129,60 @@ describe('Projeto 3D próprio (banco real)', () => {
     const rows = (await api().get('/api/projetos-3d').set(as('proj')).expect(200)).body;
     expect(rows).toEqual([expect.objectContaining({ code: '3D0001', modules: 2, project: { id: sent.projectId, code: '3D0001', approval: 'APROVADO', lots: 1 } })]);
   });
+
+  it('biblioteca da empresa: salva a montagem editada, troca e tira; módulo editado, provençal e rodapé vão para o lote', async () => {
+    const lib = (b: any, st = 201) => api().post('/api/projetos-3d/biblioteca').set(as('adm')).send(b).expect(st);
+    const m = { ...novoModulo('aereo', 9, { l: 900, provencal: true, pratFixa: true, dobPonta: 80, matFrente: 'x', s: 300 }), aj: { base: { fita: { f: false } } }, extras: [{ id: 't1', nome: 'Tamponamento', ori: 'lado', mat: 'frente', w: 'E', h: 'A', d: 'P+E', x: 'L', y: '0', z: '0', fita: ['f'], preso: false }] };
+    await api().get('/api/projetos-3d/biblioteca').set(as('op')).expect(403);
+    await api().post('/api/projetos-3d/biblioteca').set(as('proj')).send({ nome: 'X', m }).expect(403); // só administrador muda a biblioteca
+    const [a] = (await lib({ nome: 'Aéreo provençal', grupo: 'Cozinha', m })).body;
+    expect(a).toMatchObject({ grupo: 'Cozinha', m: { nome: 'Aéreo provençal', tipo: 'aereo', provencal: true, aj: { base: { fita: { f: false } } }, extras: [{ x: 'L' }] } });
+    expect(a.m).not.toHaveProperty('matFrente');
+    expect(a.m).not.toHaveProperty('s');
+    await lib({ nome: 'aéreo PROVENÇAL', grupo: 'cozinha', m }, 409);
+    await lib({ id: 'nao-existe', nome: 'X', m }, 404);
+    expect((await lib({ id: a.id, nome: 'Aéreo provençal', grupo: 'Cozinha', m: { ...m, l: 1000 } })).body).toMatchObject([{ id: a.id, m: { l: 1000 } }]);
+    await Promise.all([1, 2, 3].map((i) => lib({ nome: `Junto ${i}`, m }))); // três pessoas ao mesmo tempo
+    expect((await api().get('/api/projetos-3d/biblioteca').set(as('proj')).expect(200)).body).toHaveLength(4);
+    expect((await api().delete(`/api/projetos-3d/biblioteca/${a.id}`).set(as('adm')).expect(200)).body).toHaveLength(3);
+
+    const caixa = (await prisma.material.findFirstOrThrow({ where: { name: { startsWith: 'Branco TX' }, thicknessMm: 15 } })).id, frente = await mat('Louro 15mm', 15);
+    await mat('Louro 6mm', 6);
+    const rod = await prisma.product.create({ data: { code: 'ROD20', name: 'Rodapé madeira maciça', kind: 'COMPRADO', unit: 'm' } });
+    const { id } = (await api().post('/api/projetos-3d').set(as('proj')).send({ name: 'Gourmet' }).expect(201)).body;
+    const { id: _id, matFrente: _mf, ...aereo } = m;
+    const data = {
+      sala: SALA0, mats: { caixa, frente }, ferr: { rodape: rod.id },
+      mods: [{ ...aereo, id: 'a', n: 1 }, novoModulo('portas', 2, { l: 1000, s: 0, provencal: true }), novoModulo('gavetas', 3, { l: 600, s: 1000, corr: 'invisivel' }), novoModulo('rodape', 4, { parede: -1, x: 300, y: 1500 })],
+    };
+    await api().put(`/api/projetos-3d/${id}`).set(as('proj')).send({ rev: 1, name: 'Gourmet', client: null, data }).expect(200);
+    const sent = (await api().post(`/api/projetos-3d/${id}/produzir`).set(as('proj')).send({ rev: 2 }).expect(201)).body;
+    const pj = (await api().get(`/api/dinabox/projects/${sent.projectId}`).set(as('proj')).expect(200)).body;
+    // 1600 x 510 com uma divisória + avulso 1200 x 500 com uma divisória
+    expect(pj.lines.filter((l: any) => l.reference === 'ROD20').reduce((t: number, l: any) => t + Number(l.quantity), 0)).toBeCloseTo(2 * 1.6 + 3 * 0.47 + 2 * 1.2 + 3 * 0.46, 2);
+    const ap = (await api().post('/api/approvals').set(as('proj')).send({ projectId: sent.projectId }).expect(201)).body;
+    await api().post(`/api/approvals/${ap.id}/approve`).set(as('adm')).send({}).expect(201);
+    const r = (await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [sent.projectId], lotCode: '78' }).expect(201)).body;
+    const prev = (await api().get(`/api/imports/${r.importId}`).set(as('proj')).expect(200)).body;
+    expect(prev.summary).toMatchObject({ activeRows: sent.pieces, unknownMaterials: [], canConfirm: true });
+    const { lotId } = (await api().post(`/api/imports/${r.importId}/confirm`).set(as('proj')).send({ projectId: sent.projectId }).expect(201)).body;
+    const plan = (await api().post(`/api/lots/${lotId}/cut-plans`).set(as('proj')).send({})).body;
+    const full = (await api().get(`/api/cut-plans/${plan.id}`).set(as('proj')).expect(200)).body;
+    expect(full.unplaced).toHaveLength(0);
+    for (const sh of full.sheets) await api().get(`/api/cut-plans/${plan.id}/sheets/${sh.index}/gcode`).set(as('proj')).expect(200);
+  });
+
+  it('padrões da empresa: só administrador muda, projeto novo leva a cópia e o antigo não mexe', async () => {
+    const pega = async () => (await api().get('/api/projetos-3d/padroes').set(as('proj')).expect(200)).body;
+    const novo = async () => { const { id } = (await api().post('/api/projetos-3d').set(as('proj')).send({ name: 'P' }).expect(201)).body; return () => api().get(`/api/projetos-3d/${id}`).set(as('proj')).expect(200).then((r) => r.body.data); };
+    const a = await pega(), antigo = await novo();
+    expect(a.rev).toBe(0);
+    const p = { ...a.p, regras: { ...a.p.regras, folga: 4 }, mods: { ...a.p.mods, balcao: { ...a.p.mods.balcao, a: 745 } } };
+    await api().put('/api/projetos-3d/padroes').set(as('proj')).send({ rev: 0, p }).expect(403);
+    expect((await api().put('/api/projetos-3d/padroes').set(as('adm')).send({ rev: 0, p }).expect(200)).body).toEqual({ rev: 1, p });
+    await api().put('/api/projetos-3d/padroes').set(as('adm')).send({ rev: 0, p }).expect(409);
+    expect((await pega()).p).toEqual(p);
+    expect((await (await novo())()).regras.folga).toBe(4);
+    expect((await antigo()).regras.folga).toBe(3);
+  });
 });

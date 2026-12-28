@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { getToken } from '../api';
 import { criarVista, type FerramentaVista } from './camera';
-import { type Mat3D, type Modulo3D, modulo, paredes, type Peca3D, type Ponto, type Projeto3D, type Sala } from '../../../api/src/design3d/engine';
+import { ehBalcao, type Mat3D, matDa, matsDe, type Modulo3D, modulo, paredes, type Peca3D, type Ponto, type Projeto3D, quadroDe, quadroRodape, ROD0, type RodCfg, rodapes, type Sala } from '../../../api/src/design3d/engine';
 
 /** O desenho em 3D do projeto (metros). Planta x = X, planta y = Z, altura = Y. Cada peça é a mesma que vai para o corte. */
 
@@ -31,8 +31,11 @@ export type Pintura = Map<string, THREE.MeshStandardMaterial>;
 /** Prepara as chapas usadas no projeto (com a foto do cadastro, quando tem). */
 export async function pintar(d: Projeto3D, mats: Mat3D[]): Promise<Pintura> {
   const ids = new Set([d.mats.caixa, d.mats.frente, d.mats.fundo, ...d.mods.flatMap((m) => [m.matCaixa, m.matFrente])].filter(Boolean) as string[]);
-  // O fundo pode sair da chapa de 6 mm de mesmo nome.
-  for (const m of d.mods) { const f = modulo(m, d, mats).mats.fundo; if (f) ids.add(f.id); }
+  // O fundo e a moldura saem da chapa de 6 mm de mesmo nome; peça editada pode ter chapa própria.
+  for (const m of d.mods) {
+    const { fundo, moldura } = matsDe(m, d, mats);
+    for (const id of [fundo?.id, moldura?.id, ...Object.values(m.aj ?? {}).map((a) => a.mat), ...(m.extras ?? []).map((x) => x.mat)]) if (id) ids.add(id);
+  }
   const out: Pintura = new Map();
   await Promise.all([...ids].map(async (id) => {
     const m = mats.find((x) => x.id === id);
@@ -53,7 +56,7 @@ const lisa = (cor: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}
 const metal = lisa('#2d2a26', { metalness: 0.6, roughness: 0.35, name: 'Puxador' });
 const madeira = lisa('#8a5a35', { name: 'Rodapé' });
 const linha = new THREE.LineBasicMaterial({ color: '#3b342c', transparent: true, opacity: 0.45 });
-const reserva = { caixa: lisa(COR.caixa), frente: lisa(COR.frente), fundo: lisa(COR.fundo) };
+const reserva = { caixa: lisa(COR.caixa), frente: lisa(COR.frente), fundo: lisa(COR.fundo), moldura: lisa(COR.frente) };
 
 /** Caixa com a foto no tamanho real e o veio no sentido do comprimento da peça. */
 function geoPeca(w: number, h: number, d: number, veio: 0 | 1 | 2) {
@@ -77,6 +80,7 @@ export function desenharModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[], tintas:
   g.name = `M${m.n} ${m.nome}`;
   const r = modulo(m, d, mats);
   const k = 1 / 1000, rod = m.rodape * k;
+  if (m.tipo === 'rodape') { g.add(...quadro(m.l, m.p, m.a, tintaFrente(m, d, mats, tintas), { mod: m.id }, m.n, d.regras?.rod)); return g; }
   // Medida impossível: mostra um bloco vermelho no lugar, para a pessoa ver onde está o problema.
   if (!r.pecas.length) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.05, m.l * k), Math.max(0.05, m.a * k), Math.max(0.05, m.p * k)), lisa('#dc2626', { transparent: true, opacity: 0.35 }));
@@ -89,12 +93,11 @@ export function desenharModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[], tintas:
   const cen = [m.l / 2, m.a / 2, m.p / 2], ex = v.explodir ?? 0;
   for (const p of r.pecas) {
     const [x, y, z, w, h, dp] = p.box;
-    const t = r.mats[p.grupo], mat = (t && tintas.get(t.id)) ?? reserva[p.grupo];
-    const veio = ([w, h, dp].reduce((b, q, i) => (Math.abs(q - p.c) < Math.abs([w, h, dp][b] - p.c) ? i : b), 0)) as 0 | 1 | 2;
-    const mesh = new THREE.Mesh(geoPeca(w * k, h * k, dp * k, veio), mat);
+    const t = matDa(p, r.mats, mats), mat = (t && tintas.get(t.id)) ?? reserva[p.grupo];
+    const mesh = new THREE.Mesh(geoPeca(w * k, h * k, dp * k, p.eixos.c as 0 | 1 | 2), mat);
     mesh.name = `M${m.n} ${p.nome}`;
     mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData = { mod: m.id, ref: p.ref };
+    mesh.userData = { mod: m.id, ref: p.k };
     const c = [x + w / 2, y + h / 2, z + dp / 2];
     mesh.position.set((c[0] + (c[0] - cen[0]) * ex) * k, rod + (c[1] + (c[1] - cen[1]) * ex) * k, (c[2] + (c[2] - cen[2]) * ex * 1.6) * k);
     const l = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), linha);
@@ -102,14 +105,14 @@ export function desenharModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[], tintas:
     if (v.puxador && p.grupo === 'frente' && p.abre) puxa(mesh, p, w * k, h * k, dp * k);
     if (!v.aberto || !p.abre || ex) { g.add(mesh); continue; }
     if (p.abre === 'g') { mesh.position.z += 0.32; g.add(mesh); continue; }
-    const pv = eixos.get(p.ref) ?? new THREE.Group();
+    const pv = eixos.get(p.k) ?? new THREE.Group();
     pv.position.set((p.abre === 'e' ? x : x + w) * k, 0, z * k);
     mesh.position.sub(pv.position);
     pv.rotation.y = p.abre === 'e' ? -1.75 : 1.75;
     pv.add(mesh);
     g.add(pv);
   }
-  if (v.tampo && !ex) {
+  if (v.tampo && !ex && ehBalcao(m) && rod + m.a * k < 1.1) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(m.l * k, 0.03, (m.p + 45) * k), lisa(v.tampo, { roughness: 0.25, name: 'Tampo' }));
     b.position.set((m.l * k) / 2, rod + m.a * k + 0.015, ((m.p + 45) * k) / 2);
     b.castShadow = b.receiveShadow = true;
@@ -117,15 +120,40 @@ export function desenharModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[], tintas:
     b.userData = { mod: m.id };
     g.add(b);
   }
-  if (rod > 0 && !ex) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(m.l * k, rod, 0.02), madeira);
-    b.position.set((m.l * k) / 2, rod / 2, (m.p - 50) * k);
+  return g;
+}
+const tintaFrente = (m: Modulo3D, d: Projeto3D, mats: Mat3D[], t: Pintura) => t.get(matsDe(m, d, mats).frente?.id ?? '') ?? reserva.frente;
+/** Quadro do rodapé de madeira: a frente e as pontas na cor das portas (fita), o resto na madeira. */
+function quadro(c: number, p: number, a: number, cor: THREE.Material, dados: object, n: number, cfg: RodCfg = ROD0) {
+  const { divs } = quadroRodape(c, p, cfg), M = cfg.esp, k = 1 / 1000, t = p - 2 * M;
+  const partes: [number, number, number, number, THREE.Material][] = [[0, p - M, c, M, cor], [0, 0, c, M, madeira], [0, M, M, t, cor], [c - M, M, M, t, cor]];
+  for (let i = 1; i <= divs; i++) partes.push([(c * i) / (divs + 1) - M / 2, M, M, t, madeira]);
+  return partes.filter((q) => q[2] > 0 && q[3] > 0).map(([x, z, w, dz, mat]) => {
+    const b = new THREE.Mesh(geoPeca(w * k, a * k, dz * k, w > dz ? 0 : 2), mat);
+    b.position.set((x + w / 2) * k, (a / 2) * k, (z + dz / 2) * k);
     b.castShadow = b.receiveShadow = true;
-    b.name = `M${m.n} Rodapé`;
-    b.userData = { mod: m.id };
-    g.add(b);
+    b.name = `Rodapé M${n}`;
+    b.userData = dados;
+    return b;
+  });
+}
+/** Os quadros de rodapé embaixo dos balcões (um só para os que estão encostados). */
+export function desenharRodapes(d: Projeto3D, mats: Mat3D[], tintas: Pintura): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'Rodapés';
+  for (const q of rodapes(d)) {
+    const m = d.mods.find((x) => x.id === q.mods[0])!;
+    if (m.tipo === 'rodape') continue;
+    const s = new THREE.Group();
+    s.add(...quadro(q.c, q.p, q.a, tintaFrente(m, d, mats, tintas), { mod: m.id }, m.n, d.regras?.rod));
+    pousar(s, q);
+    g.add(s);
   }
   return g;
+}
+function pousar(g: THREE.Object3D, q: { o: Ponto; dir: Ponto }) {
+  g.position.set(q.o.x / 1000, 0, q.o.y / 1000);
+  g.rotation.y = -Math.atan2(q.dir.y, q.dir.x);
 }
 function puxa(alvo: THREE.Mesh, p: Peca3D, w: number, h: number, e: number) {
   const deitado = p.abre === 'g';
@@ -136,12 +164,11 @@ function puxa(alvo: THREE.Mesh, p: Peca3D, w: number, h: number, e: number) {
   b.userData = alvo.userData;
   alvo.add(b);
 }
-export function lugar(g: THREE.Object3D, m: Pick<Modulo3D, 'parede' | 's'>, s: Sala) {
-  const w = paredes(s).find((x) => x.i === m.parede);
-  g.visible = !!w;
-  if (!w) return;
-  g.position.set((w.a.x + w.dir.x * m.s) / 1000, 0, (w.a.y + w.dir.y * m.s) / 1000);
-  g.rotation.y = -Math.atan2(w.dir.y, w.dir.x);
+type Onde = Pick<Modulo3D, 'parede' | 's' | 'x' | 'y' | 'r'>;
+export function lugar(g: THREE.Object3D, m: Onde, s: Sala) {
+  const q = quadroDe(m, s);
+  g.visible = !!q;
+  if (q) pousar(g, q);
 }
 
 // ---------- Ambiente ----------
@@ -221,6 +248,7 @@ export async function cenaCompleta(d: Projeto3D, mats: Mat3D[], v: Vista = {}) {
     lugar(x, m, d.sala);
     if (x.visible) g.add(x);
   }
+  if (!v.explodir) g.add(desenharRodapes(d, mats, tintas));
   return g;
 }
 
@@ -267,6 +295,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
   ctl.maxPolarAngle = Math.PI / 2 - 0.02;
 
   const mods = new Map<string, THREE.Group>(), chaves = new Map<string, string>();
+  let rods: THREE.Group | null = null, rodK = '';
   let sala: THREE.Group | null = null, salaK = '', tintas: Pintura = new Map(), tintaK = '', vez = 0;
   let marcas: THREE.LineSegments[] = [], marcados: { mod: string; ref?: string }[] = [], guia: THREE.Line | null = null;
   const copias = new Map<string, THREE.Object3D>();
@@ -297,7 +326,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
   };
   /** O que está embaixo do mouse: módulos e as paredes e o chão que aparecem. */
   const bater = (cx: number, cy: number, tudo = true) => raio(cx, cy)
-    .intersectObjects([...[...mods.values()].filter((g) => g.visible), ...(tudo && sala ? sala.children.filter((c) => c.visible) : [])], true)
+    .intersectObjects([...[...mods.values()].filter((g) => g.visible), ...(rods?.visible ? [rods] : []), ...(tudo && sala ? sala.children.filter((c) => c.visible) : [])], true)
     .find((x) => (x.object as THREE.Mesh).isMesh);
   /** Caixa do próprio objeto (no sistema dele), sem os contornos. */
   const caixaDe = (o: THREE.Object3D) => {
@@ -341,7 +370,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
     /** Põe na tela o projeto (só refaz o que mudou). */
     async mostrar(d: Projeto3D, mats: Mat3D[], v: Vista & { abertos?: string[]; so?: string } = {}) {
       const eu = ++vez;
-      const tk = JSON.stringify([d.mats, d.mods.map((m) => [m.matCaixa, m.matFrente, m.tipo, m.fundo]), mats.length]);
+      const tk = JSON.stringify([d.mats, d.mods.map((m) => [m.matCaixa, m.matFrente, Object.values(m.aj ?? {}).map((a) => a.mat), m.extras?.map((x) => x.mat)]), mats.length]);
       let novas: Pintura | null = null;
       if (tk !== tintaK) { novas = await pintar(d, mats); if (eu !== vez) return; }
       const refaz = !!novas;
@@ -361,7 +390,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
       const ids = new Set<string>();
       for (const m of d.mods) {
         ids.add(m.id);
-        const { parede: _p, s: _s, ...forma } = m;
+        const { parede: _p, s: _s, x: _x, y: _y, r: _r, ...forma } = m;
         const vm: Vista = { aberto: v.aberto || v.abertos?.includes(m.id), explodir: v.explodir, puxador: v.puxador, tampo: v.tampo };
         const k = JSON.stringify([forma, vm]);
         let g = mods.get(m.id);
@@ -376,10 +405,20 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
         if (v.so && v.so !== m.id) g.visible = false; // separar as peças de um módulo: os outros saem da frente
       }
       for (const [id, g] of [...mods]) if (!ids.has(id)) { cena.remove(g); soltar(g); mods.delete(id); chaves.delete(id); }
+      const rk = JSON.stringify([rodapes(d), d.mods.map((m) => m.matFrente), d.mats.frente]);
+      if (!rods || refaz || rk !== rodK) {
+        if (rods) { cena.remove(rods); soltar(rods); }
+        rods = desenharRodapes(d, mats, tintas);
+        cena.add(rods);
+        rodK = rk;
+      }
+      rods.visible = !v.explodir && !v.so;
       marcar();
     },
     /** Move na tela enquanto arrasta (sem gravar). */
-    mover(id: string, p: Pick<Modulo3D, 'parede' | 's'>, s: Sala) { const g = copias.get(id) ?? mods.get(id); if (g) { lugar(g, p, s); sujo = true; } },
+    mover(id: string, p: Onde, s: Sala) { const g = copias.get(id) ?? mods.get(id); if (g) { lugar(g, p, s); if (rods && !copias.has(id)) rods.visible = false; sujo = true; } },
+    /** Desistiu de mover: o rodapé, que some enquanto o balcão anda, volta. */
+    parou() { if (rods) rods.visible = true; sujo = true; },
     /** Mostra cópias que andam com o mouse enquanto os originais ficam parados (lista vazia = tira). */
     copiar(ids: string[]) {
       semCopias();
@@ -480,6 +519,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
       cancelAnimationFrame(raf); ro.disconnect(); ctl.dispose(); vista?.fim(); semCopias();
       r.domElement.removeEventListener('pointerdown', quem);
       mods.forEach(soltar);
+      if (rods) soltar(rods);
       if (sala) soltar(sala);
       vez++;
       r.dispose(); r.forceContextLoss(); el.innerHTML = '';

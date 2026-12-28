@@ -7,6 +7,7 @@ export const PERMISSIONS = {
   'materials.view': 'Consultar materiais',
   'materials.manage': 'Cadastrar e alterar materiais',
   'projects.view': 'Consultar projetos',
+  'design3d.setup': 'Padrões do Projeto 3D: medidas, folgas, gavetas, furos e biblioteca de módulos da empresa (só Administrador por padrão)',
   'projects.manage': 'Cadastrar e alterar projetos',
   'projects.delete': 'Excluir projeto (os buscados no Dinabox também): apaga o projeto, as buscas e as aprovações; precisa excluir os lotes dele antes (só Administrador por padrão)',
   'imports.manage': 'Importar CSV e gerenciar modelos de importação',

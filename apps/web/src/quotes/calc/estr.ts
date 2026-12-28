@@ -1,3 +1,4 @@
+import { conta } from '../../../../api/src/design3d/engine';
 import { FUNDO0, Mod, rodapeAlt, uid, type Ferr, type PrecoKey } from './calcModel';
 
 /**
@@ -39,33 +40,7 @@ export const LIVRES0: { nome: string; l: Omit<Livre, 'id'> }[] = [
   { nome: 'Testeira', l: { nome: 'Testeira', mat: 'ext', w: 'L', h: '100', d: 'E', x: '0', y: 'A', z: 'P', fita: [true, true, false, false] } },
 ];
 
-/** Conta simples com L, A, P, E (+ - * / e parênteses). Erro ou vazio = null. */
-export function conta(expr: string, v: { L: number; A: number; P: number; E: number }): number | null {
-  const t = String(expr ?? '').replace(/,/g, '.').replace(/\s+/g, '').toUpperCase();
-  if (!t) return null;
-  let i = 0;
-  const num = (): number | null => {
-    if (t[i] === '(') { i++; const r = soma(); if (t[i] !== ')') return null; i++; return r; }
-    if (t[i] === '-') { i++; const r = num(); return r == null ? null : -r; }
-    if ('LAPE'.includes(t[i]) && t[i]) { const k = t[i] as 'L' | 'A' | 'P' | 'E'; i++; return v[k]; }
-    const m = /^\d+(\.\d+)?/.exec(t.slice(i));
-    if (!m) return null;
-    i += m[0].length;
-    return Number(m[0]);
-  };
-  const mult = (): number | null => {
-    let r = num();
-    while (r != null && (t[i] === '*' || t[i] === '/')) { const op = t[i++]; const b = num(); if (b == null) return null; r = op === '*' ? r * b : b === 0 ? null : r / b; }
-    return r;
-  };
-  const soma = (): number | null => {
-    let r = mult();
-    while (r != null && (t[i] === '+' || t[i] === '-')) { const op = t[i++]; const b = mult(); if (b == null) return null; r = op === '+' ? r + b : r - b; }
-    return r;
-  };
-  const r = soma();
-  return r != null && i === t.length && Number.isFinite(r) ? r : null;
-}
+export { conta };
 
 /** Uma peça com lugar no módulo. abre: como a frente abre no 3D (e/d = dobradiça, b = basculante, g = gaveta, c = correr). */
 export type Parte = {

@@ -26,6 +26,28 @@ export class Design3DController {
   @RequirePermissions('dinabox.import')
   base() { return this.svc.base(); }
 
+  @Get('biblioteca')
+  @RequirePermissions('dinabox.import')
+  modelos() { return this.svc.modelos(); }
+
+  @Get('padroes')
+  @RequirePermissions('dinabox.import')
+  padroes() { return this.svc.padroes(); }
+
+  @Put('padroes')
+  @RequirePermissions('design3d.setup')
+  savePadroes(@Body() b: any, @CurrentUser() me: AuthUser) { return this.svc.savePadroes(rev(b), b?.p, me.id); }
+
+  @Post('biblioteca')
+  @RequirePermissions('design3d.setup')
+  saveModelo(@Body() b: any, @CurrentUser() me: AuthUser) {
+    return this.svc.saveModelo({ id: str(b, 'id', { max: 40 }), nome: str(b, 'nome', { required: true, max: 60 })!, grupo: str(b, 'grupo', { max: 40 }), m: b?.m }, me.id);
+  }
+
+  @Delete('biblioteca/:id')
+  @RequirePermissions('design3d.setup')
+  removeModelo(@Param('id') id: string, @CurrentUser() me: AuthUser) { return this.svc.removeModelo(id, me.id); }
+
   @Get('ver/:code')
   @RequirePermissions('projects.view')
   viewer(@Param('code') code: string) { return this.svc.viewer(code); }

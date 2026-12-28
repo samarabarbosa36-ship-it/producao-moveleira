@@ -5,12 +5,13 @@ import { acab } from './texturas';
 import type { Ferramenta } from './Barra';
 import { lerDigitado } from './mover';
 import { lerMm } from './Num';
+import type { Grude, Ima } from './cantos';
 import type { Palco } from './scene';
 
 /** Ferramentas de forma do SketchUp: Retângulo (R), Linha (L), Empurrar (P), Pintar (B) e o Mover das pedras. */
 type V3 = THREE.Vector3;
 type Plano = { t: 'h'; y: number } | { t: 'v'; p: V3; n: Ponto };
-type Ret = { t: 'ret'; a: V3; pl: Plano; dir: Ponto; trava: boolean; c: V3 | null; /** Como está aparecendo (o plano pode ter virado sozinho). */ vis?: Ret; x: number; y: number };
+type Ret = { t: 'ret'; a: V3; pl: Plano; dir: Ponto; trava: boolean; /** Direção do que está em volta. */ eixo: Ponto; /** Começou num canto ou numa beira: deitado ou em pé, conforme para onde o mouse vai. */ solto: boolean; c: V3 | null; /** Como está aparecendo (o plano pode ter virado sozinho). */ vis?: Ret; x: number; y: number };
 type Lin = { t: 'lin'; pts: V3[]; y: number; dir: Ponto; c: V3 | null; fecha: boolean };
 type Emp = { t: 'emp'; b: Bloco3D; f: Face; p: V3; n: V3; d: number; x: number; y: number };
 type Mov = { t: 'mov'; b: Bloco3D; p: V3; v: V3; copia: boolean; eixo: V3 | null; dir: Ponto; x: number; y: number };
@@ -42,10 +43,12 @@ const torto = (p: Ponto[]) => {
 
 export function criarDesenho(x: Ctx) {
   let g: Ret | Lin | Emp | Mov | null = null, dig = '';
+  /** Onde o clique vai cair agora. */
+  let onde: Grude | null = null;
   /** Último feito: ainda aceita outra medida digitada. */
   let feito: { g: Ret | Emp | Mov; D0: Projeto3D; depois: Projeto3D; id: string } | null = null;
   const pal = () => x.palco()!, blocos = (d = x.d()) => d.blocos ?? [];
-  const limpa = () => { g = null; dig = ''; pal()?.traco([]); pal()?.ensaiar(null); };
+  const limpa = () => { g = null; onde = null; dig = ''; pal()?.traco([]); pal()?.ensaiar(null); };
 
   /** Direção das coisas neste lugar: do módulo, da pedra ou da parede mais perto. */
   const direcao = (m: ReturnType<Palco['mira']>, p: V3): Ponto => {
@@ -62,15 +65,15 @@ export function criarDesenho(x: Ctx) {
     return t > 0 && t < 80 ? r.at(t, V(0, 0, 0)) : null;
   };
   /** O ponto do mouse no plano, grudado em canto ou beira que esteja perto. */
-  const mirar = (cx: number, cy: number, pl: Plano): { p: V3; gruda: boolean } | null => {
+  const mirar = (cx: number, cy: number, pl: Plano): { p: V3; gruda: boolean; ima: Ima } | null => {
     const s = pal(), m = s.mira(cx, cy), livre = noPlano(cx, cy, pl);
-    if (m?.canto) { const f = pl.t === 'h' ? m.p.y - pl.y : (m.p.x - pl.p.x) * pl.n.x + (m.p.z - pl.p.z) * pl.n.y; if (Math.abs(f) < 0.003) return { p: m.p, gruda: true }; }
-    if (!livre || pl.t === 'v') return livre && { p: livre, gruda: false };
+    if (m && m.ima !== 'face') { const f = pl.t === 'h' ? m.p.y - pl.y : (m.p.x - pl.p.x) * pl.n.x + (m.p.z - pl.p.z) * pl.n.y; if (Math.abs(f) < 0.003) return { p: m.p, gruda: true, ima: m.ima }; }
+    if (!livre || pl.t === 'v') return livre && { p: livre, gruda: false, ima: 'face' };
     const longe = (q: V3) => { const t = s.naTela(q); return t.atras ? 1e9 : Math.hypot(t.x - cx, t.y - cy); };
     const D = x.d(), beiras = [D.sala.fechado ? D.sala.pts : [...D.sala.pts, null], ...blocos().filter((b) => Math.min(Math.abs(b.y / 1000 - pl.y), Math.abs((b.y + b.alt) / 1000 - pl.y)) < 0.003).map((b) => b.pts)];
     const em = (q: Ponto) => V(q.x / 1000, pl.y, q.y / 1000);
     const cantos = beiras.flat().filter((q): q is Ponto => !!q).map(em).map((p) => ({ p, l: longe(p) })).sort((a, b) => a.l - b.l)[0];
-    if (cantos && cantos.l < 11) return { p: cantos.p, gruda: true };
+    if (cantos && cantos.l < 11) return { p: cantos.p, gruda: true, ima: 'canto' };
     let melhor: { p: V3; l: number } | null = null;
     for (const l of beiras) l.forEach((a, i) => {
       const b = l[(i + 1) % l.length];
@@ -78,16 +81,16 @@ export function criarDesenho(x: Ctx) {
       const A = em(a), e = em(b).sub(A), t = Math.max(0, Math.min(1, livre.clone().sub(A).dot(e) / (e.lengthSq() || 1))), p = A.addScaledVector(e, t), q = longe(p);
       if (q < 9 && (!melhor || q < melhor.l)) melhor = { p, l: q };
     });
-    return melhor ? { p: (melhor as { p: V3 }).p, gruda: true } : { p: livre, gruda: false };
+    return melhor ? { p: (melhor as { p: V3 }).p, gruda: true, ima: 'beira' } : { p: livre, gruda: false, ima: 'face' };
   };
 
   /** Primeiro ponto do desenho: o canto, a beira ou o ponto livre em milímetro inteiro. */
   const comeco = (cx: number, cy: number) => {
     const m = pal().mira(cx, cy), livre = m?.p ?? noPlano(cx, cy, { t: 'h', y: 0 }), emPe = !!m?.n && Math.abs(m.n.y) < 0.5;
     if (!livre) return null;
-    const g1 = m?.canto || emPe ? null : mirar(cx, cy, { t: 'h', y: livre.y }), mil = (v: number) => Math.round(v * 1000) / 1000;
-    const p = m?.canto ? m.p : g1?.gruda ? g1.p : emPe ? V(livre.x, mil(livre.y), livre.z) : V(mil(livre.x), livre.y, mil(livre.z));
-    return { m, p, emPe };
+    const preso = !!m && m.ima !== 'face', g1 = preso || emPe ? null : mirar(cx, cy, { t: 'h', y: livre.y }), mil = (v: number) => Math.round(v * 1000) / 1000;
+    const p = preso ? m!.p : g1?.gruda ? g1.p : emPe ? V(livre.x, mil(livre.y), livre.z) : V(mil(livre.x), livre.y, mil(livre.z));
+    return { m, p, emPe, solto: preso || !!g1?.gruda };
   };
 
   // ---------- Formas novas ----------
@@ -120,15 +123,22 @@ export function criarDesenho(x: Ctx) {
     x.dica(embaixoDe(b, blocos()) ? 'Para abrir o recorte da cuba, aperte P e empurre esta face para baixo.' : 'Agora aperte P e puxe a face para dar a espessura.');
   };
   const levaRet = (r: Ret, cx: number, cy: number) => {
-    // Escolhe sozinho entre deitado e em pé quando o segundo canto está em outra altura (as setas mandam).
-    const m = pal().mira(cx, cy);
-    if (!r.trava && m?.canto && r.pl.t === 'h' && Math.abs(m.p.y - r.a.y) > 0.005) {
-      const e = V(m.p.x - r.a.x, 0, m.p.z - r.a.z), l = e.length(), lados = [r.dir, { x: -r.dir.y, y: r.dir.x }];
-      const eixo = l > 0.005 && lados.find((q) => Math.abs(e.x * q.x + e.z * q.y) / l > 0.999);
-      if (eixo) { const n = { x: -eixo.y, y: eixo.x }, olha = pal().cam.position.clone().sub(r.a), sg = olha.x * n.x + olha.z * n.y < 0 ? -1 : 1; r = { ...r, dir: eixo, pl: { t: 'v', p: r.a, n: { x: n.x * sg, y: n.y * sg } } }; }
+    const m = pal().mira(cx, cy), a = r.a;
+    // Começou num canto: o outro ponto diz se é deitado ou em pé, como no SketchUp (as setas mandam).
+    if (!r.trava && r.solto) {
+      const eixo = (n: Ponto) => { const e = { x: -n.y, y: n.x }; return { dir: e, n }; };
+      const e = m && m.ima !== 'face' ? { x: m.p.x - a.x, y: m.p.z - a.z } : null, l = e ? Math.hypot(e.x, e.y) : 0;
+      let pe: { dir: Ponto; n: Ponto } | null = null;
+      if (e && m && Math.abs(m.p.y - a.y) > 0.004) {
+        const q = [r.eixo, { x: -r.eixo.y, y: r.eixo.x }].find((d) => l > 0.004 && Math.abs(e.x * d.x + e.y * d.y) / l > 0.999);
+        if (q) pe = eixo({ x: -q.y, y: q.x });
+      } else if (!e && m?.n && m.bate && Math.abs(m.n.y) < 0.5 && Math.abs((m.bate.x - a.x) * m.n.x + (m.bate.z - a.z) * m.n.z) < 0.004) pe = eixo({ x: m.n.x, y: m.n.z });
+      if (pe) { const olha = pal().cam.position.clone().sub(a), sg = olha.x * pe.n.x + olha.z * pe.n.y < 0 ? -1 : 1; r = { ...r, dir: pe.dir, pl: { t: 'v', p: a, n: { x: pe.n.x * sg, y: pe.n.y * sg } } }; }
+      else r = { ...r, dir: r.eixo, pl: { t: 'h', y: a.y } };
     }
-    const c = r.pl.t === 'v' && m?.canto && Math.abs((m.p.x - r.a.x) * r.pl.n.x + (m.p.z - r.a.z) * r.pl.n.y) < 0.003 ? m.p : mirar(cx, cy, r.pl)?.p;
+    const alvo = mirar(cx, cy, r.pl), c = alvo?.p;
     if (!c) return null;
+    onde = { p: c, ima: alvo!.ima };
     const { u, v } = medidas(r, c), q = { u: Math.round(u * 2) / 2, v: Math.round(v * 2) / 2 }, k = cantosRet(r, q.u, q.v);
     pal().traco([...k, k[0]], r.pl.t === 'h' ? AZUL : ROXO);
     if (!dig) x.mostra(`${Math.abs(q.u).toLocaleString('pt-BR')} ; ${Math.abs(q.v).toLocaleString('pt-BR')} mm`);
@@ -143,16 +153,17 @@ export function criarDesenho(x: Ctx) {
     const e = c.clone().sub(a);
     for (const [q, k] of [[l.dir, VERM], [{ x: -l.dir.y, y: l.dir.x }, VERDE]] as const) {
       const u = e.x * q.x + e.z * q.y, fora = Math.abs(-e.x * q.y + e.z * q.x);
-      if (l.fecha || (m.gruda && !reto)) { if (fora < 0.001) cor = k; continue; }
+      if (l.fecha || (m.gruda && m.ima !== 'beira' && !reto)) { if (fora < 0.001) cor = k; continue; }
       if (fora < Math.abs(u) * (reto ? 1 : 0.06)) {
         cor = k;
         // Na altura do primeiro ponto: gruda, para fechar no esquadro.
-        const up = (p0.x - a.x) * q.x + (p0.z - a.z) * q.y, perto = s.naTela(V(a.x + q.x * up, a.y, a.z + q.y * up)), f = l.pts.length > 1 && Math.hypot(perto.x - cx, perto.y - cy) < 12 ? up : Math.round(u * 1000) / 1000;
+        const up = (p0.x - a.x) * q.x + (p0.z - a.z) * q.y, perto = s.naTela(V(a.x + q.x * up, a.y, a.z + q.y * up)), f = l.pts.length > 1 && Math.hypot(perto.x - cx, perto.y - cy) < 12 ? up : m.ima === 'beira' ? u : Math.round(u * 1000) / 1000;
         c = V(a.x + q.x * f, a.y, a.z + q.y * f);
         break;
       }
     }
     l.c = c;
+    onde = { p: c, ima: l.fecha ? 'canto' : m.ima };
     s.traco([...l.pts, c], l.fecha ? AZUL : cor);
     if (!dig) x.mostra(texto(mm(c.distanceTo(a))));
   };
@@ -189,6 +200,7 @@ export function criarDesenho(x: Ctx) {
     const novo = d ? empurrar(q.b, q.f, d) : q.b;
     if (!novo) return;
     q.d = d;
+    onde = m?.canto && m.bloco !== q.b.id ? { p: m.p, ima: m.ima } : null;
     pal().ensaiar(novo);
     if (!dig) x.mostra(texto(Math.abs(d)));
   };
@@ -228,6 +240,7 @@ export function criarDesenho(x: Ctx) {
     }
     if (!v || v.length() > 60) return;
     q.v = v;
+    onde = { p: q.p.clone().add(v), ima: m?.canto ? m.ima : 'face' };
     mostraMov(q);
   };
   const corDe = (q: Mov) => { const l = q.v.length() || 1, u = Math.abs(q.v.x * q.dir.x + q.v.z * q.dir.y) / l, f = Math.abs(-q.v.x * q.dir.y + q.v.z * q.dir.x) / l; return Math.abs(q.v.y) / l > 0.999 ? AZUL : u > 0.999 ? VERM : f > 0.999 ? VERDE : PRETO; };
@@ -302,6 +315,7 @@ export function criarDesenho(x: Ctx) {
 
   return {
     get ativo() { return !!g; },
+    get onde() { return g ? onde : null; },
     pintar,
     cancela() { if (pal()) limpa(); feito = null; },
     /** Clique do mouse. Devolve true quando era daqui. */
@@ -312,10 +326,10 @@ export function criarDesenho(x: Ctx) {
         if (g?.t === 'ret') { const q = levaRet(g, cx, cy); if (q) poeRet(q.r, q.u, q.v); return true; }
         const ini = comeco(cx, cy);
         if (!ini) return true;
-        const { m, p, emPe } = ini, dir = direcao(m, p);
+        const { m, p, emPe, solto } = ini, dir = direcao(m, p);
         const n = emPe ? { x: m!.n!.x, y: m!.n!.z } : null;
         feito = null; dig = '';
-        g = { t: 'ret', a: p.clone(), pl: n ? { t: 'v', p, n } : { t: 'h', y: p.y }, dir: n ? { x: -n.y, y: n.x } : dir, trava: false, c: null, x: cx, y: cy };
+        g = { t: 'ret', a: p.clone(), pl: n ? { t: 'v', p, n } : { t: 'h', y: p.y }, dir: n ? { x: -n.y, y: n.x } : dir, trava: false, solto, eixo: dir, c: null, x: cx, y: cy };
         x.mostra('0 ; 0 mm');
         return true;
       }

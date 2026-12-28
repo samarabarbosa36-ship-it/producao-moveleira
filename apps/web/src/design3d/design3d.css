@@ -149,8 +149,8 @@
 .p3-med output { min-width: 110px; min-height: 27px; padding: 3px 10px; border-radius: 8px; background: var(--campo); color: var(--text); font-size: calc(13px * var(--fs)); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .p3-laco { position: absolute; border: 1px solid #2563eb; background: rgb(37 99 235 / .08); pointer-events: none; }
 .p3-laco.toca { border-style: dashed; border-color: #16a34a; background: rgb(22 163 74 / .1); }
-.p3-tela.f-mover { cursor: move; } .p3-tela.f-medir { cursor: crosshair; } .p3-tela.f-apagar { cursor: not-allowed; }
-.p3-tela.f-girar, .p3-tela.f-mao { cursor: grab; } .p3-tela.f-zoom { cursor: zoom-in; }
+/* Nome do lugar em que o mouse grudou (canto, meio, beira) */
+.p3-ima { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; padding: 3px 9px; border-radius: 7px; background: var(--ima, #16a34a); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
 .p3-teclas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 20px 36px; }
 .p3-teclas h3 { margin: 0 0 8px; }
 .p3-teclas dl { margin: 0; display: grid; }

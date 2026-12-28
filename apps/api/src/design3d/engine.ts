@@ -77,7 +77,7 @@ export type Modulo3D = {
    * l2 e p2 na parede de trás (a que termina no canto). reto = retangular, com uma parte escondida atrás do móvel da outra parede.
    */
   canto?: 'L' | 'reto'; l2?: number; p2?: number;
-  /** Canto reto: largura da parte escondida e de que lado ela fica. */
+  /** Canto reto: quanto a parte sem porta entra no canto (medida na largura) e de que lado ela fica. */
   cego?: number; cegoLado?: 'e' | 'd';
   /** Lugar: parede (índice) e distância do começo dela. */
   parede: number; s: number;
@@ -366,7 +366,8 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
     return nada;
   }
   if (balcao) {
-    if (W < 200 || W > (divs ? 2700 : 1200)) erro(divs ? 'A largura tem que ficar entre 200 e 2700 mm.' : `A largura do balcão tem que ficar entre 200 e 1200 mm. Para mais, use dois balcões lado a lado${m.tipo === 'portas' ? ' ou coloque divisória' : ''}.`);
+    const max = divs ? 2700 : cego ? 1600 : 1200;
+    if (W < 200 || W > max) erro(cego ? 'A largura do canto reto tem que ficar entre 200 e 1600 mm.' : divs ? 'A largura tem que ficar entre 200 e 2700 mm.' : `A largura do balcão tem que ficar entre 200 e 1200 mm. Para mais, use dois balcões lado a lado${m.tipo === 'portas' ? ' ou coloque divisória' : ''}.`);
     if (H < 300 || H > 1000) erro('A altura da caixa tem que ficar entre 300 e 1000 mm.');
     if (P < 250 || P > 900) erro('A profundidade tem que ficar entre 250 e 900 mm.');
     if (m.travLarg < 60 || m.travLarg > 120) erro('A travessa tem que ter de 60 a 120 mm.');
@@ -381,7 +382,7 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
     if (Math.max(W, l2) > 1600) erro('Cada lado do canto pode ter no máximo 1600 mm.');
     if (p2 < 100 || p2 > 900) erro('A profundidade tem que ficar entre 100 e 900 mm.');
   }
-  if (cego && (cego < 100 || cego > W - 200)) erro('A parte escondida do canto tem que ter pelo menos 100 mm e deixar 200 mm para a porta.');
+  if (cego && (cego < 100 || cego > W - 200)) erro('A parte sem porta do canto tem que ter pelo menos 100 mm e deixar 200 mm para a porta.');
   if (!caixa && m.tipo !== 'pecas') erro('Tipo de módulo desconhecido.');
   else if (!caixa && Math.max(W, H, P) > 6000) erro('Medida grande demais.');
   if (T < 15 || T > 18) erro('A caixa tem que ser de chapa de 15 a 18 mm.');

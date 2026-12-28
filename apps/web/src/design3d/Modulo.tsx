@@ -25,12 +25,13 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup,
     <fieldset className="p3-form" disabled={trava}>
       <div className="p3-mt"><b>M{m.n}</b><input value={m.nome} maxLength={60} onChange={(e) => muda({ nome: e.target.value }, 'nome')} aria-label="Nome do módulo" /></div>
       {avisos.map((a, i) => <div key={i} className={`alert small ${a.nivel === 'erro' ? 'err' : 'warn'}`}>{a.txt}</div>)}
-      <div className="p3-tres">{num(m.tipo === 'rodape' ? 'Comprimento' : ell ? 'Lado direito' : 'Largura', 'l')}{num('Altura', 'a')}{num(m.tipo === 'rodape' ? 'Largura' : 'Fundo', 'p')}</div>
+      <div className="p3-tres">{num(m.tipo === 'rodape' ? 'Comprimento' : ell ? 'Lado direito' : 'Largura', 'l')}{num('Altura', 'a')}{num(m.tipo === 'rodape' ? 'Largura' : ell ? 'Fundo do lado direito' : 'Fundo', 'p')}</div>
       {ell && <div className="p3-duas">{num('Lado esquerdo', 'l2', 3000, ladoL(m).l2)}{num('Fundo do lado esquerdo', 'p2', 900, m.p)}</div>}
-      {m.canto === 'reto' && <div className="p3-duas">{num('Parte escondida', 'cego', 2000, 600)}
-        <label className="f">Fica na<select value={m.cegoLado ?? 'e'} onChange={(e) => muda({ cegoLado: e.target.value as 'e' | 'd', lado: e.target.value === 'e' ? 'd' : 'e' })}><option value="e">Esquerda</option><option value="d">Direita</option></select></label></div>}
+      {m.canto === 'reto' && <div className="p3-tres"><label className="f">Parte sem porta<Num value={m.cego ?? 600} min={100} max={1400} disabled={trava} title="Quanto ela entra no canto. A porta não muda: a largura total acompanha." onChange={(x) => muda({ cego: x, l: Math.round((m.l - (m.cego ?? 600) + x) * 10) / 10 })} /></label>
+        <label className="f">Parte com porta<Num value={Math.round((m.l - (m.cego ?? 600)) * 10) / 10} min={200} max={1500} disabled={trava} onChange={(x) => muda({ l: Math.round(((m.cego ?? 600) + x) * 10) / 10 })} /></label>
+        <label className="f">Sem porta na<select value={m.cegoLado ?? 'e'} onChange={(e) => muda({ cegoLado: e.target.value as 'e' | 'd', lado: e.target.value === 'e' ? 'd' : 'e' })}><option value="e">Esquerda</option><option value="d">Direita</option></select></label></div>}
       {caixa && !so && <div className="p3-linha">
-        {v && Math.abs(v.l - m.l) > 0.5 && v.l >= 200 && v.l <= (m.tipo === 'aereo' ? 2700 : 1200) && <button type="button" onClick={() => muda({ s: v.s, l: v.l })} title="Largura igual ao espaço livre entre os vizinhos"><Ic n="lados" />Encher o vão ({v.l.toLocaleString('pt-BR')})</button>}
+        {v && Math.abs(v.l - m.l) > 0.5 && v.l >= 200 && v.l <= (m.tipo === 'aereo' ? 2700 : m.canto === 'reto' ? 1600 : 1200) && <button type="button" onClick={() => muda({ s: v.s, l: v.l })} title="Largura igual ao espaço livre entre os vizinhos"><Ic n="lados" />Encher o vão ({v.l.toLocaleString('pt-BR')})</button>}
         {d.mods.some((o) => o.id !== m.id && (o.tipo === 'aereo') === (m.tipo === 'aereo') && (ehBalcao(o) || o.tipo === 'aereo')) && <button type="button" onClick={onIgualar} title="Copia as medidas e a montagem deste (sem a largura, as portas e as gavetas) para os outros do mesmo tipo">Igualar os outros a este</button>}
       </div>}
       {m.tipo === 'rodape' && <p className="muted small">Quadro de madeira maciça de {R.rod.esp} mm: frente, fundo, laterais e uma divisória a cada {R.rod.apoio} mm. As medidas estão na aba Materiais.</p>}

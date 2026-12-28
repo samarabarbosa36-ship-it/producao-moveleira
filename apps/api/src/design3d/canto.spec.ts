@@ -96,6 +96,12 @@ describe('Projeto 3D: canto reto', () => {
     for (let i = 0; i < r.pecas.length; i++) for (let j = i + 1; j < r.pecas.length; j++) expect(entra(r.pecas[i], r.pecas[j], 0.11)).toBe(false);
     expect(limpar(proj({ mods: [m] })).mods[0]).toEqual(m);
   });
+  it('a parte sem porta muda de tamanho sem mexer na porta, até 1600 mm no total', () => {
+    const f = (cego: number, l: number) => pecasDe(novoModulo('portas', 1, { canto: 'reto', l, cego, cegoLado: 'e', portas: 1, lado: 'd' }), 15, 15), q = (r: ReturnType<typeof f>, k: string) => r.pecas.find((x) => x.k === k)!;
+    expect([[350, 780], [900, 1330], [1170, 1600]].map(([c, l]) => { const r = f(c, l); return [q(r, 'cego').l, q(r, 'porta1').l, q(r, 'base').c, r.avisos.length]; })).toEqual([[347, 424, 780, 0], [897, 424, 1330, 0], [1167, 424, 1600, 0]]);
+    expect(f(1200, 1630).avisos[0].nivel).toBe('erro');
+    expect(f(900, 1050).avisos[0].txt).toContain('parte sem porta');
+  });
 });
 
 describe('Projeto 3D: tamponamento', () => {

@@ -15,7 +15,7 @@ import { Mini, Props } from './Modulo';
 import { Num } from './Num';
 import { MaisPecas, PecaEdit } from './PecaEdit';
 import { DetalhePeca, useCalc } from './pecas';
-import { SelMat } from './SelMat';
+import { FitasProjeto, SelMat } from './SelMat';
 import { Ic } from './icones';
 import './estilo';
 
@@ -216,6 +216,7 @@ function Tela({ v, base, modelos0, acabs0 }: { v: Sala; base: Base; modelos0: Mo
         <label className="f">Caixa (por dentro)<SelMat mats={base.mats} de={15} ate={18} value={p.mats.caixa} vazio="Escolher em cada projeto" disabled={false} onChange={mat('caixa')} /></label>
         <label className="f">Frentes (portas e gavetas)<SelMat mats={base.mats} de={15} ate={25} value={p.mats.frente} vazio="Escolher em cada projeto" disabled={false} onChange={mat('frente')} /></label>
         <label className="f">Fundo (6 mm)<SelMat mats={base.mats} de={6} ate={6} value={p.mats.fundo ?? ''} vazio="Igual à caixa" disabled={false} onChange={mat('fundo')} /></label>
+        <FitasProjeto v={p.mats} mats={base.mats} disabled={false} onChange={(m) => setP({ ...p, mats: m })} />
         {FERR.map((q) => <label key={q.k} className="f">{q.nome}<select value={p.ferr[q.k] ?? ''} onChange={(e) => { const { [q.k]: _, ...r } = p.ferr; setP({ ...p, ferr: e.target.value ? { ...r, [q.k]: e.target.value } : r }); }}>
           <option value="">Escolher em cada projeto</option>{base.prods.filter((o) => q.serve(o.name) || o.id === p.ferr[q.k]).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>)}
       </div>

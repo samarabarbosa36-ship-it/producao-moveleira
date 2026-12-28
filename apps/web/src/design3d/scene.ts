@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { getToken } from '../api';
 import { criarVista, type FerramentaVista } from './camera';
-import { contornoDe, type Mat3D, matDa, matsDe, type Modulo3D, modulo, type Parede, paredes, type Peca3D, type Ponto, type Projeto3D, quadroDe, quadroRodape, ROD0, type RodCfg, rodapes, type Sala } from '../../../api/src/design3d/engine';
+import { contornoDe, LADO_EIXO, ladosDe, type Mat3D, matDa, matsDe, type Modulo3D, modulo, type Parede, paredes, type Peca3D, type Ponto, type Projeto3D, quadroDe, quadroRodape, ROD0, type RodCfg, rodapes, type Sala } from '../../../api/src/design3d/engine';
 import { type Bloco3D } from '../../../api/src/design3d/formas';
 import { type Vao3D, vaosDe } from '../../../api/src/design3d/vaos';
 import { acab, chaveAcab, tintaDe, uvReal } from './texturas';
@@ -36,11 +36,11 @@ const acabsDe = (d: Projeto3D) => new Set([d.piso, ...Object.values(d.tintas ?? 
 export type Pintura = Map<string, THREE.MeshStandardMaterial>;
 /** Prepara as chapas usadas no projeto (com a foto do cadastro, quando tem). */
 export async function pintar(d: Projeto3D, mats: Mat3D[]): Promise<Pintura> {
-  const ids = new Set([d.mats.caixa, d.mats.frente, d.mats.fundo, ...d.mods.flatMap((m) => [m.matCaixa, m.matFrente])].filter(Boolean) as string[]);
+  const ids = new Set([d.mats.caixa, d.mats.frente, d.mats.fundo, d.mats.fitaCaixa, d.mats.fitaDentro, ...d.mods.flatMap((m) => [m.matCaixa, m.matFrente])].filter(Boolean) as string[]);
   // O fundo e a moldura saem da chapa de 6 mm de mesmo nome; peça editada pode ter chapa própria.
   for (const m of d.mods) {
     const { fundo, moldura } = matsDe(m, d, mats);
-    for (const id of [fundo?.id, moldura?.id, ...Object.values(m.aj ?? {}).map((a) => a.mat), ...(m.extras ?? []).map((x) => x.mat)]) if (id) ids.add(id);
+    for (const id of [fundo?.id, moldura?.id, ...Object.values(m.aj ?? {}).flatMap((a) => [a.mat, a.fitaMat]), ...(m.extras ?? []).flatMap((x) => [x.mat, x.fitaMat])]) if (id) ids.add(id);
   }
   const out: Pintura = new Map();
   await Promise.all([...acabsDe(d)].map(async (id) => { const t = await tintaDe(id); if (t) out.set(`a:${id}`, t); }));
@@ -74,6 +74,23 @@ function geoL(w: number, h: number, d: number, rx: number, rz: number, veio: 0 |
   g.rotateX(Math.PI / 2);
   g.translate(0, h / 2, 0);
   return uvPeca(g, veio);
+}
+/** Separa as faces com fita, para elas saírem na cor da fita (material 1) e não na da chapa (material 0). */
+function comFita(g: THREE.BufferGeometry, p: Peca3D) {
+  const lados = ladosDe(p).filter((l) => p.fita[l.k]).map((l) => LADO_EIXO[l.m]);
+  if (!lados.length && !p.fitaMao) return false;
+  g.computeBoundingBox();
+  const pos = g.getAttribute('position'), nor = g.getAttribute('normal'), n = g.index?.count ?? pos.count, at = (i: number) => g.index?.getX(i) ?? i, max = g.boundingBox!.max.toArray(), min = g.boundingBox!.min.toArray();
+  const chapa: number[] = [], fita: number[] = [];
+  for (let i = 0; i < n; i += 3) {
+    const t = [at(i), at(i + 1), at(i + 2)], v = [nor.getX(t[0]), nor.getY(t[0]), nor.getZ(t[0])], e = v.findIndex((x) => Math.abs(x) > 0.5), s = Math.sign(v[e]);
+    const q = [pos.getX(t[0]), pos.getY(t[0]), pos.getZ(t[0])][e], fora = Math.abs(q - (s > 0 ? max : min)[e]) < 1e-5;
+    // Face que não está na borda = recorte do L, com a fita posta à mão.
+    (fora ? lados.some(([le, ls]) => le === e && ls === s) : !!p.fitaMao) ? fita.push(...t) : chapa.push(...t);
+  }
+  g.setIndex([...chapa, ...fita]);
+  g.clearGroups(); g.addGroup(0, chapa.length, 0); g.addGroup(chapa.length, fita.length, 1);
+  return true;
 }
 function uvPeca<G extends THREE.BufferGeometry>(g: G, veio: 0 | 1 | 2): G {
   const p = g.getAttribute('position'), n = g.getAttribute('normal'), uv = g.getAttribute('uv') as THREE.BufferAttribute;
@@ -109,7 +126,9 @@ export function desenharModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[], tintas:
   for (const p of r.pecas) {
     const [x, y, z, w, h, dp] = p.box;
     const t = matDa(p, r.mats, mats), mat = (t && tintas.get(t.id)) ?? reserva[p.grupo];
-    const mesh = new THREE.Mesh(p.rec ? geoL(w * k, h * k, dp * k, (p.rec.x - x) * k, (p.rec.z - z) * k, p.eixos.c as 0 | 1 | 2) : geoPeca(w * k, h * k, dp * k, p.eixos.c as 0 | 1 | 2), mat);
+    const mesh: THREE.Mesh = new THREE.Mesh(p.rec ? geoL(w * k, h * k, dp * k, (p.rec.x - x) * k, (p.rec.z - z) * k, p.eixos.c as 0 | 1 | 2) : geoPeca(w * k, h * k, dp * k, p.eixos.c as 0 | 1 | 2), mat);
+    const cor = p.fitaId ? tintas.get(p.fitaId) : undefined;
+    if (cor && cor !== mat && comFita(mesh.geometry, p)) mesh.material = [mat, cor];
     mesh.name = `M${m.n} ${p.nome}`;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData = { mod: m.id, ref: p.k };

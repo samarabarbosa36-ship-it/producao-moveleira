@@ -27,13 +27,14 @@ export type Ajuste = {
   /** 'caixa', 'frente' ou o id de uma chapa da mesma espessura. */
   mat?: string;
   fita?: Partial<Record<LadoM, boolean>>;
+  /** Cor da fita: 'caixa', 'frente' ou o id de uma chapa. Vazio = a normal da peça. */ fitaMat?: string;
   /** Quanto cada lado cresce (ou recua, negativo) e quanto a peça anda (direita, cima, frente). */
   mais?: Partial<Record<LadoM, number>>; anda?: [number, number, number];
   /** Prateleira: parafusada (true) ou solta em cima de suporte (false). */
   preso?: boolean;
 };
 /** Peça a mais. Medidas e lugar são contas com L, A, P (medidas do módulo), R (altura do chão até a caixa) e E (espessura da peça). */
-export type Extra = { id: string; nome: string; ori: 'lado' | 'deitada' | 'frente'; mat: string; w: string; h: string; d: string; x: string; y: string; z: string; fita: LadoM[]; preso: boolean; veio?: boolean;
+export type Extra = { id: string; nome: string; ori: 'lado' | 'deitada' | 'frente'; mat: string; w: string; h: string; d: string; x: string; y: string; z: string; fita: LadoM[]; preso: boolean; veio?: boolean; /** Cor da fita, como no Ajuste. */ fitaMat?: string;
   /** Tamponamento: espessura da chapa dele, para o vizinho encostar no lugar certo. */ esp?: number };
 export type Modulo3D = {
   id: string;
@@ -123,9 +124,14 @@ export const REGRAS0: Regras3D = {
   ],
   rod: ROD0,
 };
+/**
+ * Chapas do projeto. fitaCaixa = cor da fita na borda da caixa que aparece (laterais, base, topo, divisórias); fitaDentro = das
+ * prateleiras e das gavetas. As duas: 'caixa', 'frente' ou o id de uma chapa; vazio = frente na caixa e caixa por dentro.
+ */
+export type Chapas3D = { caixa: string; frente: string; fundo?: string; fitaCaixa?: string; fitaDentro?: string };
 export type Projeto3D = {
   sala: Sala;
-  mats: { caixa: string; frente: string; fundo?: string };
+  mats: Chapas3D;
   ferr: Partial<Record<FerrKey, string>>;
   mods: Modulo3D[];
   regras?: Regras3D;
@@ -156,7 +162,7 @@ export type Peca3D = {
   eixos: Eixos;
   /** Medidas de corte: comprimento, largura e espessura. */
   c: number; l: number; e: number;
-  fita: Lados; fitaDe: 'caixa' | 'frente';
+  fita: Lados; fitaDe: 'caixa' | 'frente'; /** Chapa que dá a cor da fita (preenchida quando o módulo é resolvido com os materiais). */ fitaId?: string;
   A: Furo[]; B: Furo[]; C: Furo[]; D: Furo[];
   /** Lugar no módulo: canto de trás, embaixo, à esquerda, e tamanho (x, y, z). */
   box: [number, number, number, number, number, number];
@@ -279,7 +285,7 @@ export function conta(expr: string, v: { L: number; A: number; P: number; E: num
 // ---------- Peça no espaço: lados, faces e furos ----------
 
 type Box = Peca3D['box'];
-const LADO_EIXO: Record<LadoM, [number, 1 | -1]> = { d: [0, 1], e: [0, -1], c: [1, 1], b: [1, -1], f: [2, 1], t: [2, -1] };
+export const LADO_EIXO: Record<LadoM, [number, 1 | -1]> = { d: [0, 1], e: [0, -1], c: [1, 1], b: [1, -1], f: [2, 1], t: [2, -1] };
 export const LADO_NOME: Record<LadoM, string> = { f: 'Frente', t: 'Trás', e: 'Esquerda', d: 'Direita', c: 'Em cima', b: 'Embaixo' };
 /** Os quatro lados finos da peça (os que recebem fita), com o nome do lado no móvel e na etiqueta. */
 export function ladosDe(p: { eixos: Eixos }): { m: LadoM; k: keyof Lados }[] {
@@ -707,6 +713,17 @@ export function matsDe(m: Modulo3D, d: Projeto3D, mats: Mat3D[]): MatsMod {
 }
 /** Chapa de uma peça: a escolhida só para ela, ou a do grupo. */
 export const matDa = (p: Pick<Peca3D, 'grupo' | 'matId'>, mm: MatsMod, mats: Mat3D[]) => (p.matId ? mats.find((x) => x.id === p.matId) : mm[p.grupo]);
+/** De onde vem a cor da fita: a escolhida na peça, a da chapa própria dela, ou a escolhida para o projeto. */
+function fitaDe(p: Peca3D, m: Modulo3D, d: Projeto3D): string {
+  const extra = p.k.startsWith('x.') ? m.extras?.find((x) => `x.${x.id}` === p.k) : undefined, a = m.aj?.[p.k];
+  const mao = extra ? extra.fitaMat : a?.fitaMat;
+  if (mao) return mao;
+  if (p.matId) return 'peca';
+  if (extra || a?.mat || p.grupo !== 'caixa') return p.fitaDe;
+  return p.fitaDe === 'frente' ? d.mats.fitaCaixa || 'frente' : d.mats.fitaDentro || 'caixa';
+}
+/** Chapa que dá a cor da fita da peça. */
+export const fitaDa = (p: Pick<Peca3D, 'fitaId'>, mats: Mat3D[]) => mats.find((x) => x.id === p.fitaId);
 export function modulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[]): Resultado3D & { mats: MatsMod } {
   const mm = matsDe(m, d, mats);
   const r = pecasDe(m, mm.caixa?.esp ?? 15, mm.frente?.esp ?? 15, mm.fundo?.esp ?? 6, Object.fromEntries(mats.map((x) => [x.id, x.esp])), d.regras ?? REGRAS0);
@@ -714,7 +731,9 @@ export function modulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[]): Resultado3D & 
   if (!mm.frente) r.avisos.push({ nivel: 'erro', txt: 'Escolha o material das frentes.' });
   if (!mm.moldura && r.pecas.some((p) => p.grupo === 'moldura')) r.avisos.push({ nivel: 'erro', txt: `Falta a chapa de 6 mm${mm.frente ? ` ${mm.frente.nome}` : ''} para a moldura provençal. Cadastre em Estoque › Materiais.` });
   for (const p of r.pecas) {
-    const t = matDa(p, mm, mats);
+    const t = matDa(p, mm, mats), f = fitaDe(p, m, d);
+    p.fitaId = (f === 'peca' ? t : f === 'caixa' || f === 'frente' ? mm[f] : mats.find((x) => x.id === f))?.id;
+    if (!p.fitaId && f !== 'peca' && f !== 'caixa' && f !== 'frente' && Object.values(p.fita).some(Boolean)) r.avisos.push({ nivel: 'erro', txt: `${p.nome}: a cor escolhida para a fita não existe mais. Escolha outra.` });
     if (p.matId && !t) r.avisos.push({ nivel: 'erro', txt: `${p.nome}: a chapa escolhida para ela não existe mais. Escolha outra.` });
     const cabe = (c: number, l: number) => c <= (t?.comp ?? 2750) - 20 && l <= (t?.larg ?? 1840) - 20;
     if (!cabe(p.c, p.l) && (t?.veio || !cabe(p.l, p.c))) r.avisos.push({ nivel: 'erro', txt: `${p.nome} de ${p.c} × ${p.l} mm não cabe na chapa.` });
@@ -1046,7 +1065,7 @@ export function paraDinabox(d: Projeto3D, mats: Mat3D[], prods: Prod3D[], o: Met
         id: String(m.n), mid: `M${m.n}`, ref: `M${m.n}`, uref: '', type: 'cabinet', qt: 1, name: m.nome, note: '', pre_assembly: false, weight: 0,
         width: m.l, height: m.a, thickness: m.p, thumbnail: '',
         parts: pecas.map((p) => {
-          const mt = matDa(p, mm, mats)!, ft = p.matId ? mt : mm[p.fitaDe]!;
+          const mt = matDa(p, mm, mats)!, ft = fitaDa(p, mats) ?? mt;
           const lado = (k: keyof Lados, comp: number) => ({
             [`edge_${k}`]: p.fita[k] ? ft.nome : null, [`edge_${k}_uref`]: null, [`edge_${k}_abs`]: '0.45', [`edge_${k}_perimeter`]: p.fita[k] ? Math.round(comp * 10) / 10000 : 0,
           });
@@ -1108,7 +1127,7 @@ export function limparModulo(m: any): Modulo3D {
     const fita = LADOS_M.filter((q) => typeof a.fita?.[q] === 'boolean').map((q) => [q, a.fita[q]]);
     const mais = LADOS_M.map((q) => [q, num(a.mais?.[q], -3000, 3000, 0)]).filter(([, x]) => x), anda = [0, 1, 2].map((i) => num(a.anda?.[i], -6000, 6000, 0));
     const x: Ajuste = {
-      ...(a.sem === true ? { sem: true } : {}), ...(txt(a.nome, 60).trim() ? { nome: txt(a.nome, 60).trim() } : {}), ...(txt(a.mat, 60) ? { mat: txt(a.mat, 60) } : {}),
+      ...(a.sem === true ? { sem: true } : {}), ...(txt(a.nome, 60).trim() ? { nome: txt(a.nome, 60).trim() } : {}), ...(txt(a.mat, 60) ? { mat: txt(a.mat, 60) } : {}), ...(txt(a.fitaMat, 60) ? { fitaMat: txt(a.fitaMat, 60) } : {}),
       ...(fita.length ? { fita: Object.fromEntries(fita) } : {}), ...(mais.length ? { mais: Object.fromEntries(mais) } : {}), ...(anda.some(Boolean) ? { anda: anda as [number, number, number] } : {}), ...(typeof a.preso === 'boolean' ? { preso: a.preso } : {}),
     };
     if (Object.keys(x).length) aj[k] = x;
@@ -1121,7 +1140,7 @@ export function limparModulo(m: any): Modulo3D {
     const c = (k: string) => txt(x[k], 60).replace(/[^0-9LAPERlaper+\-*/().,\s]/g, '');
     return [{
       id, nome: txt(x.nome, 60).trim() || 'Peca', ori: ['lado', 'deitada', 'frente'].includes(x.ori) ? x.ori : 'deitada', mat: txt(x.mat, 60) || 'caixa',
-      w: c('w'), h: c('h'), d: c('d'), x: c('x'), y: c('y'), z: c('z'), fita: LADOS_M.filter((q) => Array.isArray(x.fita) && x.fita.includes(q)), preso: x.preso !== false, ...(x.veio ? { veio: true } : {}), ...(ehTamp({ id }) && x.esp != null ? { esp: num(x.esp, 3, 40, 15) } : {}),
+      w: c('w'), h: c('h'), d: c('d'), x: c('x'), y: c('y'), z: c('z'), fita: LADOS_M.filter((q) => Array.isArray(x.fita) && x.fita.includes(q)), preso: x.preso !== false, ...(x.veio ? { veio: true } : {}), ...(txt(x.fitaMat, 60) ? { fitaMat: txt(x.fitaMat, 60) } : {}), ...(ehTamp({ id }) && x.esp != null ? { esp: num(x.esp, 3, 40, 15) } : {}),
     }];
   });
   return {
@@ -1148,7 +1167,7 @@ export type PadraoMod = Partial<Pick<Modulo3D, (typeof CAMPOS_PADRAO)[number]>>;
 export type Padroes3D = {
   regras: Regras3D; mods: Record<Cat3D, PadraoMod>;
   /** Chapas e ferragens que o projeto novo já traz. */
-  mats: { caixa: string; frente: string; fundo?: string }; ferr: Projeto3D['ferr'];
+  mats: Chapas3D; ferr: Projeto3D['ferr'];
   /** Módulos prontos do sistema que não aparecem na biblioteca. */
   ocultos: string[];
 };
@@ -1185,10 +1204,14 @@ export function limparPadroes(v: any): Padroes3D {
   for (const k of FERR_KEYS3) if (txt(v?.ferr?.[k], 60)) ferr[k] = txt(v.ferr[k], 60);
   return {
     regras, mods, ferr, ocultos: (Array.isArray(v?.ocultos) ? v.ocultos : []).filter((k: unknown) => typeof k === 'string' && /^[a-z0-9]{1,10}$/.test(k)).slice(0, 100),
-    mats: { caixa: txt(v?.mats?.caixa, 60), frente: txt(v?.mats?.frente, 60), ...(txt(v?.mats?.fundo, 60) ? { fundo: txt(v.mats.fundo, 60) } : {}) },
+    mats: limparChapas(v?.mats),
   };
 }
 
+function limparChapas(v: any): Chapas3D {
+  const opc = Object.fromEntries((['fundo', 'fitaCaixa', 'fitaDentro'] as const).filter((k) => txt(v?.[k], 60)).map((k) => [k, txt(v[k], 60)]));
+  return { caixa: txt(v?.caixa, 60), frente: txt(v?.frente, 60), ...opc };
+}
 /** Limpa o que veio da tela antes de guardar (só campos conhecidos, medidas com limite). */
 export function limpar(v: any): Projeto3D {
   const s = v?.sala ?? {};
@@ -1212,7 +1235,7 @@ export function limpar(v: any): Projeto3D {
   const vaos = limparVaos(v?.vaos), blocos = limparBlocos(v?.blocos), tintas = Object.fromEntries(Object.entries(v?.tintas ?? {}).filter(([k, c]) => /^\d{1,2}$/.test(k) && txt(c, 40)).map(([k, c]) => [k, txt(c, 40)]));
   return {
     sala: { alt: num(s.alt, 1000, 6000, 2700), esp: num(s.esp, 20, 600, 150), pts: pts.length > 1 ? pts : SALA0.pts, fechado: !!s.fechado && pts.length > 2 },
-    mats: { caixa: txt(v?.mats?.caixa, 60), frente: txt(v?.mats?.frente, 60), ...(txt(v?.mats?.fundo, 60) ? { fundo: txt(v.mats.fundo, 60) } : {}) },
+    mats: limparChapas(v?.mats),
     ferr, mods, ...(v?.regras ? { regras: limparRegras(v.regras) } : {}),
     ...(blocos.length ? { blocos } : {}), ...(vaos.length ? { vaos } : {}), ...(txt(v?.piso, 40) ? { piso: txt(v.piso, 40) } : {}), ...(Object.keys(tintas).length ? { tintas } : {}),
   };

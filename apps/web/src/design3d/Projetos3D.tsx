@@ -1,22 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { ApprovalBadge } from '../approvals/common';
-import { useLoad } from '../hooks';
+import { useLoad, usePhone } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
+import { AbrirProjeto3D } from './AbrirProjeto3D';
 import './design3d.css';
 
 type Linha = { id: string; code: string; name: string; client: string | null; updatedAt: string; updatedBy: { name: string } | null; modules: number; rev: number; sentRev: number | null; project: { id: string; code: string; approval: string | null; lots: number } | null };
 /** Projetos 3D feitos aqui no sistema. */
 export default function Projetos3D() {
-  const nav = useNavigate();
+  const nav = useNavigate(), fone = usePhone();
   const { data, error, loading, reload } = useLoad(() => api.get<Linha[]>('/projetos-3d'), []);
   const [q, setQ] = useState('');
   const [novo, setNovo] = useState<{ name: string; client: string; copyOf?: Linha } | null>(null);
   const [apagar, setApagar] = useState<Linha | null>(null);
   const [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const faz = async (f: () => Promise<void>) => { setBusy(true); setErr(null); try { await f(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
-  const criar = () => faz(async () => { const r = await api.post<{ id: string }>('/projetos-3d', { name: novo!.name.trim(), client: novo!.client.trim() || null, copyOf: novo!.copyOf?.id ?? null }); nav(`/projetos-3d/${r.id}`); });
+  const criar = () => {
+    // A guia abre no clique (depois da resposta o navegador bloquearia) e recebe o endereço quando o projeto existir.
+    const g = fone ? null : window.open('', '_blank');
+    return faz(async () => {
+      try {
+        const { id } = await api.post<{ id: string }>('/projetos-3d', { name: novo!.name.trim(), client: novo!.client.trim() || null, copyOf: novo!.copyOf?.id ?? null });
+        if (!g) { nav(`/projetos-3d/${id}`); return; }
+        g.name = `p3d-${id}`;
+        g.location.href = `/projetos-3d/${id}`;
+        setNovo(null);
+        await reload();
+      } catch (e) { g?.close(); throw e; }
+    });
+  };
+  // Voltou da guia do projeto: a lista mostra o que mudou lá.
+  useEffect(() => { const f = () => { if (document.visibilityState === 'visible') void reload(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, [reload]);
   const rows = (data ?? []).filter((r) => !q || `${r.code} ${r.name} ${r.client ?? ''}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <>
@@ -30,14 +46,14 @@ export default function Projetos3D() {
       <div className="p3-cards">
         {rows.map((r) => (
           <div key={r.id} className="panel p3-card">
-            <Link to={`/projetos-3d/${r.id}`} className="p3-card-a"><span className="p3-cod">{r.code}</span><b>{r.name}</b>{r.client && <span className="muted">{r.client}</span>}</Link>
+            <AbrirProjeto3D id={r.id} className="p3-card-a"><span className="p3-cod">{r.code}</span><b>{r.name}</b>{r.client && <span className="muted">{r.client}</span>}</AbrirProjeto3D>
             <div className="small muted">{r.modules} {r.modules === 1 ? 'módulo' : 'módulos'} · {fmtDate(r.updatedAt)}{r.updatedBy ? ` · ${r.updatedBy.name}` : ''}</div>
             <div className="small">
               {!r.project ? <span className="badge">Desenhando</span> : r.project.lots ? <span className="badge ok">Já tem lote</span> : r.project.approval ? <ApprovalBadge status={r.project.approval} /> : <span className="badge info">Peças geradas</span>}
               {r.project && r.sentRev != null && r.rev > r.sentRev && !r.project.lots && <span className="badge warn">mudou depois de mandar</span>}
             </div>
             <div className="p3-linha">
-              <Link to={`/projetos-3d/${r.id}`} className="btn">Abrir</Link>
+              <AbrirProjeto3D id={r.id} className="btn">Abrir</AbrirProjeto3D>
               {r.project && <Link to={`/dinabox/${r.project.id}`} className="btn">Produção</Link>}
               <button onClick={() => setNovo({ name: `${r.name} (cópia)`, client: r.client ?? '', copyOf: r })}>⧉ Duplicar</button>
               {!r.project && <button className="danger" onClick={() => setApagar(r)}>🗑</button>}

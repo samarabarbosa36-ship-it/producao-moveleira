@@ -514,9 +514,13 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     // Mudou a largura: continua encostado no canto da direita, se já estava.
     if (q.l != null && q.s == null) {
       const w = paredes(d.sala).find((x) => x.i === m.parede), v = vaoLivre(cur, d);
-      if (w && v && m.s + m.l > v.s + v.l + 0.5 && m.l <= v.l) m = { ...m, s: Math.round((v.s + v.l - m.l) * 10) / 10 };
+      const noCanto = cur.canto === 'reto' && cur.cegoLado === 'd' && !!v && Math.abs(cur.s + cur.l - v.s - v.l) < 1;
+      // O canto reto cresce para o lado da porta: a parte sem porta não sai do canto, e o vizinho anda.
+      if (noCanto) m = { ...m, s: Math.round((cur.s + cur.l - m.l) * 10) / 10 };
+      else if (w && v && m.s + m.l > v.s + v.l + 0.5 && m.l <= v.l) m = { ...m, s: Math.round((v.s + v.l - m.l) * 10) / 10 };
     }
-    setD({ ...d, mods: d.mods.map((x) => (x.id === cur.id ? m : x)) }, k && cur.id + k);
+    const novo = { ...d, mods: d.mods.map((x) => (x.id === cur.id ? m : x)) };
+    setD((m.canto === 'reto' && m.l > cur.l && abrirLugar(novo, cur.id)) || novo, k && cur.id + k);
   };
   const apagar = (quais = ids) => { if (quais.length && !trava) { setD({ ...dr.current, mods: dr.current.mods.filter((m) => !quais.includes(m.id)) }); setSel(null); } };
   const apagarPedra = (id: string) => { if (trava) return; setD({ ...dr.current, blocos: (dr.current.blocos ?? []).filter((b) => b.id !== id) }); setPedra0(null); };

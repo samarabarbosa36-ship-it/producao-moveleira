@@ -1010,7 +1010,7 @@ button.ok-solid:hover { background: #17834a; }
 /* Botão APROVAR do cartão (senha do quadro) */
 .approve-wrap { position: relative; display: inline-flex; }
 button.approve-btn { letter-spacing: .04em; padding-left: 16px; padding-right: 16px; }
-.approve-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: 260px; background: var(--panel, #fff); border: 1px solid var(--border, #d9dee5); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 12px; }
+.approve-pop { position: absolute; top: calc(100% + 6px); left: 0; right: auto; max-width: calc(100vw - 24px); z-index: 30; width: 260px; background: var(--panel, #fff); border: 1px solid var(--border, #d9dee5); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 12px; }
 .approve-wrap.inline { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
 .approve-pop.inline { position: static; width: auto; flex: 1; min-width: 220px; box-shadow: none; }
 .tl-q-approve { padding: 10px 18px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

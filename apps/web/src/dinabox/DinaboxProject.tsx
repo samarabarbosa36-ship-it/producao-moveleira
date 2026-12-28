@@ -56,6 +56,7 @@ export default function DinaboxProject() {
           <Link to="/dinabox"><button>← Voltar</button></Link>
           <Link to={`/projetos/${p.id}`}><button>Lotes do projeto</button></Link>
           <ProjectCardLink projectId={p.id} />
+          <button title="Baixa o arquivo do projeto como veio do Dinabox (igual ao pedido.json do Speedy), para conferir o que veio" onClick={() => api.download(`/dinabox/projects/${p.id}/json`, `pedido-${p.code}.json`).catch((x) => setErr((x as Error).message))}>⬇ JSON do Dinabox</button>
           <button className="primary" disabled={busy} onClick={refetch}>{busy ? 'Buscando…' : 'Buscar de novo no Dinabox'}</button>
           {(!approval.data || ['RECUSADO', 'ESTORNADO'].includes(approval.data.status)) && can('dinabox.import') && (
             <button className="primary" onClick={() => setAsking(true)}>Enviar para aprovação</button>

@@ -68,6 +68,15 @@ export function inputDescription(name: string, dimensions: string | null | undef
   return `${s(name)} ${d}`.trim();
 }
 
+/** Item comprado (ferragem, acessório...) do Dinabox; mult = quantidade de módulos × peças em que ele está. */
+function inputItem(base: Pick<RawItem, 'moduleRef' | 'moduleName' | 'moduleMid'>, i: any, mult: number, piece?: { pieceRef: string | null; pieceId: string | null }): RawItem {
+  return {
+    ...base, source: 'COMPRADO', pieceRef: piece?.pieceRef ?? null, pieceId: piece?.pieceId ?? null, description: inputDescription(i.name, i.dimensions),
+    reference: s(i.uref) || 'COMPRADO_GEN', kind: 'COMPRADO', quantity: round((n(i.qt) || 1) * mult), unit: s(i.unit) || 'un',
+    lengthMm: null, widthMm: null, thicknessMm: null, finish: null, category: i.category_name ? s(i.category_name) : null,
+  };
+}
+
 export function explodeProject(raw: any): RawItem[] {
   const items: RawItem[] = [];
   for (const m of Array.isArray(raw?.woodwork) ? raw.woodwork : []) {
@@ -106,15 +115,13 @@ export function explodeProject(raw: any): RawItem[] {
           finish: s(edge), category: null,
         });
       }
+      // Ferragem presa na peça (fechadura na porta, passa-fio no tampo...), quando o Dinabox manda dentro da peça.
+      for (const i of Array.isArray(p.inputs) ? p.inputs : []) items.push(inputItem(base, i, q, piece));
     }
-    for (const i of Array.isArray(m.inputs) ? m.inputs : []) {
-      items.push({
-        ...base, source: 'COMPRADO', pieceRef: null, pieceId: null, description: inputDescription(i.name, i.dimensions),
-        reference: s(i.uref) || 'COMPRADO_GEN', kind: 'COMPRADO', quantity: round((n(i.qt) || 1) * mq), unit: s(i.unit) || 'un',
-        lengthMm: null, widthMm: null, thicknessMm: null, finish: null, category: i.category_name ? s(i.category_name) : null,
-      });
-    }
+    for (const i of Array.isArray(m.inputs) ? m.inputs : []) items.push(inputItem(base, i, mq));
   }
+  // Itens soltos do projeto (fora dos módulos), se vierem.
+  for (const i of Array.isArray(raw?.inputs) ? raw.inputs : []) items.push(inputItem({ moduleRef: 'PROJETO', moduleName: 'Itens do projeto', moduleMid: null }, i, 1));
   return items;
 }
 

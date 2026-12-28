@@ -44,6 +44,16 @@ describe('Projeto do Dinabox -> itens como o Speedy', () => {
     expect(inputDescription('Perfil Slim Curvo- Alumínio', '2440 x 15 mm ?(PUX_PER_SLIM_CURVO)')).toBe('Perfil Slim Curvo- Alumínio');
   });
 
+  it('pega ferragem presa na peça e itens soltos do projeto', () => {
+    const raw = {
+      inputs: [{ name: 'Passa Fio Redondo', dimensions: '4.6 cm', uref: 'PASS_FIO', qt: 5 }],
+      woodwork: [{ ref: 'M1', name: 'Balcão', qt: 2, parts: [{ ref: 'P1', id: '9', name: 'Porta', count: 1, height: 700, width: 400, thickness: 15,
+        inputs: [{ name: 'Fechadura', dimensions: '22 x 17mm', uref: 'FECH', qt: 1 }] }], inputs: [] }],
+    };
+    const got = explodeProject(raw).filter((i) => i.source === 'COMPRADO').map((i) => [i.reference, i.quantity, i.moduleRef, i.pieceRef]);
+    expect(got).toEqual([['FECH', 2, 'M1', 'P1'], ['PASS_FIO', 5, 'PROJETO', null]]);
+  });
+
   it('quantidades batem com o Speedy', () => {
     expect(total('CH15_Branco TX')).toBeCloseTo(15.9223, 3);
     expect(total('CH15_Poente')).toBeCloseTo(7.8173, 3);

@@ -5,13 +5,15 @@ import { Num } from './Num';
 import type { Calc } from './pecas';
 import { SelMat } from './SelMat';
 import { Ic } from './icones';
+import { SelPux } from './Puxadores';
+import type { Puxador3D } from '../../../api/src/design3d/puxadores';
 
 type Muda = (q: Partial<Modulo3D>, k?: string) => void;
-type P = { m: Modulo3D; r: Calc[number]; mats: Mat3D[]; muda: Muda; trava: boolean };
+type P = { m: Modulo3D; r: Calc[number]; mats: Mat3D[]; muda: Muda; trava: boolean; /** Puxadores da empresa. */ puxs?: Puxador3D[] };
 const novoId = () => Math.random().toString(36).slice(2, 8);
 
 /** Muda uma peça do módulo: chapa, fita, medida, lugar, ou tira. Os furos das vizinhas acompanham. */
-export function PecaEdit({ m, r, mats, muda, trava, p, escolher }: P & { p: Peca3D; escolher: (k: string | null) => void }) {
+export function PecaEdit({ m, r, mats, muda, trava, p, escolher, puxs = [] }: P & { p: Peca3D; escolher: (k: string | null) => void }) {
   if (p.k.startsWith('x.')) { const x = m.extras?.find((q) => `x.${q.id}` === p.k); return x ? <ExtraEdit key={x.id} {...{ m, r, mats, muda, trava, p, x, escolher }} /> : null; }
   if (p.grupo === 'moldura') return <p className="muted small">Acompanha a medida da frente. Para tirar, escolha frente lisa na aba Módulo.</p>;
   const a: Ajuste = m.aj?.[p.k] ?? {}, solta = p.conjunto != null || !!p.abre, lados = ladosDe(p);
@@ -23,6 +25,7 @@ export function PecaEdit({ m, r, mats, muda, trava, p, escolher }: P & { p: Peca
       <label className="f">Nome da peça<Texto value={p.nome} onChange={(nome) => set({ nome: nome || undefined })} /></label>
       <label className="f">Chapa<SelMat mats={mats} de={p.e} ate={p.e} value={a.mat && a.mat !== 'caixa' && a.mat !== 'frente' ? a.mat : ''} vazio="" disabled={trava} onChange={(mat) => set({ mat: mat || undefined })}
         fixas={p.grupo === 'fundo' ? [['', 'Igual ao fundo do projeto']] : [['', 'Normal do módulo'], ['caixa', 'Igual à caixa'], ['frente', 'Igual às frentes']]} atual={a.mat} /></label>
+      {p.grupo === 'frente' && p.abre && !p.semMao && <SelPux nome="Puxador desta frente" lib={puxs} value={a.pux} vazio="Igual ao módulo" disabled={trava} onChange={(pux) => set({ pux })} />}
       <CorFita value={a.fitaMat} mats={mats} trava={trava} onChange={(fitaMat) => set({ fitaMat })} />
       <Fitas lados={lados} tem={(l) => p.fita[l.k]} onChange={(l, v) => set({ fita: { ...a.fita, [l]: v } })} />
       {!solta && <>

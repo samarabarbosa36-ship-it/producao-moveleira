@@ -3,11 +3,13 @@ import { virar } from './mover';
 import { Num } from './Num';
 import { SelMat } from './SelMat';
 import { Ic } from './icones';
+import { SelPux } from './Puxadores';
+import type { Puxador3D } from '../../../api/src/design3d/puxadores';
 
 type NumK = 'l' | 'a' | 'p' | 's' | 'x' | 'y' | 'r' | 'rodape' | 'travLarg' | 'gavetas' | 'prateleiras' | 'portas' | 'divs' | 'folgaTopo' | 'folgaBaixo' | 'vaoTopo' | 'recuoPrat' | 'dobPonta' | 'folgaGaveta' | 'l2' | 'p2' | 'cego';
 /** Medidas, lugar e montagem do módulo escolhido. */
-export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup, onApagar, onIgualar, onGuardar, onPecas, onPedra, onTamp, so }: {
-  /** Só o módulo, fora de um projeto (tela de padrões). */ so?: boolean;
+export function Props({ m, d, mats, trava, avisos, muda, aberto, puxs = [], onAbrir, onDup, onApagar, onIgualar, onGuardar, onPecas, onPedra, onTamp, so }: {
+  /** Puxadores da empresa. */ puxs?: Puxador3D[]; /** Só o módulo, fora de um projeto (tela de padrões). */ so?: boolean;
   m: Modulo3D; d: Projeto3D; mats: Mat3D[]; trava: boolean; avisos: { nivel: string; txt: string }[]; muda: (q: Partial<Modulo3D>, k?: string) => void; aberto: boolean;
   /** Tamponamento nestes lados, até o chão ou só na altura da caixa. */ onTamp?: (lados: LadoT[], chao: boolean) => void;
   onAbrir: () => void; /** Bancada em cima deste e dos encostados. */ onPedra?: () => void; onDup?: () => void; onApagar?: () => void; onIgualar?: () => void; /** Só para quem pode mudar a biblioteca. */ onGuardar?: () => void; onPecas: () => void;
@@ -43,6 +45,7 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup,
         {num('Gavetas', 'gavetas', 6)}
         <label className="f">Corrediça<select value={corrDe(m, R)?.id ?? ''} onChange={(e) => muda({ corr: e.target.value === 'tele' ? undefined : e.target.value, folgaGaveta: undefined })}>{!corrDe(m, R) && <option value="" disabled>Escolha…</option>}{R.corrs.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
       </div>}
+      {caixa && (m.tipo === 'gavetas' || m.portas > 0) && <SelPux lib={puxs} value={m.pux} vazio="Igual ao projeto" disabled={trava} onChange={(pux) => muda({ pux })} />}
       {onTamp && caixa && <div className="p3-tamp">
         <b className="p3-t">Tamponamento</b>
         <div className="p3-chips">{(Object.keys(TAMP) as LadoT[]).filter((l) => (l !== 't' || (solto && !ell)) && (l !== 'c' || (!balcao && !ell))).map((l) => { const on = tamps.includes(l); return <button key={l} type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={() => onTamp(on ? tamps.filter((x) => x !== l) : [...tamps, l], tamps.length ? tampNoChao(m) : m.rodape <= 400)}>{TAMP[l].nome}</button>; })}</div>

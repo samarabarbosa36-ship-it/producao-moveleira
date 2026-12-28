@@ -168,6 +168,25 @@ describe('Projeto 3D próprio (banco real)', () => {
     await api().delete(`/api/projetos-3d/${p.id}`).set(as('proj')).expect(200);
   });
 
+  it('puxadores: cadastra com preço no Estoque, liga, tira; só o administrador muda', async () => {
+    const manda = (dados: any, quem = 'adm') => api().post('/api/projetos-3d/puxadores').set(as(quem as any)).field('dados', JSON.stringify(dados));
+    const novo = { nome: 'Alça teste 128', modelo: 'alca', cor: 'preto', novo: { code: 'PUX-T1', name: 'Alça teste 128', unit: 'un', cost: 12.5, margem: 40 } };
+    await manda(novo, 'proj').expect(403);
+    await api().post('/api/projetos-3d/puxadores/link').set(as('proj')).send({ link: 'https://loja.com/' }).expect(403);
+    await api().post('/api/projetos-3d/puxadores/link').set(as('adm')).send({ link: 'http://127.0.0.1:5432/' }).expect(400);
+    await manda({ ...novo, novo: { ...novo.novo, cost: 0 } }).expect(400);
+    const r = (await manda(novo).expect(201)).body, x = r.lista.find((p: any) => p.id === r.id);
+    expect(x).toMatchObject({ nome: 'Alça teste 128', modelo: 'alca', un: 'un' });
+    const prod = await prisma.product.findUniqueOrThrow({ where: { id: x.prod } });
+    expect([prod.code, Number(prod.cost), prod.category]).toEqual(['PUX-T1', 12.5, 'Puxadores']);
+    await manda(novo).expect(409);
+    // Não se mistura com pedras e tintas.
+    expect((await api().get('/api/projetos-3d/acabamentos').set(as('adm')).expect(200)).body.some((p: any) => p.id === r.id)).toBe(false);
+    expect((await api().get('/api/projetos-3d/puxadores').set(as('proj')).expect(200)).body).toHaveLength(1);
+    await prisma.product.update({ where: { id: x.prod }, data: { active: false } });
+    expect((await api().get('/api/projetos-3d/puxadores').set(as('proj')).expect(200)).body[0].prod).toBeUndefined();
+    expect((await api().delete(`/api/projetos-3d/puxadores/${r.id}`).set(as('adm')).expect(200)).body).toEqual([expect.objectContaining({ id: r.id, fora: true })]);
+  });
   it('biblioteca da empresa: salva a montagem editada, troca e tira; módulo editado, provençal e rodapé vão para o lote', async () => {
     const lib = (b: any, st = 201) => api().post('/api/projetos-3d/biblioteca').set(as('adm')).send(b).expect(st);
     const m = { ...novoModulo('aereo', 9, { l: 900, provencal: true, pratFixa: true, dobPonta: 80, matFrente: 'x', s: 300 }), aj: { base: { fita: { f: false } } }, extras: [{ id: 't1', nome: 'Tamponamento', ori: 'lado', mat: 'frente', w: 'E', h: 'A', d: 'P+E', x: 'L', y: '0', z: '0', fita: ['f'], preso: false }] };

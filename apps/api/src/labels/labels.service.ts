@@ -5,7 +5,7 @@ import { AuditService } from '../common/audit.service';
 import { AuthUser } from '../common/decorators';
 import { bool, num, str } from '../common/http';
 import { faceUp } from '../cutting/face-up';
-import { DEFAULT_PECA, DEFAULT_RETALHO, DEFAULT_VOLUME, DEFAULT_MODULO, LABEL_VARIABLES, validateElements } from './label-elements';
+import { DEFAULT_PECA, DEFAULT_RETALHO, DEFAULT_VOLUME, DEFAULT_MODULO, DEFAULT_FERRAMENTA, LABEL_VARIABLES, validateElements } from './label-elements';
 
 const TYPES = Object.values(LabelType);
 
@@ -40,6 +40,7 @@ export class LabelsService {
       ['RETALHO', 'Retalho 100×50 (padrão)', DEFAULT_RETALHO],
       ['VOLUME', 'Volume 100×50 (padrão)', DEFAULT_VOLUME],
       ['MODULO', 'Módulo 100×50 (padrão)', DEFAULT_MODULO],
+      ['FERRAMENTA', 'Ferramenta 100×50 (padrão)', DEFAULT_FERRAMENTA],
     ];
     for (const [type, name, elements] of defaults) {
       if ((await this.prisma.labelTemplate.count({ where: { type } })) === 0) {
@@ -69,7 +70,7 @@ export class LabelsService {
     const name = str(body, 'name', { required: !partial, max: 120 });
     if (name) data.name = name;
     if (body?.type !== undefined || !partial) {
-      if (!TYPES.includes(body?.type)) throw new BadRequestException('Tipo de etiqueta inválido (PECA, RETALHO, VOLUME ou MODULO).');
+      if (!TYPES.includes(body?.type)) throw new BadRequestException('Tipo de etiqueta inválido (PECA, RETALHO, VOLUME, MODULO ou FERRAMENTA).');
       data.type = body.type;
     }
     const w = num(body, 'widthMm', { required: !partial, min: 10 });
@@ -266,7 +267,34 @@ export class LabelsService {
       })),
     };
   }
+
+  /** Etiquetas das ferramentas do almoxarifado (?ids=a,b ou todas as que não estão baixadas). O LINK vai sem o endereço do site: a tela completa. */
+  async toolLabels(q: { ids?: string }) {
+    const ids = (q.ids ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    const list = await this.prisma.shopTool.findMany({ where: ids.length ? { id: { in: ids } } : { retiredAt: null }, orderBy: { number: 'asc' } });
+    const date = today();
+    return {
+      items: list.map((t) => ({
+        key: t.id,
+        vars: {
+          NUMERO: String(t.number),
+          CODIGO: toolCode(t.number),
+          NOME: t.name,
+          DETALHES: t.details ?? '',
+          LOCAL: t.location ?? '',
+          OBS: t.notes ?? '',
+          LINK: `/ferramentas?abrir=${t.number}`,
+          EMPRESA: 'PARACATU MADEIRAS',
+          DATA: date,
+        },
+        piece: { lengthMm: 100, widthMm: 50, edges: { top: false, bottom: false, left: false, right: false } },
+      })),
+    };
+  }
 }
+
+/** Número da ferramenta com 4 dígitos para o código de barras: 12 -> FER-0012. */
+export const toolCode = (n: number) => `FER-${String(n).padStart(4, '0')}`;
 
 /** "2 × Branco 22x0,45", "Branco 22x0,45" ou "" para os dois lados do comprimento (ou da largura). */
 function edgeSummary(a: string | null, b: string | null) {

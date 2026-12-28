@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { waLink } from '../board/common';
@@ -58,6 +59,17 @@ export default function ShopTools() {
   const [act, setAct] = useState<Action | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [next, setNext] = useState<{ toolId: string; useId: string } | null>(null);
+  const [labels, setLabels] = useState(false);
+  // QR da etiqueta: /ferramentas?abrir=12 abre a ferramenta nº 12.
+  const [sp, setSp] = useSearchParams();
+  const abrir = Number(sp.get('abrir'));
+  useEffect(() => {
+    if (!abrir || !data) return;
+    const t = data.tools.find((x) => x.number === abrir);
+    if (t) setOpen(t.id);
+    else setErr(`Ferramenta nº ${abrir} não encontrada.`);
+    setSp((cur) => { const n = new URLSearchParams(cur); n.delete('abrir'); return n; }, { replace: true });
+  }, [abrir, data, setSp]);
 
   // Atrasos e mudanças feitas em outro aparelho aparecem sozinhos.
   useEffect(() => {
@@ -110,7 +122,10 @@ export default function ShopTools() {
     <div>
       <div className="page-head">
         <div><h1>Ferramentas</h1><p className="muted">Quem está com cada ferramenta, até quando, quem está esperando e o que foi para o conserto.</p></div>
-        {manage && <div className="row"><button className="primary" onClick={() => setAct({ kind: 'novo' })}>＋ Nova ferramenta</button></div>}
+        <div className="row">
+          {data && all.length > 0 && <button onClick={() => setLabels(true)} title="Imprimir etiquetas para colar nas ferramentas">🏷️ Etiquetas</button>}
+          {manage && <button className="primary" onClick={() => setAct({ kind: 'novo' })}>＋ Nova ferramenta</button>}
+        </div>
       </div>
       <ErrorBox error={error ?? (current ? null : err)} />
       <Loading show={loading && !data} />
@@ -183,8 +198,43 @@ export default function ShopTools() {
         </>
       )}
       {current && !act && <Detail t={current} manage={manage} err={err} call={call} onAct={setAct} onClose={() => { setOpen(null); setErr(null); }} />}
+      {labels && <LabelPick tools={all} onClose={() => setLabels(false)} />}
       {act && data && <Forms act={act} people={data.people} onClose={() => setAct(null)} onDone={done} />}
     </div>
+  );
+}
+
+/** Abre a impressão das etiquetas (modelos em Configurações › Modelos de etiqueta, tipo Ferramentas). */
+export const printToolLabels = (ids: string[]) => window.open(`/etiquetas/imprimir?tipo=FERRAMENTA&ids=${ids.join(',')}`, '_blank');
+
+/** Escolher as ferramentas para imprimir etiqueta (uma por ferramenta, para colar nela). */
+function LabelPick({ tools, onClose }: { tools: ShopTool[]; onClose: () => void }) {
+  const [sel, setSel] = useState<Set<string>>(() => new Set(tools.map((t) => t.id)));
+  const [q, setQ] = useState('');
+  const shown = tools.filter((t) => !q.trim() || norm(`${t.name} ${t.details ?? ''} ${t.location ?? ''} #${t.number}`).includes(norm(q.trim())));
+  const toggle = (id: string) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const ids = tools.filter((t) => sel.has(t.id)).map((t) => t.id);
+  return (
+    <Modal title="🏷️ Etiquetas das ferramentas" onClose={onClose}
+      actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={!ids.length} onClick={() => { printToolLabels(ids); onClose(); }}>Imprimir {ids.length} etiqueta{ids.length === 1 ? '' : 's'}</button></>}>
+      <p className="muted small">Cada etiqueta tem a logo, o número, o nome, onde guardar, código de barras e um QR: apontando a câmera do celular, abre a ferramenta no sistema (quem está com ela, fila e conserto). Sai na impressora de etiquetas, papel 100 × 50.</p>
+      <div className="row" style={{ gap: 8, margin: '8px 0' }}>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar" aria-label="Buscar ferramenta" style={{ flex: 1 }} />
+        <button onClick={() => setSel(new Set([...sel, ...shown.map((t) => t.id)]))}>Marcar todas</button>
+        <button onClick={() => setSel(new Set([...sel].filter((id) => !shown.some((t) => t.id === id))))}>Desmarcar</button>
+      </div>
+      <div className="sht-pick">
+        {shown.map((t) => (
+          <label key={t.id} className="sht-pick-row">
+            <input type="checkbox" checked={sel.has(t.id)} onChange={() => toggle(t.id)} />
+            <span className="muted small" style={{ width: 44 }}>nº {t.number}</span>
+            <b>{t.name}</b>
+            {t.location && <span className="muted small">📍 {t.location}</span>}
+          </label>
+        ))}
+        {!shown.length && <p className="muted">Nenhuma ferramenta com esse nome.</p>}
+      </div>
+    </Modal>
   );
 }
 
@@ -298,9 +348,11 @@ function Detail({ t, manage, err, call, onAct, onClose }: { t: ShopTool; manage:
           <button onClick={() => go('reservar')}>⏳ Reservar</button>
           <button onClick={() => go('foto')}>📷 Foto</button>
           <button onClick={() => go('editar')}>✏️ Editar</button>
+          <button onClick={() => printToolLabels([t.id])}>🏷️ Etiqueta</button>
           <button className="danger" onClick={() => go('baixa')}>Dar baixa</button>
         </div>
       )}
+      {!manage && <div className="sht-opts"><button onClick={() => printToolLabels([t.id])}>🏷️ Imprimir etiqueta</button></div>}
       {t.queue.length > 0 && <section className="sht-sec"><h3>Lista de espera</h3><Queue t={t} manage={manage} call={call} onAct={onAct} /></section>}
       <section className="sht-sec">
         <h3>Histórico</h3>

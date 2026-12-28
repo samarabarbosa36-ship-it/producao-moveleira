@@ -56,6 +56,12 @@ export class LabelsController {
     return this.labels.pieceLabels(planId, num({ sheet }, 'sheet', { int: true, min: 1 }) ?? undefined);
   }
 
+  @Get('tool-labels')
+  @RequirePermissions('tools.view')
+  tools(@Query('ids') ids?: string) {
+    return this.labels.toolLabels({ ids });
+  }
+
   @Get('offcut-labels')
   @RequirePermissions('offcuts.view')
   offcuts(@Query('ids') ids?: string, @Query('planId') planId?: string) {

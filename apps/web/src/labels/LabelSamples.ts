@@ -1,7 +1,7 @@
 import type { LabelElement, LabelItem } from './LabelRender';
 
 /** Dados de exemplo só para a pré-visualização dos modelos (não vêm de nenhum lote). */
-export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO', LabelItem> = {
+export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO' | 'FERRAMENTA', LabelItem> = {
   PECA: {
     key: 'exemplo',
     vars: {
@@ -28,6 +28,14 @@ export const SAMPLE_ITEMS: Record<'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO', Labe
       LARGURA: '868', ALTURA: '1950', PROFUNDIDADE: '514', MEDIDAS: '868 × 1950 × 514', QTD_PECAS: '43', MODULO_CODIGO: '1234.M7', COPIA: '1/1', DATA: new Date().toLocaleDateString('pt-BR'),
     },
     piece: { lengthMm: 868, widthMm: 1950, edges: { top: false, bottom: false, left: false, right: false } },
+  },
+  FERRAMENTA: {
+    key: 'exemplo',
+    vars: {
+      NUMERO: '12', CODIGO: 'FER-0012', NOME: 'Parafusadeira Makita 18V', DETALHES: 'DHP482 · série 123456', LOCAL: 'Armário 2, prateleira de cima', OBS: '',
+      LINK: 'https://paracatumadeiras.app.br/ferramentas?abrir=12', EMPRESA: 'PARACATU MADEIRAS', DATA: new Date().toLocaleDateString('pt-BR'),
+    },
+    piece: { lengthMm: 100, widthMm: 50, edges: { top: false, bottom: false, left: false, right: false } },
   },
   RETALHO: {
     key: 'exemplo',

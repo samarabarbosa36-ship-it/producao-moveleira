@@ -46,3 +46,6 @@
   .sht-top .sht-pic { width: 110px; }
 }
 .sht-form input:not([type=checkbox]):not([type=file]), .sht-form select, .sht-form textarea { width: 100%; }
+.sht-pick { max-height: 50vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.sht-pick-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+.sht-pick-row:last-child { border-bottom: 0; }

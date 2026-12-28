@@ -111,6 +111,17 @@ export const LABEL_VARIABLES = {
     ['COPIA', 'Unidade / quantidade (módulo repetido)'],
     ['DATA', 'Data de impressão'],
   ],
+  FERRAMENTA: [
+    ['NUMERO', 'Número da ferramenta (12)'],
+    ['CODIGO', 'Código da ferramenta (FER-0012), vai no código de barras'],
+    ['NOME', 'Nome da ferramenta'],
+    ['DETALHES', 'Marca, modelo, nº de série ou patrimônio'],
+    ['LOCAL', 'Onde fica guardada'],
+    ['OBS', 'Observações'],
+    ['LINK', 'Endereço da ferramenta no sistema (vai no QR: abre quem está com ela)'],
+    ['EMPRESA', 'Nome da empresa'],
+    ['DATA', 'Data de impressão'],
+  ],
 } as const;
 
 const fin = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
@@ -240,6 +251,32 @@ export const DEFAULT_MODULO: LabelElement[] = [
   { id: 'bar', type: 'barcode', x: 2, y: 31, w: 96, h: 16.5, value: '{{MODULO_CODIGO}}', showValue: true },
 ];
 
+/** Etiqueta de ferramenta 100 × 50 mm (Michael 28/12): logo, número grande, nome, onde fica e QR que abre a ferramenta no sistema. */
+export const DEFAULT_FERRAMENTA: LabelElement[] = [
+  { id: 'box', type: 'rect', x: 1, y: 1, w: 98, h: 48, strokeMm: 0.5 },
+  { id: 'logo', type: 'image', x: 2.5, y: 2.5, w: 13, h: 11 },
+  T('emp', 17, 2.5, 56, 4.4, '{{EMPRESA}}', { fontSize: 9, bold: true }),
+  T('tit', 17, 7.4, 56, 5.4, 'FERRAMENTA', { fontSize: 11, bold: true, invert: true, align: 'center' }),
+  { id: 'nbox', type: 'rect', x: 75, y: 2.5, w: 22, h: 11, strokeMm: 0.5 },
+  T('num-l', 75, 2.8, 22, 2.8, 'Nº', { fontSize: 6, bold: true, align: 'center' }),
+  T('num', 75, 5.2, 22, 8, '{{NUMERO}}', { fontSize: 20, bold: true, align: 'center' }),
+  T('nome', 2.5, 15.5, 68, 9, '{{NOME}}', { fontSize: 13, bold: true }),
+  T('det', 2.5, 25, 68, 4, '{{DETALHES}}', { fontSize: 8 }),
+  T('loc', 2.5, 29.5, 68, 4, 'Guardar em: {{LOCAL}}', { fontSize: 8, bold: true }),
+  { id: 'bar', type: 'barcode', x: 2.5, y: 35, w: 68, h: 12.5, value: '{{CODIGO}}', showValue: true },
+  { id: 'qr', type: 'qrcode', x: 74, y: 15.5, w: 23.5, h: 23.5, value: '{{LINK}}' },
+  T('qr-l', 72, 40, 27, 7, 'Aponte a câmera:\nveja quem está com ela', { fontSize: 5.5, align: 'center' }),
+];
+/** Ferramenta com o número bem grande, para achar de longe no painel. */
+const FERRAMENTA_GRANDE: LabelElement[] = [
+  T('tit', 0, 0, 100, 7, '{{EMPRESA}} · FERRAMENTA', { fontSize: 10, bold: true, invert: true, align: 'center' }),
+  T('num', 2, 8, 44, 22, '{{NUMERO}}', { fontSize: 54, bold: true, align: 'center' }),
+  T('nome', 48, 8.5, 50, 12, '{{NOME}}', { fontSize: 12, bold: true }),
+  T('loc', 48, 21.5, 50, 4, '{{LOCAL}}', { fontSize: 8 }),
+  { id: 'qr', type: 'qrcode', x: 74, y: 26, w: 22, h: 22, value: '{{LINK}}' },
+  { id: 'bar', type: 'barcode', x: 2, y: 32, w: 68, h: 16, value: '{{CODIGO}}', showValue: true },
+];
+
 const VOLUME_LOGO: LabelElement[] = [...DEFAULT_VOLUME, { id: 'logo', type: 'image', x: 82, y: 36.5, w: 12, h: 7.5 }];
 
 // ---------- Galeria de modelos prontos (100 × 50 mm) ----------
@@ -247,7 +284,7 @@ const VOLUME_LOGO: LabelElement[] = [...DEFAULT_VOLUME, { id: 'logo', type: 'ima
 
 export interface LabelPreset {
   key: string;
-  type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO';
+  type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO' | 'FERRAMENTA';
   name: string;
   description: string;
   elements: LabelElement[];
@@ -369,5 +406,7 @@ export const LABEL_PRESETS: LabelPreset[] = [
   { key: 'volume-padrao', type: 'VOLUME', name: 'Volume (padrão)', description: 'Cliente, projeto, número do volume grande, conteúdo e código de barras para o carregamento.', elements: DEFAULT_VOLUME },
   { key: 'volume-logo', type: 'VOLUME', name: 'Volume com logo', description: 'O mesmo do padrão, com a logo da Paracatu Madeiras ao lado do código de barras.', elements: VOLUME_LOGO },
   { key: 'modulo-padrao', type: 'MODULO', name: 'Módulo (padrão)', description: 'ID do módulo grande, nome, medidas, projeto e código de barras para bipar na embalagem.', elements: DEFAULT_MODULO },
+  { key: 'ferramenta-padrao', type: 'FERRAMENTA', name: 'Ferramenta com logo (padrão)', description: 'Logo, número, nome, onde guardar, código de barras e QR que abre a ferramenta no sistema.', elements: DEFAULT_FERRAMENTA },
+  { key: 'ferramenta-grande', type: 'FERRAMENTA', name: 'Ferramenta número grande', description: 'Número enorme para achar de longe no painel, com QR e código de barras.', elements: FERRAMENTA_GRANDE },
   { key: 'retalho-grande', type: 'RETALHO', name: 'Retalho medida grande', description: 'Medida bem grande para achar o retalho de longe na pilha.', elements: RETALHO_GRANDE },
 ];

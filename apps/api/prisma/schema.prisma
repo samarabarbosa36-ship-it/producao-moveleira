@@ -550,6 +550,7 @@ enum LabelType {
   RETALHO
   VOLUME
   MODULO
+  FERRAMENTA
 }
 
 // Modelo de etiqueta: tamanho em mm e elementos posicionados (texto com variáveis, código de barras, QR...).

@@ -7,11 +7,11 @@ import { ErrorBox, Loading } from '../ui';
 import { LabelElement, LabelSvg, LabelTemplate } from './LabelRender';
 import { LOGO_URL, SAMPLE_ITEMS, logoDataUrl, withLogo } from './LabelSamples';
 
-type Preset = { key: string; type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO'; name: string; description: string; elements: LabelElement[] };
+type Preset = { key: string; type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO' | 'FERRAMENTA'; name: string; description: string; elements: LabelElement[] };
 
-const TYPE_LABEL = { PECA: 'Etiquetas de peças', RETALHO: 'Etiquetas de retalhos', VOLUME: 'Etiquetas de volumes (embalagem)', MODULO: 'Etiquetas de módulos (Pré Montagem)' } as const;
-const TYPE_SHORT = { PECA: 'Peças', RETALHO: 'Retalhos', VOLUME: 'Volumes', MODULO: 'Módulos' } as const;
-const TYPES = ['PECA', 'RETALHO', 'VOLUME', 'MODULO'] as const;
+const TYPE_LABEL = { PECA: 'Etiquetas de peças', RETALHO: 'Etiquetas de retalhos', VOLUME: 'Etiquetas de volumes (embalagem)', MODULO: 'Etiquetas de módulos (Pré Montagem)', FERRAMENTA: 'Etiquetas de ferramentas (almoxarifado)' } as const;
+const TYPE_SHORT = { PECA: 'Peças', RETALHO: 'Retalhos', VOLUME: 'Volumes', MODULO: 'Módulos', FERRAMENTA: 'Ferramentas' } as const;
+const TYPES = ['PECA', 'RETALHO', 'VOLUME', 'MODULO', 'FERRAMENTA'] as const;
 
 export default function LabelTemplates() {
   const { can } = useAuth();
@@ -90,6 +90,7 @@ export default function LabelTemplates() {
             <Link className="btn" to="/etiquetas/novo?tipo=RETALHO">+ Modelo de retalho</Link>
             <Link className="btn" to="/etiquetas/novo?tipo=VOLUME">+ Modelo de volume</Link>
             <Link className="btn" to="/etiquetas/novo?tipo=MODULO">+ Modelo de módulo</Link>
+            <Link className="btn" to="/etiquetas/novo?tipo=FERRAMENTA">+ Modelo de ferramenta</Link>
           </div>
         )}
       </div>

@@ -2841,3 +2841,23 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
   :root[data-theme="dark"] .board-col .tile, :root[data-theme="dark"] .board-col[class*=" ph-"] .tile { background: var(--ph-tile, #1f2937); border-color: rgba(255, 255, 255, .10); }
   :root[data-theme="dark"] .board-col header, :root[data-theme="dark"] .board-col .tile-foot { border-color: rgba(255, 255, 255, .10); }
 }
+
+/* Letras pequenas (28/12, pedido do Michael: opção minimalista para quem gosta de tudo menor, ainda legível).
+   "p" = pequena, "pp" = bem pequena; junto com a letra, botões, campos, tabelas e menu ficam mais justos. */
+:root[data-fs="p"] { --fs: .9; }
+:root[data-fs="pp"] { --fs: .8; }
+@media screen and (min-width: 641px) {
+  :root[data-fs="p"] button { padding: 6px 12px; }
+  :root[data-fs="pp"] button { padding: 4px 10px; }
+  :root[data-fs="p"] :is(button.small, .btn.small), :root[data-fs="pp"] :is(button.small, .btn.small) { padding: 3px 8px; }
+  :root[data-fs="p"] :is(input, select, textarea) { padding: 6px 8px; }
+  :root[data-fs="pp"] :is(input, select, textarea) { padding: 4px 7px; }
+  :root[data-fs="p"] :is(th, td) { padding: 6px 8px; }
+  :root[data-fs="pp"] :is(th, td) { padding: 4px 7px; }
+  :root[data-fs="p"] .app-shell .sidebar { width: 232px; }
+  :root[data-fs="pp"] .app-shell .sidebar { width: 208px; }
+  :root[data-fs="pp"] .board-col { flex-basis: 260px; }
+  :root[data-fs="p"] .board-col { flex-basis: 280px; }
+  :root[data-fs="pp"] .board-col .board-list { gap: 10px; }
+  :root[data-fs="pp"] .board-col .tile { padding: 9px 11px; gap: 6px; }
+}

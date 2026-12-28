@@ -28,10 +28,10 @@ function prefetchPages() {
   setTimeout(async () => { for (const l of loaders) await l(); }, 3000);
 }
 /** Se uma tela não carregar (internet caiu, sistema atualizou), mostra o aviso com botão em vez de travar. */
-class PageBoundary extends Component<{ children: ReactNode; k: string }, { err: boolean }> {
-  state = { err: false };
-  static getDerivedStateFromError() { return { err: true }; }
-  componentDidUpdate(prev: { k: string }) { if (prev.k !== this.props.k && this.state.err) this.setState({ err: false }); }
+class PageBoundary extends Component<{ children: ReactNode; k: string }, { err: boolean; msg: string }> {
+  state = { err: false, msg: '' };
+  static getDerivedStateFromError(e: unknown) { return { err: true, msg: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }; }
+  componentDidUpdate(prev: { k: string }) { if (prev.k !== this.props.k && this.state.err) this.setState({ err: false, msg: '' }); }
   render() {
     if (!this.state.err) return this.props.children;
     return (
@@ -39,6 +39,8 @@ class PageBoundary extends Component<{ children: ReactNode; k: string }, { err: 
         <b>Não foi possível abrir esta tela.</b>
         <span className="muted">O sistema pode ter sido atualizado agora ou a internet caiu.</span>
         <button className="primary" onClick={() => window.location.reload()}>Recarregar a página</button>
+        {/* Detalhe do erro: tire um print e mande para o suporte se continuar depois de recarregar. */}
+        {this.state.msg && <small className="muted" style={{ maxWidth: 640, textAlign: 'center', overflowWrap: 'anywhere' }}>Detalhe: {this.state.msg}</small>}
       </div>
     );
   }

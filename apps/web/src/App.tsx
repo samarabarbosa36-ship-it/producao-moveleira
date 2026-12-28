@@ -155,7 +155,7 @@ const NAV_ICON: Record<string, string> = {
   '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/backup': '💾', '/configuracoes/empresas': '🏢',
   '/usuarios': '👤', '/auditoria': '📜', '/perfil': '🙂', '/avaliacoes': '⭐',
 };
-const NAV_EXTRA = new Set(['/quadro/concluidos', '/quadro/arquivados', '/quadro/configurar', '/fornecedores', '/cadastro', '/lotes/manual',
+const NAV_EXTRA = new Set(['/quadro/arquivados', '/quadro/configurar', '/fornecedores', '/cadastro', '/lotes/manual',
   '/usinagens-padrao', '/modelos-desenho', '/importar', '/importacoes', '/auditoria']);
 
 // Telas de serviço da fábrica: no lugar do caminho em letra miúda, um botão grande de volta ao Início da fábrica.
@@ -314,18 +314,24 @@ export default function App() {
       ['/quadro', 'Quadro de projetos', can('board.view')],
       ['/resumo', 'Resumo do dia', true],
       ['/gestao', 'Visão geral', true],
-      ['/fluxo-caixa', 'Fluxo de caixa', can('payables.view') && can('board.values')],
-      ['/comissoes', 'Comissões', can('commissions.view') || can('board.values')],
       ['/quadro/avisos', 'Meus avisos', can('board.view')],
-      ['/quadro/vendas', 'Painel de vendas', can('board.values')],
-      ['/contas-pagar', 'Contas a pagar', can('payables.view')],
-      ['/resultados', 'Custo real × orçado', can('results.view')],
-      ['/relatorios', 'Relatórios do mês', can('board.values') || can('lots.view')],
       ['/agenda', 'Entregas e montagens', can('agenda.view')],
       ['/agenda/minha', 'Minha agenda', can('agenda.view')],
-      ['/quadro/concluidos', 'Concluídos por mês', can('board.view')],
+      // Quem não vê valores continua achando aqui (sem dinheiro); quem vê, acha no Financeiro.
+      ['/relatorios', 'Relatórios do mês', !can('board.values') && can('lots.view')],
+      ['/quadro/concluidos', 'Concluídos por mês', !can('board.values') && can('board.view')],
       ['/quadro/arquivados', 'Projetos arquivados', can('board.view')],
       ['/quadro/configurar', 'Colunas e equipe', can('board.setup')],
+    ] },
+    // Financeiro separado da gestão dos projetos (pedido do Michael 28/12): tudo que é dinheiro numa aba só.
+    { key: 'financeiro', label: 'Financeiro', icon: 'financeiro', tab: true, items: [
+      ['/fluxo-caixa', 'Fluxo de caixa', can('payables.view') && can('board.values')],
+      ['/contas-pagar', 'Contas a pagar', can('payables.view')],
+      ['/quadro/vendas', 'Painel de vendas', can('board.values')],
+      ['/comissoes', 'Comissões', can('commissions.view') || can('board.values')],
+      ['/resultados', 'Custo real × orçado', can('results.view')],
+      ['/relatorios', 'Relatórios do mês', can('board.values')],
+      ['/quadro/concluidos', 'Concluídos por mês', can('board.values') && can('board.view')],
     ] },
     { key: 'crm', label: 'CRM', icon: 'usuarios', tab: true, items: [
       ['/crm', 'Funil de atendimento', can('crm.view')],

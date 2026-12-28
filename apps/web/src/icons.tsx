@@ -1,5 +1,6 @@
 /** Ícones simples de traço (24×24), no estilo de contorno. */
 const P: Record<string, string> = {
+  financeiro: 'M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
   quadro: 'M3 4h5v16H3zM10 4h5v11h-5zM17 4h4v7h-4z',
   painel: 'M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z',
   importar: 'M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3',

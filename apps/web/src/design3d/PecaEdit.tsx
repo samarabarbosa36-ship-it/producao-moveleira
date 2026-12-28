@@ -44,7 +44,7 @@ const CAMPOS = { lado: ['h', 'd'], deitada: ['w', 'd'], frente: ['w', 'h'] } as 
 const NOME = { w: 'Largura', h: 'Altura', d: 'Profundidade', x: 'Da esquerda', y: 'De baixo', z: 'De trás' };
 function ExtraEdit({ m, mats, muda, trava, p, x, escolher }: P & { p: Peca3D; x: Extra; escolher: (k: string | null) => void }) {
   const set = (q: Partial<Extra>, k?: string) => muda({ extras: m.extras!.map((o) => (o.id === x.id ? { ...o, ...q } : o)) }, k && x.id + k);
-  const v = { L: m.l, A: m.a, P: m.p, E: p.e };
+  const v = { L: m.l, A: m.a, P: m.p, E: p.e, R: m.rodape };
   const campo = (k: keyof typeof NOME) => <label key={k} className="f">{NOME[k]}<Conta value={x[k]} v={v} onChange={(t) => set({ [k]: t })} /></label>;
   return (
     <fieldset className="p3-form p3-ed" disabled={trava}>
@@ -55,7 +55,7 @@ function ExtraEdit({ m, mats, muda, trava, p, x, escolher }: P & { p: Peca3D; x:
       </div>
       <div><b className="p3-sub">Medida</b><div className="p3-duas">{CAMPOS[x.ori].map(campo)}</div></div>
       <div><b className="p3-sub">Lugar</b><div className="p3-tres">{(['x', 'y', 'z'] as const).map(campo)}</div></div>
-      <p className="muted small">Pode ser número ou conta. L, A e P são a largura, a altura e a profundidade do módulo, e E é a espessura da peça. Com conta, a peça acompanha quando o módulo muda de tamanho.</p>
+      <p className="muted small">Pode ser número ou conta. L, A e P são a largura, a altura e a profundidade do módulo, R é a altura do chão até a caixa e E é a espessura da peça. Com conta, a peça acompanha quando o módulo muda de tamanho.</p>
       <Fitas lados={ladosDe(p)} tem={(l) => x.fita.includes(l.m)} onChange={(l, on) => set({ fita: on ? [...x.fita, l] : x.fita.filter((q) => q !== l) })} />
       <label className="p3-ck"><input type="checkbox" checked={x.preso} onChange={(e) => set({ preso: e.target.checked })} />Parafusada nas vizinhas (sai com os furos)</label>
       <label className="p3-ck"><input type="checkbox" checked={!!x.veio} onChange={(e) => set({ veio: e.target.checked || undefined })} />Virar o veio da madeira</label>

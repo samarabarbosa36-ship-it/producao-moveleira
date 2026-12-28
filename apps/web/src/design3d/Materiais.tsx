@@ -7,7 +7,8 @@ import { Ic } from './icones';
 
 const fita = (n: string) => /\bfita\b/i.test(n);
 export const FERR: { k: FerrKey; nome: string; serve: (n: string) => boolean; usa: (d: Projeto3D) => boolean }[] = [
-  { k: 'dobradica', nome: 'Dobradiça', serve: (n) => /dobradi/i.test(n), usa: (d) => d.mods.some((m) => (m.tipo === 'portas' || m.tipo === 'aereo') && m.portas > 0) },
+  { k: 'dobradica', nome: 'Dobradiça', serve: (n) => /dobradi/i.test(n), usa: (d) => d.mods.some((m) => (m.tipo === 'portas' || m.tipo === 'aereo') && m.portas > 0 && m.canto !== 'L') },
+  { k: 'dobCanto', nome: 'Dobradiça de canto', serve: (n) => /dobradi/i.test(n), usa: (d) => d.mods.some((m) => m.canto === 'L' && m.portas > 0) },
   { k: 'corredica', nome: 'Corrediça', serve: (n) => /corredi|telesc/i.test(n), usa: (d) => d.mods.some((m) => m.tipo === 'gavetas') },
   { k: 'puxador', nome: 'Puxador', serve: (n) => /puxador|perfil|al[cç]a/i.test(n), usa: () => false },
   { k: 'rodape', nome: 'Madeira do rodapé (metro)', serve: (n) => /rodap|maci[cç]/i.test(n) && !fita(n), usa: (d) => rodapes(d).length > 0 },

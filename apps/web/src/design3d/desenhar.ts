@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ehBalcao, type Modulo3D, paredes, type Ponto, type Projeto3D, quadroDe, SOLTO } from '../../../api/src/design3d/engine';
+import { antesDoCanto, ehBalcao, ladoL, type Modulo3D, paredes, type Ponto, type Projeto3D, quadroDe, sobras, SOLTO } from '../../../api/src/design3d/engine';
 import { andar, area, arruma, type Bloco3D, dentro, embaixoDe, empurrar, type Face, FINO, furar, grossura, ladoDe } from '../../../api/src/design3d/formas';
 import { acab } from './texturas';
 import type { Ferramenta } from './Barra';
@@ -413,14 +413,35 @@ export function criarDesenho(x: Ctx) {
 }
 export type Desenho3 = ReturnType<typeof criarDesenho>;
 
-/** Bancada de 20 mm em cima do balcão e dos vizinhos encostados da mesma altura; null = já tem. */
-export function bancada(m: Modulo3D, d: Projeto3D, cor: string): Bloco3D | null {
+/** Bancada de 20 mm em cima do balcão e dos vizinhos encostados da mesma altura; null = já tem. Com canto em L no meio, sai uma pedra só em L. */
+export function bancada(m0: Modulo3D, d: Projeto3D, cor: string): Bloco3D | null {
+  const topo = (o: Modulo3D) => o.a + o.rodape, fim = (o: Modulo3D) => o.s + o.l + sobras(o).d, ini0 = (o: Modulo3D) => o.s - sobras(o).e;
+  const irmaos = (k: Modulo3D) => d.mods.filter((o) => ehBalcao(o) && o.canto !== 'L' && Math.abs(topo(o) - topo(k)) < 1);
+  for (const k of d.mods.filter((o) => o.canto === 'L' && ehBalcao(o) && o.parede !== SOLTO && Math.abs(topo(o) - topo(m0)) < 1)) {
+    const w = paredes(d.sala).find((x) => x.i === k.parede), ant = antesDoCanto(d.sala, k.parede), { l2, p2 } = ladoL(k);
+    if (!w || !ant) continue;
+    let u = fim(k), v = l2 + sobras(k).e, prof = k.p, prof2 = p2;
+    const juntos = [k];
+    for (let achou = true; achou;) {
+      achou = false;
+      for (const o of irmaos(k)) {
+        if (juntos.includes(o)) continue;
+        if (o.parede === w.i && Math.abs(ini0(o) - u) < 5) { u = fim(o); prof = Math.max(prof, o.p); } else if (o.parede === ant.i && Math.abs(ant.comp - fim(o) - v) < 5) { v = ant.comp - ini0(o); prof2 = Math.max(prof2, o.p); } else continue;
+        juntos.push(o); achou = true;
+      }
+    }
+    if (!juntos.some((o) => o.id === m0.id)) continue;
+    const y = topo(k), em = (a: number, b: number): Ponto => ({ x: r1(w.a.x + w.dir.x * a + w.dentro.x * b), y: r1(w.a.y + w.dir.y * a + w.dentro.y * b) });
+    if ((d.blocos ?? []).some((b) => b.y < y + 19 && b.y + b.alt > y + 1 && [em(k.p / 2, k.p / 2), em(k.l - 50, k.p / 2), em(p2 / 2, l2 - 50)].some((q) => dentro(q, b.pts)))) return null;
+    return { id: novoId(), nome: nomeNovo(d, 'Bancada'), pts: arruma([em(0, 0), em(u, 0), em(u, prof + 40), em(prof2 + 40, prof + 40), em(prof2 + 40, v), em(0, v)]), y, alt: 20, cor };
+  }
+  const m = m0;
   const alto = (o: Modulo3D) => o.a + o.rodape, q = quadroDe(m, d.sala);
   if (!q) return null;
   const ms = [m], resto = d.mods.filter((o) => o.id !== m.id && ehBalcao(o) && o.parede === m.parede && m.parede !== SOLTO && Math.abs(alto(o) - alto(m)) < 1);
-  for (let achou = true; achou;) { achou = false; for (const o of resto) if (!ms.includes(o) && ms.some((k) => Math.abs(k.s + k.l - o.s) < 5 || Math.abs(o.s + o.l - k.s) < 5)) { ms.push(o); achou = true; } }
+  for (let achou = true; achou;) { achou = false; for (const o of resto) if (!ms.includes(o) && ms.some((k) => Math.abs(fim(k) - ini0(o)) < 5 || Math.abs(fim(o) - ini0(k)) < 5)) { ms.push(o); achou = true; } }
   const ini = m.parede === SOLTO ? 0 : m.s, y = alto(m), v1 = Math.max(...ms.map((o) => o.p)) + 40;
-  let u0 = Math.min(...ms.map((o) => (m.parede === SOLTO ? 0 : o.s))) - ini, u1 = Math.max(...ms.map((o) => (m.parede === SOLTO ? o.l : o.s + o.l))) - ini;
+  let u0 = Math.min(...ms.map((o) => (m.parede === SOLTO ? -sobras(o).e : ini0(o)))) - ini, u1 = Math.max(...ms.map((o) => (m.parede === SOLTO ? o.l + sobras(o).d : fim(o)))) - ini;
   const em = (u: number, v: number): Ponto => ({ x: r1(q.o.x + q.dir.x * u + q.dentro.x * v), y: r1(q.o.y + q.dir.y * u + q.dentro.y * v) });
   const outras = (d.blocos ?? []).filter((b) => b.y < y + 19 && b.y + b.alt > y + 1);
   if (outras.some((b) => dentro(em(m.l / 2, m.p / 2), b.pts))) return null;

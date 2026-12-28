@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ehBalcao, encaixa, fundoMin, type Mat3D, type Modulo3D, type Padroes3D, paredes, type Ponto, type Prod3D, type Projeto3D, quadroDe, REGRAS0, type Regras3D, SOLTO, vaoLivre } from '../../../api/src/design3d/engine';
+import { abrirLugar, antesDoCanto, comTamp, conta, ehBalcao, ehTamp, encaixa, fundoMin, ladoL, type LadoT, type Mat3D, matsDe, type Modulo3D, type Padroes3D, paredes, type Ponto, type Prod3D, type Projeto3D, quadroDe, REGRAS0, type Regras3D, SOLTO, TAMP, tampNoChao, tampsDe, vaoLivre } from '../../../api/src/design3d/engine';
 import { type Acab3D, andar, type Bloco3D, type TipoAcab } from '../../../api/src/design3d/formas';
+import { cruzaVao, lugarVao, naFrente, type Vao3D, VAOS_PRONTOS } from '../../../api/src/design3d/vaos';
 import { Acabamentos } from './Acabamentos';
 import { acab, registrar } from './texturas';
 import { bancada, criarDesenho, nomeNovo } from './desenhar';
@@ -23,6 +24,7 @@ import { Paredes } from './Paredes';
 import { DetalhePeca, ListaPecas, useCalc } from './pecas';
 import { MaisPecas, PecaEdit } from './PecaEdit';
 import { criarPalco, type Palco } from './scene';
+import { MiniVao, VaoProps } from './Vao';
 import './estilo';
 
 /**
@@ -77,6 +79,30 @@ const igualar = (m: Modulo3D, de: Modulo3D, R: Regras3D): Modulo3D => ({
   fundo: de.fundo, provencal: de.provencal, dobPonta: de.dobPonta ?? m.dobPonta, pratFixa: de.pratFixa, recuoPrat: de.recuoPrat, semQuadro: de.semQuadro, ...(m.tipo === 'gavetas' && de.tipo === 'gavetas' ? { corr: de.corr, folgaGaveta: de.folgaGaveta } : {}),
 });
 type Aba = 'modulo' | 'pecas' | 'materiais';
+/** O tamponamento acompanha a chapa das frentes e, no canto em L, as medidas do módulo. */
+function acertarTamp(d: Projeto3D, mats: Mat3D[]): Projeto3D {
+  let mudou = false;
+  const mods = d.mods.map((m) => {
+    if (!m.extras?.some(ehTamp)) return m;
+    const mm = matsDe(m, d, mats), esp = (k: string) => (k === 'frente' ? mm.frente : k === 'caixa' ? mm.caixa : mats.find((x) => x.id === k))?.esp ?? 15;
+    const n = m.canto === 'L' ? comTamp(m, tampsDe(m), tampNoChao(m), 15) : m, extras = n.extras!.map((x) => (ehTamp(x) && x.esp !== esp(x.mat) ? { ...x, esp: esp(x.mat) } : x));
+    if (JSON.stringify(extras) === JSON.stringify(m.extras)) return m;
+    mudou = true;
+    return { ...m, extras };
+  });
+  return mudou ? { ...d, mods } : d;
+}
+/** Em que lado do módulo o mouse está: a face apontada ou, na frente e em cima, o lado mais perto. */
+function ladoDoMouse(m: Modulo3D, h: { p: { x: number; z: number }; n: { x: number; y: number; z: number } | null }, d: Projeto3D): LadoT | null {
+  const q = quadroDe(m, d.sala);
+  if (!q) return null;
+  const x = h.p.x * 1000 - q.o.x, y = h.p.z * 1000 - q.o.y, u = x * q.dir.x + y * q.dir.y, v = x * q.dentro.x + y * q.dentro.y, n = h.n ?? { x: 0, y: 0, z: 0 };
+  if (m.canto === 'L') return u / m.l > v / ladoL(m).l2 ? 'd' : 'e';
+  if (n.y > 0.6 && !ehBalcao(m)) return 'c';
+  if (m.parede === SOLTO && n.x * q.dentro.x + n.z * q.dentro.y < -0.6) return 't';
+  const nu = n.x * q.dir.x + n.z * q.dir.y;
+  return Math.abs(nu) > 0.6 ? (nu > 0 ? 'd' : 'e') : u < m.l / 2 ? 'e' : 'd';
+}
 function Tela({ p0, base }: { p0: Proj; base: Base }) {
   const nav = useNavigate(), fone = usePhone(), { can } = useAuth(), veValores = can('board.values') && can('crm.view'), podeLib = can('design3d.setup');
   const [modelos, setModelos] = useState(base.modelos);
@@ -88,8 +114,10 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   const [nome, setNome] = useState(p0.name), [cliente, setCliente] = useState(p0.client ?? '');
   const [salvo, setSalvo] = useState(() => JSON.stringify([p0.data, p0.name, p0.client ?? '']));
   const [sel, setSel0] = useState<Sel>(null), [pedra, setPedra0] = useState<string | null>(null); // módulos ou uma pedra, nunca os dois
-  const setSel = (s: Sel) => { setSel0(s); if (s) setPedra0(null); };
-  const setPedra = (id: string | null) => { setPedra0(id); if (id) { setSel0(null); setAba('modulo'); } };
+  const [vaoId, setVao0] = useState<string | null>(null); // porta ou janela escolhida
+  const setSel = (s: Sel) => { setSel0(s); if (s) { setPedra0(null); setVao0(null); } };
+  const setPedra = (id: string | null) => { setPedra0(id); if (id) { setSel0(null); setVao0(null); setAba('modulo'); } };
+  const setVao = (id: string | null) => { setVao0(id); if (id) { setSel0(null); setPedra0(null); setAba('modulo'); } };
   const [acabs, setAcabs] = useState(base.acabs), [tipoAc, setTipoAc] = useState<TipoAcab>('pedra'), [balde, setBalde] = useState<string>(), [lado, setLado] = useState<'mods' | 'acabs'>('mods');
   const [aba, setAba] = useState<Aba>('modulo');
   const [todos, setTodos] = useState(false), [abertos, setAbertos] = useState<string[]>([]), [explodir, setExplodir] = useState(false);
@@ -103,14 +131,15 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   // Desfazer e refazer (mudanças seguidas no mesmo campo contam como uma)
   const hist = useRef<{ antes: Projeto3D[]; depois: Projeto3D[]; k: string; t: number }>({ antes: [], depois: [], k: '', t: 0 });
   const dr = useRef(d);
-  const setD = useCallback((n: Projeto3D, k = '') => {
+  const setD = useCallback((n0: Projeto3D, k = '') => {
     if (trava) return;
+    const n = acertarTamp(n0, base.mats);
     const h = hist.current, t = Date.now();
     if (!k || k !== h.k || t - h.t > 1500) h.antes = [...h.antes.slice(-60), dr.current];
     h.depois = []; h.k = k; h.t = t;
     dr.current = n;
     setD0(n);
-  }, [trava]);
+  }, [trava, base]);
   const voltar = (q: 'antes' | 'depois') => {
     const h = hist.current, v = h[q].at(-1);
     if (!v || trava) return;
@@ -145,6 +174,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   const vista = { aberto: todos, abertos, explodir: explodir ? 0.35 : 0, puxador: !!d.ferr.puxador, so: explodir ? sel?.mod : undefined };
   useEffect(() => { palco.current?.mostrar(d, base.mats, vista); }, [d, acabs, todos, abertos, explodir, explodir && sel?.mod]);
   useEffect(() => { palco.current?.destacarBloco(pedra); }, [pedra]);
+  useEffect(() => { palco.current?.destacarVao(vaoId); }, [vaoId]);
+  useEffect(() => { if (vaoId && !d.vaos?.some((v) => v.id === vaoId)) setVao0(null); }, [d, vaoId]);
   useEffect(() => { if (pedra && !d.blocos?.some((b) => b.id === pedra)) setPedra0(null); }, [d, pedra]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { palco.current?.destacar(sel?.ref ? [sel] : idsDe(sel).map((mod) => ({ mod }))); }, [sel]);
   useEffect(() => { if (!dica) return; const t = setTimeout(() => setDica(null), 6000); return () => clearTimeout(t); }, [dica]);
@@ -166,12 +197,84 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     // Sem lugar escolhido: continua na parede do último balcão; senão começa pela maior parede (no empate, a do fundo).
     const ult = D.mods.at(-1)?.parede, ordem = paredes(D.sala).sort((a, b) => Number(b.i === ult) - Number(a.i === ult) || Math.round(b.comp - a.comp) || a.a.y + a.b.y - b.a.y - b.b.y);
     if (!l) for (const w of ordem) { const s = encaixa(m, w.i, 0, D); if (s != null) { l = { parede: w.i, s }; break; } }
+    if (!l && m.canto === 'L') { setDica(paredes(D.sala).some((w) => antesDoCanto(D.sala, w.i)) ? 'Não há canto livre para este módulo. Tire o que está no canto ou diminua as medidas.' : 'O canto em L precisa de duas paredes que se encontram em 90 graus. Desenhe em Paredes do ambiente.'); return; }
     if (!l) { setDica('Não há espaço livre nas paredes para este módulo. Diminua a largura, aumente a parede ou arraste para o meio do ambiente.'); return; }
     setD({ ...D, mods: [...D.mods, { ...m, ...l }] });
     setSel({ mod: m.id });
     setAba(semMat ? 'materiais' : 'modulo');
     setDica(semMat ? 'Escolha ao lado o material da caixa e das frentes.' : fone ? `M${m.n} colocado. Arraste no desenho para mudar de lugar.` : `M${m.n} colocado. Para mudar de lugar, aperte M.`);
   };
+
+  // ---------- Tamponamento ----------
+  const espFrente = (m: Modulo3D) => matsDe(m, dr.current, base.mats).frente?.esp ?? 15;
+  const tampar = (id: string, lados: LadoT[], chao: boolean) => {
+    const D = dr.current, m = D.mods.find((x) => x.id === id);
+    if (!m || trava) return;
+    const n = comTamp(m, lados, chao, espFrente(m)), d2 = { ...D, mods: D.mods.map((x) => (x.id === id ? n : x)) }, a = abrirLugar(d2, id), poe = lados.length > tampsDe(m).length;
+    setD(a ?? d2);
+    const andou = a ? a.mods.filter((x) => { const v = D.mods.find((o) => o.id === x.id)!; return v.s !== x.s; }) : [];
+    setDica(!a && poe ? 'Tamponamento colocado, mas falta espaço ao lado. Afaste o vizinho ou diminua a largura.' : poe ? `Tamponamento colocado no M${m.n}.${andou.length ? ` ${andou.map((x) => `M${x.n}`).join(', ')} andou para dar lugar.` : ''}` : lados.length < tampsDe(m).length ? `Tamponamento tirado do M${m.n}.` : null);
+  };
+  /** Módulo e lado embaixo do mouse. Vista de quina a lateral fica fininha, então vale também um pouco ao lado dela. */
+  const alvoTamp = (x: number, y: number) => {
+    for (const dx of [0, -8, 8, -16, 16]) { const t = alvoTampEm(x + dx, y); if (t) return t; }
+    return null;
+  };
+  /** O módulo e o lado naquele ponto, com a chapa que entraria ali. */
+  const alvoTampEm = (x: number, y: number) => {
+    const h = palco.current?.mira(x, y), m = h?.mod ? dr.current.mods.find((q) => q.id === h.mod) : undefined;
+    if (!h || !m || !(ehBalcao(m) || m.tipo === 'aereo')) return null;
+    const lado = ladoDoMouse(m, { p: h.bate ?? h.p, n: h.n }, dr.current);
+    if (!lado) return null;
+    const tem = tampsDe(m), chao = tem.length ? tampNoChao(m) : m.rodape <= 400, E = espFrente(m), ex = comTamp(m, [...tem.filter((l) => l !== lado), lado], chao, E).extras!.find((q) => q.id === TAMP[lado].id)!;
+    const box = [ex.x, ex.y, ex.z, ex.w, ex.h, ex.d].map((t) => conta(t, { L: m.l, A: m.a, P: m.p, E, R: m.rodape }) ?? 0);
+    return { m, lado, tem, chao, box };
+  };
+  const mostraTamp = (x: number, y: number) => { const t = alvoTamp(x, y); palco.current?.fantasma(t?.m.id ?? null, t?.box, t?.tem.includes(t.lado) ? 0xdc2626 : 0x2563eb); return t; };
+  const clicaTamp = (x: number, y: number) => {
+    const t = alvoTamp(x, y);
+    palco.current?.fantasma(null);
+    if (!t) { setDica('Clique na lateral de um balcão, aéreo ou torre.'); return; }
+    tampar(t.m.id, t.tem.includes(t.lado) ? t.tem.filter((l) => l !== t.lado) : [...t.tem, t.lado], t.chao);
+  };
+
+  // ---------- Portas e janelas ----------
+  const movV = useRef<{ id: string; D0: Projeto3D; de: Vao3D; du: number; novo: Vao3D; x: number; y: number } | null>(null);
+  /** Parede e distância do começo dela, embaixo do mouse. */
+  const naParede = (x: number, y: number) => { const h = palco.current?.mira(x, y), w = h?.parede == null ? undefined : paredes(dr.current.sala).find((q) => q.i === h.parede), p = h?.bate ?? h?.p; return w && p ? { w, u: (p.x * 1000 - w.a.x) * w.dir.x + (p.z * 1000 - w.a.y) * w.dir.y } : null; };
+  const colocarVao = (k: string, q?: { x: number; y: number }) => {
+    const pr = VAOS_PRONTOS.find((x) => x.k === k), D = dr.current;
+    if (!pr || trava) return;
+    const v0: Vao3D = { id: novoId(), lado: 'e', parede: 0, s: 0, ...pr.v }, onde = q && naParede(q.x, q.y);
+    let v: Vao3D | null = onde ? lugarVao(v0, onde.w, onde.u - v0.l / 2, D.vaos, D.sala.alt) : null;
+    if (!v) {
+      // Sem lugar apontado: a maior parede em que ela cabe, de preferência sem módulo na frente.
+      const l = paredes(D.sala).sort((a, b) => b.comp - a.comp).flatMap((w) => { const x = lugarVao(v0, w, (w.comp - v0.l) / 2, D.vaos, D.sala.alt); return x ? [x] : []; });
+      v = l.find((x) => !D.mods.some((m) => m.parede === x.parede && naFrente(x, m) && m.s < x.s + x.l && x.s < m.s + m.l)) ?? l[0] ?? null;
+    }
+    if (!v) { setDica('Não cabe em nenhuma parede. Diminua a medida ou aumente a parede.'); return; }
+    setD({ ...D, vaos: [...(D.vaos ?? []), v] });
+    setVao(v.id);
+    setDica(`${v.tipo === 'porta' ? 'Porta colocada' : 'Janela colocada'}. ${fone ? 'Mude as medidas no painel.' : 'Para mudar de lugar, aperte M e clique nela.'}`);
+  };
+  const mudaVao = (id: string, q: Partial<Vao3D>, k?: string) => {
+    const D = dr.current, w = q.parede != null ? paredes(D.sala).find((x) => x.i === q.parede) : undefined;
+    setD({ ...D, vaos: (D.vaos ?? []).map((v) => (v.id !== id ? v : (w && lugarVao(v, w, (w.comp - v.l) / 2, D.vaos, D.sala.alt)) || { ...v, ...q })) }, k && id + k);
+  };
+  const apagarVao = (id: string) => { if (trava) return; setD({ ...dr.current, vaos: (dr.current.vaos ?? []).filter((v) => v.id !== id) }); setVao0(null); };
+  const copiaVao = (v: Vao3D) => {
+    const D = dr.current, w = paredes(D.sala).find((x) => x.i === v.parede), n = w && lugarVao({ ...v, id: novoId() }, w, v.s + v.l + 200, D.vaos, D.sala.alt);
+    if (!n) { setDica('Não cabe outra nesta parede.'); return; }
+    setD({ ...D, vaos: [...(D.vaos ?? []), n] }); setVao(n.id);
+  };
+  const levaVao = (x: number, y: number) => {
+    const g = movV.current, o = g && naParede(x, y), n = o && lugarVao(g.de, o.w, o.u - g.du, g.D0.vaos, g.D0.sala.alt);
+    if (!g || !o || !n || (n.s === g.novo.s && n.parede === g.novo.parede)) return;
+    g.novo = n;
+    void palco.current!.mostrar({ ...g.D0, vaos: g.D0.vaos!.map((v) => (v.id === g.id ? n : v)) }, base.mats, vista);
+    mostra(`${emMm(n.s)} | ${emMm(o.w.comp - n.s - n.l)}`);
+  };
+  const poeVao = () => { const g = movV.current; movV.current = null; if (g && (g.novo.s !== g.de.s || g.novo.parede !== g.de.parede)) setD({ ...g.D0, vaos: g.D0.vaos!.map((v) => (v.id === g.id ? g.novo : v)) }); };
 
   // Com o dedo: arrastar gira a vista; o balcão escolhido anda quando é arrastado.
   const drag = useRef<{ id: string; pega: Pega; x: number; y: number; mexeu: boolean; l: Lugar | null; ref?: string } | null>(null);
@@ -201,7 +304,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     if (palco.current) palco.current.ctl.enabled = true;
     if (!g || g.id === '-') return;
     if (g.mexeu === false && ferr === 'pintar' && !trava) { des.pintar(g.x, g.y, false); return; }
-    if (!g.id) { setSel(null); setPedra(palco.current?.mira(g.x, g.y)?.bloco ?? null); return; }
+    if (!g.id) { const h = palco.current?.mira(g.x, g.y); setSel(null); setPedra0(null); setVao0(null); if (h?.bloco) setPedra(h.bloco); else if (h?.vao) setVao(h.vao); return; }
     if (g.l) { setD({ ...dr.current, mods: dr.current.mods.map((m) => (m.id === g.id ? { ...m, ...g.l! } : m)) }); setSel({ mod: g.id }); setAba((a) => (a === 'materiais' ? 'modulo' : a)); return; }
     // Clique: escolhe o módulo; na aba Peças, escolhe a peça.
     setSel(aba === 'pecas' ? { mod: g.id, ref: g.ref } : { mod: g.id });
@@ -234,7 +337,9 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     des.cancela();
     const g = mov.current, s = palco.current;
     if (g && s) { s.copiar([]); g.de.forEach((m) => s.mover(m.id, m, g.D0.sala)); s.parou(); }
+    if (movV.current) { void s?.mostrar(movV.current.D0, base.mats, vista); movV.current = null; }
     mov.current = null; caixa.current = null; trena.current = null; digitado.current = '';
+    s?.fantasma(null);
     s?.linha(null); mostra('');
     if (laco.current) laco.current.hidden = true;
   };
@@ -325,19 +430,23 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     const s = palco.current;
     if (e.button !== 0 || !s || s.mexendo) return;
     (document.activeElement as HTMLElement | null)?.blur?.();
+    if (ferr === 'tampar') { if (!trava) clicaTamp(e.clientX, e.clientY); return; }
+    if (movV.current) { levaVao(e.clientX, e.clientY); poeVao(); return; }
     if (!trava && !mov.current && des.desce(e, ferr, pedra)) { if (des.ativo) (e.target as HTMLElement).setPointerCapture?.(e.pointerId); return; }
     const h = s.pegar(e.clientX, e.clientY);
     if (ferr === 'selecionar') {
       const modo = e.ctrlKey && !e.shiftKey ? 'soma' : e.shiftKey ? 'troca' : 'novo';
       caixa.current = { x: e.clientX, y: e.clientY, ids: modo === 'novo' ? [] : ids, modo };
       (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    } else if (ferr === 'apagar') { if (h) apagar([h.mod]); else { const b = s.mira(e.clientX, e.clientY)?.bloco; if (b) apagarPedra(b); } }
+    } else if (ferr === 'apagar') { if (h) apagar([h.mod]); else { const b = s.mira(e.clientX, e.clientY); if (b?.bloco) apagarPedra(b.bloco); else if (b?.vao) apagarVao(b.vao); } }
     else if (ferr === 'medir') {
       const p = s.ponto(e.clientX, e.clientY)?.p;
       if (!p) return;
       if (trena.current) { const t = emMm(p.distanceTo(V3(trena.current)) * 1000); trena.current = null; setDica(`Medida: ${t}`); mostra(t); } else { trena.current = p; mostra('0 mm'); }
     } else if (ferr === 'mover' && !trava) {
       if (mov.current) { levaMov(mov.current, e.clientX, e.clientY, mov.current.presa || e.shiftKey); terminaMov(); return; }
+      const va = h ? undefined : s.mira(e.clientX, e.clientY)?.vao, vv = va && dr.current.vaos?.find((v) => v.id === va), onde = vv && naParede(e.clientX, e.clientY);
+      if (vv && onde) { setVao(vv.id); movV.current = { id: vv.id, D0: dr.current, de: vv, du: onde.u - vv.s, novo: vv, x: e.clientX, y: e.clientY }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); return; }
       const auto = !ids.length, quais = auto ? (h ? [h.mod] : []) : ids, de = dr.current.mods.filter((m) => quais.includes(m.id)), p = s.ponto(e.clientX, e.clientY)?.p;
       if (!de.length || !p) return;
       if (de.some((m) => m.parede !== de[0].parede)) { setDica('Para mover juntos, escolha módulos da mesma parede (ou todos soltos).'); return; }
@@ -353,6 +462,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   const move = (e: React.PointerEvent) => {
     const s = palco.current;
     if (!s || s.mexendo || des.move(e)) return;
+    if (movV.current) { levaVao(e.clientX, e.clientY); return; }
+    if (ferr === 'tampar') { if (!trava) mostraTamp(e.clientX, e.clientY); return; }
     const k = caixa.current;
     if (k && laco.current) {
       const b = host.current!.getBoundingClientRect(), longe = Math.hypot(e.clientX - k.x, e.clientY - k.y) > 5;
@@ -372,16 +483,18 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   const solta = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     if (e.type === 'pointerup' && !palco.current?.mexendo && des.solta(e)) return;
-    const k = caixa.current, g = mov.current;
+    const k = caixa.current, g = mov.current, gv = movV.current;
+    if (gv && Math.hypot(e.clientX - gv.x, e.clientY - gv.y) > 6 && e.type === 'pointerup') { poeVao(); return; }
     if (g && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6 && e.type === 'pointerup' && !palco.current?.mexendo) { terminaMov(); return; } // arrastou segurando: solta e fica
     if (!k || !palco.current) return;
     caixa.current = null;
     if (laco.current) laco.current.hidden = true;
     const arrastou = Math.hypot(e.clientX - k.x, e.clientY - k.y) > 5, h = arrastou ? null : palco.current.pegar(k.x, k.y);
     const quais = arrastou ? palco.current.naCaixa(k.x, k.y, e.clientX, e.clientY, e.clientX >= k.x) : h ? [h.mod] : [];
-    const b = arrastou || h ? undefined : palco.current.mira(k.x, k.y)?.bloco;
-    if (b) { setPedra(b); return; }
-    if (k.modo === 'novo') setPedra0(null);
+    const b = arrastou || h ? undefined : palco.current.mira(k.x, k.y);
+    if (b?.bloco) { setPedra(b.bloco); return; }
+    if (b?.vao) { setVao(b.vao); return; }
+    if (k.modo === 'novo') { setPedra0(null); setVao0(null); }
     // Peça a peça na aba Peças, igual a abrir o grupo.
     if (h && k.modo === 'novo' && aba === 'pecas') { setSel({ mod: h.mod, ref: h.ref }); return; }
     setSel(selDe(k.modo === 'novo' ? quais : k.modo === 'soma' ? [...new Set([...k.ids, ...quais])] : [...k.ids.filter((x) => !quais.includes(x)), ...quais.filter((x) => !k.ids.includes(x))]));
@@ -430,7 +543,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     try { setModelos(await api.del<Modelo[]>(`/projetos-3d/biblioteca/${x.id}`)); } catch (e) { setErr((e as Error).message); }
   };
   const pd = pedra ? d.blocos?.find((b) => b.id === pedra) ?? null : null;
-  const duplicar = () => (pd ? copiaPedra(pd) : copiarPara(d.mods.filter((m) => ids.includes(m.id))));
+  const vd = vaoId ? d.vaos?.find((v) => v.id === vaoId) ?? null : null;
+  const duplicar = () => (vd ? copiaVao(vd) : pd ? copiaPedra(pd) : copiarPara(d.mods.filter((m) => ids.includes(m.id))));
   const guardados = useRef<Modulo3D[]>([]), pedraG = useRef<Bloco3D | null>(null);
   // Salva sozinho pouco depois da última mudança (e ao sair da tela). Um de cada vez, sempre por cima da própria versão.
   const revR = useRef(p0.rev), salvoR = useRef(salvo), fila = useRef<Promise<unknown>>(Promise.resolve());
@@ -533,8 +647,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
         if (e.key === 'Enter' && q) { faz(aplicaDigitado); return; }
       }
       if (e.shiftKey && t === 'z') { faz(() => palco.current?.enquadrar()); return; }
-      if (e.key === 'Delete') { if (pedra) apagarPedra(pedra); else if (!g) apagar(); }
-      else if (e.key === 'Escape') { if (g || trena.current || caixa.current) cancela(); else { feito.current = null; mostra(''); setSel(null); setPedra0(null); } }
+      if (e.key === 'Delete') { if (vaoId) apagarVao(vaoId); else if (pedra) apagarPedra(pedra); else if (!g) apagar(); }
+      else if (e.key === 'Escape') { if (g || movV.current || trena.current || caixa.current) cancela(); else { feito.current = null; mostra(''); setSel(null); setPedra0(null); setVao0(null); if (ferr === 'tampar') usar('selecionar'); } }
       else if (!e.repeat && !e.shiftKey && TECLA[t]) faz(() => usar(TECLA[t]));
     };
     window.addEventListener('keydown', k);
@@ -569,7 +683,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
             {(d.blocos?.length ?? 0) > 0 && <><b className="p3-t">Pedras no projeto</b><div className="p3-mods">{d.blocos!.map((b) => <button key={b.id} className={pedra === b.id ? 'on' : ''} onClick={() => setPedra(b.id)}><Ic n="pedra" /><span>{b.nome}</span><small>{b.alt}</small></button>)}</div></>}
           </>}
           {lado === 'mods' && <><label className="p3-acha"><Ic n="busca" /><input type="search" value={acha} placeholder="Buscar módulo" aria-label="Buscar módulo" onChange={(e) => setAcha(e.target.value)} /></label>
-          {!achados.length && <p className="muted small">Nenhum módulo com esse nome.</p>}
+          {!achados.length && !VAOS_PRONTOS.some((x) => simples(x.nome).includes(simples(acha.trim()))) && !simples('tamponamento lateral').includes(simples(acha.trim())) && <p className="muted small">Nenhum módulo com esse nome.</p>}
           {[...new Set(achados.map((x) => x.grupo))].map((gr) => <details key={gr + !!acha} className="p3-grupo" open={acha ? true : fone ? undefined : gr !== 'Outros'}><summary>{gr}</summary><div className="p3-grade">
             {achados.filter((x) => x.grupo === gr).map((x) => (
               <div key={x.k}><button disabled={!!trava} draggable={!trava} onDragStart={(e) => { e.dataTransfer.setData('text/x-p3', x.k); e.dataTransfer.effectAllowed = 'copy'; }} onClick={() => colocar(x)} title={`Clique para colocar ou arraste para o lugar${x.por ? `. Salvo por ${x.por}` : ''}`}>
@@ -577,6 +691,15 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
               </button>{x.id && !trava && podeLib && <button className="p3-x" title="Tirar da biblioteca" aria-label={`Tirar ${x.nome} da biblioteca`} onClick={() => void tirarModelo(x)}><Ic n="x" /></button>}</div>
             ))}
           </div></details>)}
+          {simples('tamponamento lateral').includes(simples(acha.trim())) && <details className="p3-grupo" open><summary>Acabamento do módulo</summary><div className="p3-grade">
+            <div><button disabled={!!trava || !d.mods.length} draggable={!trava && !!d.mods.length} onDragStart={(e) => { e.dataTransfer.setData('text/x-p3tamp', '1'); e.dataTransfer.effectAllowed = 'copy'; }} onClick={() => { if (!fone) { usar('tampar'); setDica('Agora clique na lateral do módulo.'); } else if (cur) setAba('modulo'); else setDica('Escolha um módulo no desenho e use os botões de tamponamento nas medidas dele.'); }} title="Clique aqui e depois na lateral do módulo, ou arraste até ela">
+              <svg viewBox="0 0 70 58" aria-hidden><rect x={18} y={12} width={30} height={34} /><rect x={51} y={12} width={4} height={34} className="ro" /><line x1={49} x2={49} y1={10} y2={48} className="px" /></svg><span>Tamponamento</span><small className="muted">na lateral</small></button></div>
+          </div></details>}
+          {VAOS_PRONTOS.some((x) => simples(x.nome).includes(simples(acha.trim()))) && <details className="p3-grupo" open={acha ? true : fone ? undefined : true}><summary>Portas e janelas</summary><div className="p3-grade">
+            {VAOS_PRONTOS.filter((x) => simples(x.nome).includes(simples(acha.trim()))).map((x) => <div key={x.k}><button disabled={!!trava} draggable={!trava} onDragStart={(e) => { e.dataTransfer.setData('text/x-p3', x.k); e.dataTransfer.effectAllowed = 'copy'; }} onClick={() => colocarVao(x.k)} title="Clique para colocar ou arraste até a parede">
+              <MiniVao v={x.v} /><span>{x.nome}</span><small className="muted">{x.v.l} × {x.v.a}</small></button></div>)}
+          </div></details>}
+          {(d.vaos?.length ?? 0) > 0 && <><b className="p3-t">Portas e janelas do projeto</b><div className="p3-mods">{d.vaos!.map((v) => <button key={v.id} className={vaoId === v.id ? 'on' : ''} onClick={() => setVao(v.id)}><Ic n="porta" /><span>{v.tipo === 'porta' ? 'Porta' : 'Janela'} na parede {v.parede + 1}</span><small>{v.l}</small></button>)}</div></>}
           {d.mods.length > 0 && <>
             <b className="p3-t">No projeto</b>
             <div className="p3-mods">
@@ -586,9 +709,9 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
           </>}
         </aside>
 
-        <div className="p3-palco" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
-          onDrop={(e) => { e.preventDefault(); const x = prontos.find((q) => q.k === e.dataTransfer.getData('text/x-p3')); if (x) colocar(x, palco.current?.chao(e.clientX, e.clientY)); }}>
-          <div ref={host} className="p3-tela" style={{ cursor: cursorDe(ferr, ferr === 'pintar' ? acab(balde)?.cor : undefined) }} onPointerLeave={() => palco.current?.semBolinhas()} onPointerDown={(e) => (e.pointerType === 'touch' ? toca(e) : desce(e))} onPointerMove={(e) => (e.pointerType === 'touch' ? arrasta(e) : (move(e), bolas(e)))}
+        <div className="p3-palco" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (e.dataTransfer.types.includes('text/x-p3tamp')) mostraTamp(e.clientX, e.clientY); }}
+          onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.types.includes('text/x-p3tamp')) { clicaTamp(e.clientX, e.clientY); return; } const kv = e.dataTransfer.getData('text/x-p3'); if (kv.startsWith('v.')) { colocarVao(kv, { x: e.clientX, y: e.clientY }); return; } const x = prontos.find((q) => q.k === e.dataTransfer.getData('text/x-p3')); if (x) colocar(x, palco.current?.chao(e.clientX, e.clientY)); }}>
+          <div ref={host} className="p3-tela" style={{ cursor: cursorDe(ferr, ferr === 'pintar' ? acab(balde)?.cor : undefined) }} onPointerLeave={() => { palco.current?.semBolinhas(); palco.current?.fantasma(null); }} onPointerDown={(e) => (e.pointerType === 'touch' ? toca(e) : desce(e))} onPointerMove={(e) => (e.pointerType === 'touch' ? arrasta(e) : (move(e), bolas(e)))}
             onPointerUp={(e) => (e.pointerType === 'touch' ? larga() : solta(e))} onPointerCancel={(e) => (e.pointerType === 'touch' ? larga() : cancela())} onDoubleClick={abre} />
           <div ref={laco} className="p3-laco" hidden />
           {!fone && <Barra ferr={ferr} usar={usar} trava={!!trava} enquadrar={() => palco.current?.enquadrar()} ajuda={() => setAjuda(true)} />}
@@ -614,13 +737,14 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
 
         <aside className="p3-lado">
           <div className="tabs">
-            {([['modulo', pd ? 'Pedra' : 'Módulo'], ['pecas', `Peças (${cur ? calc.find((r) => r.m.id === cur.id)?.pecas.length ?? 0 : nPecas})`], ['materiais', 'Materiais']] as [Aba, string][]).map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => { setAba(k); if (k !== 'pecas' && sel?.ref) setSel({ mod: sel.mod }); }}>{t}</button>)}
+            {([['modulo', vd ? (vd.tipo === 'porta' ? 'Porta' : 'Janela') : pd ? 'Pedra' : 'Módulo'], ['pecas', `Peças (${cur ? calc.find((r) => r.m.id === cur.id)?.pecas.length ?? 0 : nPecas})`], ['materiais', 'Materiais']] as [Aba, string][]).map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => { setAba(k); if (k !== 'pecas' && sel?.ref) setSel({ mod: sel.mod }); }}>{t}</button>)}
           </div>
           {aba === 'modulo' && pd && <Pedra key={pd.id} b={pd} empresa={acabs} trava={!!trava} muda={mudaPedra} onDup={() => copiaPedra(pd)} onApagar={() => apagarPedra(pd.id)} erro={setDica} />}
-          {aba === 'modulo' && !pd && (cur
+          {aba === 'modulo' && vd && <VaoProps key={vd.id} v={vd} ws={ws} alt={d.sala.alt} trava={!!trava} bate={!!d.vaos?.some((o) => cruzaVao(o, vd))} muda={(q, k) => mudaVao(vd.id, q, k)} onDup={() => copiaVao(vd)} onApagar={() => apagarVao(vd.id)} />}
+          {aba === 'modulo' && !pd && !vd && (cur
             ? <Props m={cur} d={d} mats={base.mats} onGuardar={podeLib ? () => setJanela('guardar') : undefined} onPecas={() => { setAba('pecas'); setSel({ mod: cur.id }); }} trava={!!trava} avisos={avisos.filter((a) => a.mod === cur.id)} muda={muda} aberto={todos || abertos.includes(cur.id)}
                 onAbrir={() => { setExplodir(false); if (todos) { setTodos(false); setAbertos(d.mods.filter((m) => m.id !== cur.id).map((m) => m.id)); } else setAbertos(abertos.includes(cur.id) ? abertos.filter((x) => x !== cur.id) : [...abertos, cur.id]); }}
-                onPedra={ehBalcao(cur) ? () => porBancada(cur) : undefined} onDup={duplicar} onApagar={() => apagar()} onIgualar={() => setD({ ...d, mods: d.mods.map((m) => (m.id !== cur.id && ((ehBalcao(m) && ehBalcao(cur)) || (m.tipo === 'aereo' && cur.tipo === 'aereo')) ? igualar(m, cur, d.regras ?? REGRAS0) : m)) })} />
+                onTamp={(l, chao) => tampar(cur.id, l, chao)} onPedra={ehBalcao(cur) ? () => porBancada(cur) : undefined} onDup={duplicar} onApagar={() => apagar()} onIgualar={() => setD({ ...d, mods: d.mods.map((m) => (m.id !== cur.id && ((ehBalcao(m) && ehBalcao(cur)) || (m.tipo === 'aereo' && cur.tipo === 'aereo')) ? igualar(m, cur, d.regras ?? REGRAS0) : m)) })} />
             : ids.length > 1 ? <div className="p3-form"><b>{ids.length} módulos escolhidos</b><p className="muted">Aperte M para mover todos juntos.</p><div className="p3-linha"><button onClick={duplicar} disabled={!!trava}><Ic n="copiar" />Duplicar</button><button className="danger" onClick={() => apagar()} disabled={!!trava}><Ic n="lixo" />Apagar</button></div></div>
             : <p className="muted">{fone ? 'Toque num módulo do desenho para ver as medidas. Com ele escolhido, arraste para mudar de lugar.' : 'Clique num módulo do desenho para mudar as medidas. O mouse funciona como no SketchUp: aperte a roda para girar, com Shift para arrastar a vista, e role para dar zoom.'}</p>)}
           {aba === 'pecas' && <>

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { getToken } from '../api';
 import { criarVista, type FerramentaVista } from './camera';
-import { type Mat3D, matDa, matsDe, type Modulo3D, modulo, paredes, type Peca3D, type Ponto, type Projeto3D, quadroDe, quadroRodape, ROD0, type RodCfg, rodapes, type Sala } from '../../../api/src/design3d/engine';
+import { contornoDe, type Mat3D, matDa, matsDe, type Modulo3D, modulo, type Parede, paredes, type Peca3D, type Ponto, type Projeto3D, quadroDe, quadroRodape, ROD0, type RodCfg, rodapes, type Sala } from '../../../api/src/design3d/engine';
 import { type Bloco3D } from '../../../api/src/design3d/formas';
+import { type Vao3D, vaosDe } from '../../../api/src/design3d/vaos';
 import { acab, chaveAcab, tintaDe, uvReal } from './texturas';
 import { bolinhas, grudar, type Grude, type Ima, retas } from './cantos';
 
@@ -65,8 +66,16 @@ const linha = new THREE.LineBasicMaterial({ color: '#3b342c', transparent: true,
 const reserva = { caixa: lisa(COR.caixa), frente: lisa(COR.frente), fundo: lisa(COR.fundo), moldura: lisa(COR.frente) };
 
 /** Caixa com a foto no tamanho real e o veio no sentido do comprimento da peça. */
-function geoPeca(w: number, h: number, d: number, veio: 0 | 1 | 2) {
-  const g = new THREE.BoxGeometry(w, h, d);
+const geoPeca = (w: number, h: number, d: number, veio: 0 | 1 | 2) => uvPeca(new THREE.BoxGeometry(w, h, d), veio);
+/** Peça em L (deitada), com o meio dela na origem. rx, rz = tamanho dos braços a partir do canto de trás. */
+function geoL(w: number, h: number, d: number, rx: number, rz: number, veio: 0 | 1 | 2) {
+  const sh = new THREE.Shape([[0, 0], [w, 0], [w, rz], [rx, rz], [rx, d], [0, d]].map(([x, z]) => new THREE.Vector2(x - w / 2, z - d / 2)));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false });
+  g.rotateX(Math.PI / 2);
+  g.translate(0, h / 2, 0);
+  return uvPeca(g, veio);
+}
+function uvPeca<G extends THREE.BufferGeometry>(g: G, veio: 0 | 1 | 2): G {
   const p = g.getAttribute('position'), n = g.getAttribute('normal'), uv = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
     const v = [p.getX(i), p.getY(i), p.getZ(i)];
@@ -100,7 +109,7 @@ export function desenharModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[], tintas:
   for (const p of r.pecas) {
     const [x, y, z, w, h, dp] = p.box;
     const t = matDa(p, r.mats, mats), mat = (t && tintas.get(t.id)) ?? reserva[p.grupo];
-    const mesh = new THREE.Mesh(geoPeca(w * k, h * k, dp * k, p.eixos.c as 0 | 1 | 2), mat);
+    const mesh = new THREE.Mesh(p.rec ? geoL(w * k, h * k, dp * k, (p.rec.x - x) * k, (p.rec.z - z) * k, p.eixos.c as 0 | 1 | 2) : geoPeca(w * k, h * k, dp * k, p.eixos.c as 0 | 1 | 2), mat);
     mesh.name = `M${m.n} ${p.nome}`;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData = { mod: m.id, ref: p.k };
@@ -108,11 +117,12 @@ export function desenharModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[], tintas:
     mesh.position.set((c[0] + (c[0] - cen[0]) * ex) * k, rod + (c[1] + (c[1] - cen[1]) * ex) * k, (c[2] + (c[2] - cen[2]) * ex * 1.6) * k);
     const l = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), linha);
     mesh.add(l);
-    if (v.puxador && p.grupo === 'frente' && p.abre) puxa(mesh, p, w * k, h * k, dp * k);
+    if (v.puxador && p.grupo === 'frente' && p.abre && !p.semMao) puxa(mesh, p, w * k, h * k, dp * k);
     if (!v.aberto || !p.abre || ex) { g.add(mesh); continue; }
     if (p.abre === 'g') { mesh.position.z += 0.32; g.add(mesh); continue; }
-    const pv = eixos.get(p.k) ?? new THREE.Group();
-    pv.position.set((p.abre === 'e' ? x : x + w) * k, 0, z * k);
+    const ek = p.giro ? 'giro' : p.k, pv = eixos.get(ek) ?? new THREE.Group();
+    eixos.set(ek, pv);
+    pv.position.set((p.giro ? p.giro.x : p.abre === 'e' ? x : x + w) * k, 0, (p.giro ? p.giro.z : z) * k);
     mesh.position.sub(pv.position);
     pv.rotation.y = p.abre === 'e' ? -1.75 : 1.75;
     pv.add(mesh);
@@ -157,6 +167,8 @@ function puxa(alvo: THREE.Mesh, p: Peca3D, w: number, h: number, e: number) {
   const deitado = p.abre === 'g';
   const L = Math.min(0.16, (deitado ? w : h) * 0.4);
   const b = new THREE.Mesh(new THREE.BoxGeometry(deitado ? L : 0.012, deitado ? 0.012 : L, 0.022), metal);
+  // Folha do canto que olha para o lado: o puxador fica na ponta solta dela.
+  if (p.eixos.e === 0) { b.rotation.y = Math.PI / 2; b.position.set(w / 2 + 0.011, h / 2 - L / 2 - 0.05, e / 2 - 0.04); } else
   b.position.set(deitado ? 0 : (p.abre === 'e' ? 1 : -1) * (w / 2 - 0.04), deitado ? h / 2 - 0.04 : h / 2 - L / 2 - 0.05, e / 2 + 0.011);
   b.castShadow = true;
   b.userData = alvo.userData;
@@ -221,7 +233,57 @@ export function desenharBloco(b: Bloco3D, tintas: Pintura): THREE.Mesh {
   m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), escura ? linhaClara : linha));
   return m;
 }
-export function desenharSala({ sala: s, piso, tintas = {} }: Pick<Projeto3D, 'sala' | 'piso' | 'tintas'>, cores: Pintura = new Map()): THREE.Group {
+/** Parede com os buracos das portas e janelas: a frente dela, vista de dentro, com a espessura para fora (os cantos em meia-esquadria). */
+function parede(s: Sala, w: Parede, fora: [Ponto, Ponto], vaos: Vao3D[], mat: THREE.Material) {
+  const pt = (x: number, y: number) => new THREE.Vector2(x, y), noChao = vaos.filter((v) => v.y < 1).sort((a, b) => a.s - b.s);
+  const sh = new THREE.Shape([pt(0, 0), ...noChao.flatMap((v) => [pt(v.s, 0), pt(v.s, v.a), pt(v.s + v.l, v.a), pt(v.s + v.l, 0)]), pt(w.comp, 0), pt(w.comp, s.alt), pt(0, s.alt)]);
+  sh.holes = vaos.filter((v) => v.y >= 1).map((v) => new THREE.Path([pt(v.s, v.y), pt(v.s + v.l, v.y), pt(v.s + v.l, v.y + v.a), pt(v.s, v.y + v.a)]));
+  const g = new THREE.ExtrudeGeometry(sh, { depth: s.esp, bevelEnabled: false }), p = g.getAttribute('position');
+  const [f0, f1] = fora.map((q) => (q.x - w.a.x) * w.dir.x + (q.y - w.a.y) * w.dir.y);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), z = p.getZ(i) - s.esp;
+    let x = p.getX(i);
+    if (z < -1) x = x < 0.01 ? f0 : x > w.comp - 0.01 ? f1 : x;
+    p.setXYZ(i, (w.a.x + w.dir.x * x + w.dentro.x * z) / 1000, y / 1000, (w.a.y + w.dir.y * x + w.dentro.y * z) / 1000);
+  }
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat);
+  m.name = 'parede';
+  m.receiveShadow = true;
+  return m;
+}
+const branco = lisa('#f2f1ee', { roughness: 0.45, name: 'Esquadria' }), folhaP = lisa('#e6e1d8', { roughness: 0.55, name: 'Folha da porta' });
+const vidro = lisa('#cfe3ea', { roughness: 0.05, transparent: true, opacity: 0.28, name: 'Vidro' });
+/** A porta ou janela que tapa o buraco: marco, folhas e vidro. */
+export function desenharVao(v: Vao3D, w: Parede, s: Sala): THREE.Group {
+  const g = new THREE.Group(), k = 1 / 1000, M = 40;
+  g.name = v.tipo === 'porta' ? 'Porta' : 'Janela';
+  const cx = (x: number, y: number, z: number, l: number, a: number, e: number, mat: THREE.Material) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(l * k, a * k, e * k), mat);
+    b.position.set((x + l / 2) * k, (y + a / 2) * k, (z + e / 2) * k);
+    b.name = g.name; b.userData = { vao: v.id, pintado: true };
+    b.receiveShadow = true; b.castShadow = mat !== vidro;
+    g.add(b);
+  };
+  const porta = v.tipo === 'porta', E = s.esp + 10, y0 = porta ? 0 : M, h = v.a - M - y0, i = v.l - 2 * M; // vão de dentro do marco
+  cx(0, v.y, -E + 5, M, v.a, E, branco); cx(v.l - M, v.y, -E + 5, M, v.a, E, branco); cx(M, v.y + v.a - M, -E + 5, i, M, E, branco);
+  if (!porta) cx(M, v.y, -E + 5, i, M, E, branco);
+  const caixilho = (x: number, l: number, z: number) => { // folha de vidro com moldura
+    const y = v.y + y0, q = 45;
+    cx(x, y, z, q, h, 28, branco); cx(x + l - q, y, z, q, h, 28, branco); cx(x + q, y, z, l - 2 * q, q, 28, branco); cx(x + q, y + h - q, z, l - 2 * q, q, 28, branco);
+    cx(x + q, y + q, z + 11, l - 2 * q, h - 2 * q, 6, vidro);
+  };
+  if (v.modelo === 'correr') { const n = v.l > 2400 ? 4 : 2, f = i / n + 25; for (let q = 0; q < n; q++) caixilho(M + (q * (i - f)) / (n - 1), f, -s.esp / 2 + (q % 2 ? 2 : -30)); }
+  else if (v.modelo === 'giro' && porta) {
+    cx(M + 3, v.y + 5, -40, i - 6, h - 8, 35, folhaP);
+    cx(v.lado === 'e' ? v.l - M - 80 : M + 60, v.y + Math.min(1050, h * 0.6), -5, 20, 20, 45, metal);
+    cx(v.lado === 'e' ? v.l - M - 170 : M + 60, v.y + Math.min(1050, h * 0.6), 28, 110, 20, 12, metal);
+  } else if (v.modelo === 'giro') { const n = v.l > 700 ? 2 : 1; for (let q = 0; q < n; q++) caixilho(M + (i * q) / n, i / n, -40); }
+  pousar(g, { o: { x: w.a.x + w.dir.x * v.s, y: w.a.y + w.dir.y * v.s }, dir: w.dir });
+  g.userData = { vao: v.id };
+  return g;
+}
+export function desenharSala({ sala: s, piso, tintas = {}, vaos }: Pick<Projeto3D, 'sala' | 'piso' | 'tintas' | 'vaos'>, cores: Pintura = new Map()): THREE.Group {
   const g = new THREE.Group();
   g.name = 'Ambiente';
   g.userData.bg = true;
@@ -230,12 +292,13 @@ export function desenharSala({ sala: s, piso, tintas = {} }: Pick<Projeto3D, 'sa
   const f = porFora(s), n = s.pts.length;
   for (const w of paredes(s)) {
     const j = (w.i + 1) % n, q = [s.pts[w.i], s.pts[j], f[j], f[w.i]];
-    const p = pintado(prisma(q, 0, s.alt / 1000, lisa('#f3f1ee', { roughness: 1, name: 'Parede' }), 'parede'), tintas[w.i]);
+    const furos = vaosDe(vaos, w, s.alt);
+    const p = pintado(parede(s, w, [f[w.i], f[j]], furos, lisa('#f3f1ee', { roughness: 1, name: 'Parede' })), tintas[w.i]);
     const topo = prisma(q, s.alt / 1000, 0.012, lisa('#c9c3b9', { roughness: 1 }), 'borda');
     const sub = new THREE.Group();
     sub.name = `Parede ${w.i + 1}`;
     sub.userData = { parede: w.i, a: w.a, dentro: w.dentro };
-    sub.add(p, topo);
+    sub.add(p, topo, ...furos.map((v) => desenharVao(v, w, s)));
     g.add(sub);
   }
   return g;
@@ -377,6 +440,20 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
     }
     sujo = true;
   };
+  let vaoSel: string | null = null, marcaV: THREE.LineSegments | null = null, sombra: THREE.Mesh | null = null;
+  const marcarVao = () => {
+    if (marcaV) { marcaV.removeFromParent(); marcaV.geometry.dispose(); (marcaV.material as THREE.Material).dispose(); marcaV = null; }
+    let g: THREE.Object3D | null = null;
+    if (vaoSel) sala?.traverse((x) => { if (x.userData.vao === vaoSel && !(x as THREE.Mesh).isMesh) g = x; });
+    if (g) {
+      const b = caixaDe(g), t = b.getSize(new THREE.Vector3()).addScalar(0.01), cx = new THREE.BoxGeometry(t.x, t.y, t.z);
+      marcaV = new THREE.LineSegments(new THREE.EdgesGeometry(cx), new THREE.LineBasicMaterial({ color: 0x2563eb, depthTest: false }));
+      cx.dispose();
+      marcaV.position.copy(b.getCenter(new THREE.Vector3())); marcaV.renderOrder = 9; marcaV.name = 'marca';
+      (g as THREE.Object3D).add(marcaV);
+    }
+    sujo = true;
+  };
   const marcarBloco = () => {
     if (marcaB) { marcaB.removeFromParent(); marcaB.geometry.dispose(); (marcaB.material as THREE.Material).dispose(); marcaB = null; }
     const m = ensaio ?? (blocoSel ? blocos.get(blocoSel) : null);
@@ -393,7 +470,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
       fortes = new Map([...mods].map(([id, g]) => {
         const m = medidas.get(id)!;
         g.updateMatrixWorld(true);
-        return [id, [0, m.l].flatMap((x) => [m.rodape, m.rodape + m.a].flatMap((y) => [0, m.p].map((z) => new THREE.Vector3(x / 1000, y / 1000, z / 1000).applyMatrix4(g.matrixWorld))))];
+        return [id, contornoDe(m).flatMap(({ x, y: z }) => [m.rodape, m.rodape + m.a].map((y) => new THREE.Vector3(x / 1000, y / 1000, z / 1000).applyMatrix4(g.matrixWorld)))];
       }));
     }
     return linhasG;
@@ -425,12 +502,12 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
       if (tk !== tintaK) { novas = await pintar(d, mats); if (eu !== vez) return; }
       const refaz = !!novas;
       if (novas) { tintas = novas; tintaK = tk; }
-      const sk = JSON.stringify([d.sala, d.piso && chaveAcab(d.piso), Object.entries(d.tintas ?? {}).map(([i, c]) => [i, chaveAcab(c)])]);
+      const sk = JSON.stringify([d.sala, d.vaos, d.piso && chaveAcab(d.piso), Object.entries(d.tintas ?? {}).map(([i, c]) => [i, chaveAcab(c)])]);
       if (sk !== salaK || (refaz && acabsDe(d).size)) {
         if (sala) { cena.remove(sala); soltar(sala); }
         sala = desenharSala(d, tintas);
         // Na tela a luz é mais fraca que na imagem pronta: a tinta clareia um pouco para parecer com a cor escolhida.
-        sala.traverse((x) => { if (x.userData.pintado) { const t = (x as THREE.Mesh).material as THREE.MeshStandardMaterial; t.emissive.copy(t.color); t.emissiveMap = t.map; t.emissiveIntensity = 0.24; t.needsUpdate = true; } });
+        sala.traverse((x) => { if (x.userData.pintado && !x.userData.vao) { const t = (x as THREE.Mesh).material as THREE.MeshStandardMaterial; t.emissive.copy(t.color); t.emissiveMap = t.map; t.emissiveIntensity = 0.24; t.needsUpdate = true; } });
         cena.add(sala);
         salaK = sk;
         const b = new THREE.Box3().setFromObject(sala), c = b.getCenter(new THREE.Vector3()), R = Math.max(b.max.x - b.min.x, b.max.z - b.min.z, 3);
@@ -483,6 +560,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
       if (ensaio) { cena.remove(ensaio); soltar(ensaio); ensaio = null; }
       mudou();
       marcarBloco();
+      marcarVao();
       marcar();
     },
     /** Move na tela enquanto arrasta (sem gravar). */
@@ -531,7 +609,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
       if (!h && !g) return null;
       const u = h?.object.userData ?? {}, n = h?.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : null;
       const dir = u.mod && h ? new THREE.Vector3(1, 0, 0).transformDirection((mods.get(u.mod) ?? h.object).matrixWorld) : null;
-      return { p: g?.p ?? h!.point.clone(), ima: (g?.ima ?? 'face') as Ima, canto: !!g && g.ima !== 'beira', bate: h?.point.clone() ?? null, n, mod: u.mod as string | undefined, bloco: u.bloco as string | undefined, parede: h?.object.parent?.userData.parede as number | undefined, chao: h?.object.name === 'chao', dir };
+      return { p: g?.p ?? h!.point.clone(), ima: (g?.ima ?? 'face') as Ima, canto: !!g && g.ima !== 'beira', bate: h?.point.clone() ?? null, n, mod: u.mod as string | undefined, bloco: u.bloco as string | undefined, vao: u.vao as string | undefined, parede: (h?.object.parent?.userData.parede ?? h?.object.parent?.parent?.userData.parede) as number | undefined, chao: h?.object.name === 'chao', dir };
     },
     /** Bolinhas: nos cantos do que está embaixo do mouse e onde o clique vai cair ("em" = o ponto já calculado pela ferramenta). */
     bolinhas(cx: number, cy: number, em?: Grude | null) {
@@ -554,6 +632,23 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
         cena.add(ensaio);
       }
       marcarBloco();
+    },
+    /** Contorno azul na porta ou janela escolhida. */
+    destacarVao(id: string | null) { vaoSel = id; marcarVao(); },
+    /** Como vai ficar uma peça ainda não colocada: caixa (mm) no sistema do módulo; null = tira. */
+    fantasma(mod: string | null, box?: readonly number[], cor = 0x2563eb) {
+      if (sombra) { sombra.removeFromParent(); sombra.geometry.dispose(); (sombra.material as THREE.Material).dispose(); sombra.children.forEach((c) => (c as THREE.LineSegments).geometry.dispose()); sombra = null; }
+      const g = mod && mods.get(mod), m = mod && medidas.get(mod);
+      if (g && m && box) {
+        const [x, y, z, w, h, p] = box, geo = new THREE.BoxGeometry(w / 1000, h / 1000, p / 1000);
+        sombra = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: 0.35, depthTest: false }));
+        sombra.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: cor, depthTest: false })));
+        sombra.children[0].name = 'marca';
+        sombra.position.set((x + w / 2) / 1000, (m.rodape + y + h / 2) / 1000, (z + p / 2) / 1000);
+        sombra.renderOrder = 8; sombra.raycast = () => {};
+        g.add(sombra);
+      }
+      sujo = true;
     },
     destacarBloco(id: string | null) { blocoSel = id; marcarBloco(); },
     /** Linha do que está sendo desenhado (metros), com um ponto em cada canto. */

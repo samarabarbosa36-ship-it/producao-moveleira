@@ -171,6 +171,8 @@
 .p3-grade small { font-size: calc(11px * var(--fs)); }
 .p3-grade svg:not(.p3-ic) { width: 100%; max-height: 54px; }
 .p3-grade rect { fill: var(--panel); stroke: var(--muted); stroke-width: .9; }
+.p3-grade path { fill: var(--panel); stroke: var(--muted); stroke-width: .9; }
+.p3w-vao { stroke: var(--accent); }
 .p3-grade rect.ro { fill: var(--campo-2); stroke-width: .5; }
 .p3-grade line { stroke: var(--muted); stroke-width: .7; }
 .p3-grade line.px { stroke: var(--text); stroke-width: 1.5; stroke-linecap: round; }

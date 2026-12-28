@@ -1,4 +1,5 @@
 import { tintasNasParedes } from '../../../api/src/design3d/formas';
+import { vaosNasParedes } from '../../../api/src/design3d/vaos';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { inverter, ladoCerto, medirParede, paredes, type Ponto, type Projeto3D, reencaixar, type Sala } from '../../../api/src/design3d/engine';
 import { Modal } from '../ui';
@@ -108,7 +109,8 @@ export function Paredes({ d, novo, onClose, onSave }: { d: Projeto3D; novo: bool
   const sugere = !alvo && !!digitada && !fechado ? { a: ult ?? { x: 0, y: 0 }, b: { x: (ult?.x ?? 0) + rumo.x * digitada, y: (ult?.y ?? 0) + rumo.y * digitada } } : null;
   const area = fechado ? Math.abs(pts.reduce((s, a, i) => { const b = pts[(i + 1) % pts.length]; return s + (a.x * b.y - b.x * a.y) / 2; }, 0)) / 1e6 : 0;
 
-  const salvar = () => onSave(reencaixar({ ...d, ...pronto, ...(d.tintas ? { tintas: tintasNasParedes(d.sala, pronto.sala, d.tintas) } : {}) }));
+  const vaos = d.vaos?.length && pts.length > 1 ? vaosNasParedes(d.sala, pronto.sala, d.vaos) : undefined;
+  const salvar = () => onSave(reencaixar({ ...d, ...pronto, vaos, ...(d.tintas ? { tintas: tintasNasParedes(d.sala, pronto.sala, d.tintas) } : {}) }));
   return (
     <Modal wide title="Paredes do ambiente" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={ws.length < 1} onClick={salvar}>Criar o ambiente</button></>}>
       <div className="p3w">
@@ -151,6 +153,7 @@ export function Paredes({ d, novo, onClose, onSave }: { d: Projeto3D; novo: bool
               const j = (w.i + 1) % pts.length, P = pronto.sala.pts;
               return <polygon key={w.i} points={[P[w.i], P[j], fora[j], fora[w.i]].map((p) => `${p.x},${p.y}`).join(' ')} className="p3w-par" strokeWidth={u / 6} />;
             })}
+            {vaos?.map((v) => { const w = paredes(pronto.sala).find((x) => x.i === v.parede); if (!w) return null; const em = (s: number) => ({ x: w.a.x + w.dir.x * s - (w.dentro.x * esp) / 2, y: w.a.y + w.dir.y * s - (w.dentro.y * esp) / 2 }), a = em(v.s), b = em(v.s + v.l); return <line key={v.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="p3w-vao" strokeWidth={esp} />; })}
             {ghost && ult && <line x1={ult.x} y1={ult.y} x2={ghost.x} y2={ghost.y} className="p3w-gh" strokeWidth={u / 2} strokeDasharray={`${u * 1.2} ${u}`} />}
             {sugere && <line x1={sugere.a.x} y1={sugere.a.y} x2={sugere.b.x} y2={sugere.b.y} className="p3w-gh" strokeWidth={u / 2} strokeDasharray={`${u * 1.2} ${u}`} />}
             {ghost && ult && <Rotulo a={ult} b={ghost} u={u} txt={String(digitada || alvo!.comp)} fora={{ x: 0, y: 0 }} vivo />}

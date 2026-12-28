@@ -8,6 +8,7 @@
  */
 
 import { type Bloco3D, limparBlocos } from './formas';
+import { limparVaos, naFrente, type Vao3D } from './vaos';
 
 export type Ponto = { x: number; y: number };
 /** Paredes: linha que liga os pontos (planta vista de cima, y cresce para a frente). O lado de dentro fica à direita de quem anda na parede. */
@@ -31,8 +32,9 @@ export type Ajuste = {
   /** Prateleira: parafusada (true) ou solta em cima de suporte (false). */
   preso?: boolean;
 };
-/** Peça a mais. Medidas e lugar são contas com L, A, P (medidas do módulo) e E (espessura da peça). */
-export type Extra = { id: string; nome: string; ori: 'lado' | 'deitada' | 'frente'; mat: string; w: string; h: string; d: string; x: string; y: string; z: string; fita: LadoM[]; preso: boolean; veio?: boolean };
+/** Peça a mais. Medidas e lugar são contas com L, A, P (medidas do módulo), R (altura do chão até a caixa) e E (espessura da peça). */
+export type Extra = { id: string; nome: string; ori: 'lado' | 'deitada' | 'frente'; mat: string; w: string; h: string; d: string; x: string; y: string; z: string; fita: LadoM[]; preso: boolean; veio?: boolean;
+  /** Tamponamento: espessura da chapa dele, para o vizinho encostar no lugar certo. */ esp?: number };
 export type Modulo3D = {
   id: string;
   /** Número do módulo (M1, M2...): não muda quando outro módulo é apagado. */
@@ -70,6 +72,13 @@ export type Modulo3D = {
   aj?: Record<string, Ajuste>; extras?: Extra[];
   /** Quanto a lateral da gaveta é mais baixa que a frente. */
   folgaGaveta?: number;
+  /**
+   * Móvel de canto. L = ocupa as duas paredes: o canto de trás, à esquerda, fica no encontro delas; l e p valem na parede dele e
+   * l2 e p2 na parede de trás (a que termina no canto). reto = retangular, com uma parte escondida atrás do móvel da outra parede.
+   */
+  canto?: 'L' | 'reto'; l2?: number; p2?: number;
+  /** Canto reto: largura da parte escondida e de que lado ela fica. */
+  cego?: number; cegoLado?: 'e' | 'd';
   /** Lugar: parede (índice) e distância do começo dela. */
   parede: number; s: number;
   /** Solto no ambiente (ilha), quando parede = SOLTO: canto de trás, à esquerda, e giro em graus. */
@@ -78,8 +87,8 @@ export type Modulo3D = {
   matCaixa?: string; matFrente?: string;
 };
 export const SOLTO = -1;
-export type FerrKey = 'dobradica' | 'corredica' | 'puxador' | 'rodape' | 'fitaRodape';
-export const FERR_KEYS3: FerrKey[] = ['dobradica', 'corredica', 'puxador', 'rodape', 'fitaRodape'];
+export type FerrKey = 'dobradica' | 'dobCanto' | 'corredica' | 'puxador' | 'rodape' | 'fitaRodape';
+export const FERR_KEYS3: FerrKey[] = ['dobradica', 'dobCanto', 'corredica', 'puxador', 'rodape', 'fitaRodape'];
 /** Rodapé de madeira: recuo da frente do balcão, um quadro só para os balcões encostados, comprimento máximo, espessura da madeira e distância entre as divisórias. */
 export type RodCfg = { recuo: number; junto: boolean; max: number; esp: number; apoio: number };
 export const ROD0: RodCfg = { recuo: 50, junto: true, max: 3000, esp: 20, apoio: 800 };
@@ -125,6 +134,8 @@ export type Projeto3D = {
   /** Acabamento do piso, e a tinta de cada parede (pelo número dela). */
   piso?: string;
   tintas?: Record<string, string>;
+  /** Portas e janelas das paredes. */
+  vaos?: Vao3D[];
 };
 export type Mat3D = {
   id: string;
@@ -149,8 +160,12 @@ export type Peca3D = {
   A: Furo[]; B: Furo[]; C: Furo[]; D: Furo[];
   /** Lugar no módulo: canto de trás, embaixo, à esquerda, e tamanho (x, y, z). */
   box: [number, number, number, number, number, number];
-  /** Como abre no 3D. */
-  abre?: 'e' | 'd' | 'g'; conjunto?: number;
+  /** Peça em L: sai o pedaço da frente à direita, a partir deste x e deste z (no móvel). */
+  rec?: { x: number; z: number };
+  /** Aviso para quem faz a peça, e quanto de fita (mm) vai à mão no recorte. */
+  obs?: string; fitaMao?: number;
+  /** Como abre no 3D. giro = eixo da porta de canto (as duas folhas giram juntas); semMao = folha sem puxador. */
+  abre?: 'e' | 'd' | 'g'; conjunto?: number; giro?: { x: number; z: number }; semMao?: boolean;
 };
 /** x0: de que ponta da largura o x dos furos começa a contar. */
 export type Eixos = { e: number; c: number; l: number; x0: 'min' | 'max' };
@@ -190,17 +205,58 @@ export function novoModulo(tipo: Tipo3D, n: number, p: Partial<Modulo3D> = {}): 
     travFrente: 'pe', travTras: true, travLarg: 70, fundo: 'sem', folgaTopo: 3, rodape: 100, parede: 0, s: 0, ...BASE3D[tipo], ...p,
   };
 }
+/** Canto em L: a medida e a profundidade na parede de trás. */
+export const ladoL = (m: Pick<Modulo3D, 'l' | 'p' | 'l2' | 'p2'>) => ({ l2: m.l2 ?? m.l, p2: m.p2 ?? m.p });
+/** Contorno do módulo visto de cima, no sistema dele. frente = quanto a porta passa da caixa; tamp = com os tamponamentos. */
+export function contornoDe(m: Modulo3D, frente = 0, tamp = false): Ponto[] {
+  const f = m.p + frente, q = tamp ? sobras(m) : { e: 0, d: 0, t: 0 }, x1 = m.l + q.d;
+  if (m.canto !== 'L') return [{ x: -q.e, y: -q.t }, { x: x1, y: -q.t }, { x: x1, y: f }, { x: -q.e, y: f }];
+  const { l2, p2 } = ladoL(m), g = p2 + frente, y1 = l2 + q.e;
+  return [{ x: 0, y: 0 }, { x: x1, y: 0 }, { x: x1, y: f }, { x: g, y: f }, { x: g, y: y1 }, { x: 0, y: y1 }];
+}
+
+// ---------- Tamponamento ----------
+
+/** Lados que levam tamponamento: esquerda, direita, em cima e atrás (ilha). */
+export type LadoT = 'e' | 'd' | 'c' | 't';
+export const TAMP: Record<LadoT, { id: string; nome: string }> = { e: { id: 'tampE', nome: 'Esquerda' }, d: { id: 'tampD', nome: 'Direita' }, c: { id: 'tampC', nome: 'Em cima' }, t: { id: 'tampT', nome: 'Atrás' } };
+const LADOS_T = Object.keys(TAMP) as LadoT[];
+export const ehTamp = (x: Pick<Extra, 'id'>) => LADOS_T.some((l) => TAMP[l].id === x.id);
+export const tampsDe = (m: Pick<Modulo3D, 'extras'>) => LADOS_T.filter((l) => m.extras?.some((x) => x.id === TAMP[l].id));
+/** O tamponamento desce até o chão (tapa o rodapé)? */
+export const tampNoChao = (m: Pick<Modulo3D, 'extras'>) => !!m.extras?.some((x) => ehTamp(x) && x.y === '-R');
+/** Quanto os tamponamentos passam da largura e das costas do módulo. */
+export function sobras(m: Pick<Modulo3D, 'extras'>): { e: number; d: number; t: number } {
+  const de = (l: LadoT) => { const x = m.extras?.find((q) => q.id === TAMP[l].id); return x ? x.esp ?? 15 : 0; };
+  return { e: de('e'), d: de('d'), t: de('t') };
+}
+/** O módulo com tamponamento nestes lados. Os que já existiam guardam a chapa, a fita e o nome escolhidos. */
+export function comTamp(m: Modulo3D, lados: LadoT[], chao: boolean, esp: number): Modulo3D {
+  const L = m.canto === 'L' ? ladoL(m) : null, tem = (l: LadoT) => lados.includes(l), alto = chao ? { h: 'A+R', y: '-R' } : { h: 'A', y: '0' };
+  const formas: Record<LadoT, Pick<Extra, 'ori' | 'w' | 'h' | 'd' | 'x' | 'y' | 'z' | 'fita'>> = {
+    e: L ? { ori: 'frente', w: `${L.p2}+E`, d: 'E', x: '0', z: String(L.l2), ...alto, fita: ['d', 'c', 'b'] } : { ori: 'lado', w: 'E', d: 'P+E', x: '-E', z: '0', ...alto, fita: ['f', 'c', 'b'] },
+    d: { ori: 'lado', w: 'E', d: 'P+E', x: 'L', z: '0', ...alto, fita: ['f', 'c', 'b'] },
+    c: { ori: 'deitada', w: `L${tem('e') ? '+E' : ''}${tem('d') ? '+E' : ''}`, h: 'E', d: 'P+E', x: tem('e') ? '-E' : '0', y: 'A', z: '0', fita: ['f', 'e', 'd'] },
+    t: { ori: 'frente', w: `L${tem('e') ? '+E' : ''}${tem('d') ? '+E' : ''}`, d: 'E', x: tem('e') ? '-E' : '0', z: '-E', ...alto, fita: ['e', 'd', 'c', 'b'] },
+  };
+  const novos = lados.filter((l) => !(l === 'c' && L) && !(l === 't' && L)).map((l): Extra => {
+    const v = m.extras?.find((x) => x.id === TAMP[l].id);
+    return { id: TAMP[l].id, nome: 'Tamponamento', mat: 'frente', preso: false, ...v, ...formas[l], fita: v?.fita ?? formas[l].fita, esp };
+  });
+  const extras = [...(m.extras ?? []).filter((x) => !ehTamp(x)), ...novos];
+  return { ...m, extras: extras.length ? extras : undefined };
+}
 export const ehBalcao = (m: Pick<Modulo3D, 'tipo'>) => m.tipo === 'portas' || m.tipo === 'gavetas';
 
-/** Conta simples com L, A, P, E (+ - * / e parênteses). Erro ou vazio = null. */
-export function conta(expr: string, v: { L: number; A: number; P: number; E: number }): number | null {
+/** Conta simples com L, A, P, E, R (+ - * / e parênteses). Erro ou vazio = null. */
+export function conta(expr: string, v: { L: number; A: number; P: number; E: number; R?: number }): number | null {
   const t = String(expr ?? '').replace(/,/g, '.').replace(/\s+/g, '').toUpperCase();
   if (!t) return null;
   let i = 0;
   const num = (): number | null => {
     if (t[i] === '(') { i++; const r = soma(); if (t[i] !== ')') return null; i++; return r; }
     if (t[i] === '-') { i++; const r = num(); return r == null ? null : -r; }
-    if ('LAPE'.includes(t[i]) && t[i]) { const k = t[i] as 'L' | 'A' | 'P' | 'E'; i++; return v[k]; }
+    if ('LAPER'.includes(t[i]) && t[i]) { const k = t[i] as 'L' | 'A' | 'P' | 'E' | 'R'; i++; return v[k] ?? 0; }
     const m = /^\d+(\.\d+)?/.exec(t.slice(i));
     if (!m) return null;
     i += m[0].length;
@@ -244,6 +300,11 @@ function naFace(p: { box: Box; eixos: Eixos }, sg: 1 | -1, q: number[]) {
   return { face: (sg > 0 ? 'A' : 'B') as 'A' | 'B', x, y: cima > 0 ? q[c] - b[c] : b[c] + b[c + 3] - q[c] };
 }
 const furo = (face: 'A' | 'B' | 'C' | 'D', x: number, y: number, z: number, d = 3): Furo => ({ t: `F${'ABCD'.indexOf(face) + 1}`, x: cm(x), y: cm(y), z: cm(z), d: cm(d), r1: '', r2: '' });
+/** Contorno aberto na face da peça, por pontos do móvel (o centro da fresa). z e d em cm. */
+function linhaC(p: Peca3D, sg: 1 | -1, pts: number[][], z: number, d: number) {
+  const f = pts.map((q) => naFace(p, sg, q));
+  p[f[0].face].push({ t: f[0].face === 'A' ? 'C1' : 'C2', x: cm(f[0].x), y: cm(f[0].y), z, d, r1: '', et: '1', fillable: false, steps: f.map((q, i) => ({ i, x: cm(q.x), y: cm(q.y), xi: 0, yi: 0 })) });
+}
 const igual = (a: Furo, b: Furo) => Math.abs((a.x ?? 0) - (b.x ?? 0)) < 0.05 && Math.abs(a.y - b.y) < 0.05;
 /** Onde vão os parafusos num encontro de duas peças: perto de cada ponta e, nos compridos, um no meio (prateleira não leva o do meio). */
 const parafusos = (n: number, prat: boolean, f: Regras3D['fix']) => (n < 50 ? [n / 2] : n <= 120 ? [f.curta, n - f.curta] : n < f.meio || prat ? [f.ponta, n - f.ponta] : [f.ponta, n / 2, n - f.ponta]);
@@ -259,7 +320,9 @@ function juntar(ps: Peca3D[], fix: Regras3D['fix']) {
     for (const sg of [1, -1] as const) {
       if (Math.abs(sg > 0 ? B[e] + B[e + 3] - A[e] : A[e] + A[e + 3] - B[e]) > 0.3) continue;
       const pega = (k: number) => [Math.max(A[k], B[k]), Math.min(A[k] + A[k + 3], B[k] + B[k + 3])];
-      const [e0, e1] = pega(ea), [c0, c1] = pega(comp);
+      const [e0, e1] = pega(ea), [c0, fim] = pega(comp);
+      // Peça em L: a ponta que encosta é só a do braço.
+      const c1 = a.rec && sg < 0 && ea === 1 ? Math.min(fim, comp === 2 ? a.rec.z : a.rec.x) : fim;
       if (e1 - e0 < A[ea + 3] - 0.5 || c1 - c0 < 30) continue;
       for (const v of parafusos(c1 - c0, a.k.startsWith('prat'), fix)) {
         const q = [0, 0, 0];
@@ -272,6 +335,14 @@ function juntar(ps: Peca3D[], fix: Regras3D['fix']) {
   }
 }
 
+/** Os blocos cheios de uma peça (a peça em L são dois). */
+export function blocosDe(p: Pick<Peca3D, 'box' | 'rec'>): Box[] {
+  const [x, y, z, w, h, d] = p.box;
+  return p.rec ? [[x, y, z, w, h, p.rec.z - z], [x, y, p.rec.z, p.rec.x - x, h, z + d - p.rec.z]] : [p.box];
+}
+/** Uma peça está dentro da outra? */
+export const entra = (a: Pick<Peca3D, 'box' | 'rec'>, b: Pick<Peca3D, 'box' | 'rec'>, tol = 0.5) => blocosDe(a).some((p) => blocosDe(b).some((q) => [0, 1, 2].every((k) => p[k] < q[k] + q[k + 3] - tol && q[k] < p[k] + p[k + 3] - tol)));
+
 /** Peças de um módulo. T = espessura da caixa, Tf = das frentes, esps = espessura de cada chapa escolhida à mão. */
 export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Record<string, number> = {}, R: Regras3D = REGRAS0): Resultado3D {
   const FOLGA = R.folga, CANECO = R.dob, FUNDO_FRENTE = R.fundo + 6;
@@ -283,8 +354,9 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
   const W = m.l, H = m.a, P = m.p;
   const nada = { pecas: [], ferr: [], avisos };
   const comErro = () => avisos.some((a) => a.nivel === 'erro');
-  const balcao = ehBalcao(m), caixa = balcao || m.tipo === 'aereo';
-  const divs = m.tipo === 'gavetas' ? 0 : Math.max(0, Math.min(8, Math.round(m.divs ?? 0)));
+  const balcao = ehBalcao(m), caixa = balcao || m.tipo === 'aereo', ell = caixa && m.tipo !== 'gavetas' && m.canto === 'L';
+  const cego = caixa && m.tipo !== 'gavetas' && m.canto === 'reto' ? m.cego ?? 0 : 0;
+  const divs = m.tipo === 'gavetas' || ell || cego ? 0 : Math.max(0, Math.min(8, Math.round(m.divs ?? 0)));
 
   // Medidas impossíveis: não gera nada (peça errada é pior que peça nenhuma).
   if (![W, H, P, T, Tf].every((v) => Number.isFinite(v) && v > 0)) { erro('Preencha largura, altura e profundidade.'); return nada; }
@@ -302,10 +374,19 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
     if (W < 150 || W > 2700) erro('A largura tem que ficar entre 150 e 2700 mm.');
     if (H < 100 || H > 2700) erro('A altura da caixa tem que ficar entre 100 e 2700 mm.');
     if (P < 100 || P > 900) erro('A profundidade tem que ficar entre 100 e 900 mm.');
-  } else if (Math.max(W, H, P) > 6000) erro('Medida grande demais.');
+  }
+  if (ell) {
+    const { l2, p2 } = ladoL(m);
+    if (Math.min(W - p2, l2 - P) < 200) erro('O canto ficou curto: cada lado tem que passar pelo menos 200 mm da frente do outro.');
+    if (Math.max(W, l2) > 1600) erro('Cada lado do canto pode ter no máximo 1600 mm.');
+    if (p2 < 100 || p2 > 900) erro('A profundidade tem que ficar entre 100 e 900 mm.');
+  }
+  if (cego && (cego < 100 || cego > W - 200)) erro('A parte escondida do canto tem que ter pelo menos 100 mm e deixar 200 mm para a porta.');
+  if (!caixa && m.tipo !== 'pecas') erro('Tipo de módulo desconhecido.');
+  else if (!caixa && Math.max(W, H, P) > 6000) erro('Medida grande demais.');
   if (T < 15 || T > 18) erro('A caixa tem que ser de chapa de 15 a 18 mm.');
   if (Tf < 15 || Tf > 25) erro('As frentes têm que ser de chapa de 15 a 25 mm.');
-  const tipoCorr = corrDe(m, R) ?? R.corrs[0], comp = [...tipoCorr.comps].sort((a, b) => b.c - a.c).find((x) => x.c <= P - 10), corr = { ...tipoCorr, comp: comp?.c ?? 0, tras: comp?.tras ?? 0 }, fBaixo = m.folgaBaixo ?? FOLGA, ponta = m.dobPonta ?? CANECO.ponta, vaoTopo = m.vaoTopo ?? 0, recuo = m.recuoPrat ?? RECUO_PRAT;
+  const tipoCorr = corrDe(m, R) ?? R.corrs[0], comp = [...tipoCorr.comps].sort((a, b) => b.c - a.c).find((x) => x.c <= P - 10), corr = { ...tipoCorr, comp: comp?.c ?? 0, tras: comp?.tras ?? 0 }, fBaixo = m.folgaBaixo ?? FOLGA, ponta = m.dobPonta ?? CANECO.ponta, vaoTopo = ell ? 0 : m.vaoTopo ?? 0, recuo = Math.max(m.recuoPrat ?? RECUO_PRAT, cego ? 70 : 0);
   if (caixa) {
     if (m.folgaTopo < 2 || m.folgaTopo > 60) erro('A folga em cima da frente tem que ficar entre 2 e 60 mm.');
     if (fBaixo < -60 || fBaixo > 60) erro('A folga embaixo da frente tem que ficar entre -60 e 60 mm.');
@@ -335,10 +416,11 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
   const LATERAL: Eixos = { e: 0, c: 1, l: 2, x0: 'max' }, DEITADA: Eixos = { e: 1, c: 0, l: 2, x0: 'max' };
   const TESTEIRA: Eixos = { e: 2, c: 0, l: 1, x0: 'min' }, PORTA: Eixos = { e: 2, c: 1, l: 0, x0: 'min' };
   /** Furo raso (dobradiça, corrediça) numa peça em pé, na face virada para dentro do vão. */
-  const marcas: { k: string; sg: 1 | -1; y: number; z: number; de: string }[] = [];
+  const marcas: { k: string; sg: 1 | -1; q: [number, number, number]; de: string }[] = [];
   const hFrentes = H - fBaixo - m.folgaTopo - vaoTopo;
 
-  if (caixa) {
+  if (ell) cantoL();
+  else if (caixa) {
     // Base inteira; no balcão as laterais apoiam nela. No aéreo as laterais ficam entre a base e o topo.
     add({ k: 'base', nome: 'Base', grupo: 'caixa', eixos: DEITADA, fita: FRENTE, fitaDe: 'frente', box: [0, 0, 0, W, T, P] });
     if (!balcao) add({ k: 'topo', nome: 'Topo', grupo: 'caixa', eixos: DEITADA, fita: FRENTE, fitaDe: 'frente', box: [0, H - T, 0, W, T, P] });
@@ -371,6 +453,14 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
       if (divs) erro('O vão aberto em cima não funciona junto com divisória.');
       if (vaoTopo < 100) erro('O vão aberto em cima tem que ter pelo menos 100 mm.');
     }
+    // Canto reto: a frente fixa tapa a parte escondida, e um montante atrás dela segura a porta.
+    if (cego) {
+      const e = m.cegoLado !== 'd', c = e ? cego + FOLGA / 2 : W - cego - FOLGA / 2;
+      add({ k: 'mont', nome: 'Montante', grupo: 'caixa', eixos: LATERAL, fita: FRENTE, fitaDe: 'frente', box: [c - T / 2, T, P - 70, T, hd, 70 - (balcao && m.travFrente === 'pe' ? Tf : 0)] });
+      provencal(add({ k: 'cego', nome: 'Frente fixa', grupo: 'frente', eixos: PORTA, fita: m.provencal ? NADA : TODAS, fitaDe: 'frente', box: [e ? FOLGA : W - cego, fBaixo, P, cego - FOLGA, hFrentes, Tf] }));
+      soltas.add('cego'); soltas.add('cego.mold');
+      if (vaoTopo) erro('O vão aberto em cima não funciona no canto reto.');
+    }
     if (m.fundo === 'sobreposto') add({ k: 'fundo', nome: 'Fundo', grupo: 'fundo', eixos: { ...PORTA }, fita: NADA, fitaDe: 'caixa', box: [0, 0, -Tfundo, W, H, Tfundo] });
     if (encaixado) {
       const b = T - ENCAIXE, alto = balcao ? (m.travTras ? H - T : H) : H - b;
@@ -379,10 +469,84 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
     soltas.add('fundo');
   }
 
+  function provencal(p: Peca3D) {
+    if (!m.provencal) return;
+    const f = R.moldura + MOLDURA.fresa / 2, [x, y, z, w, h, d] = p.box, c = p.c, l = p.l;
+    if (Math.min(c, l) < 2 * R.moldura + 20) { erro('A frente ficou pequena demais para a moldura provençal.'); return; }
+    const cantos = p.eixos.c === 1 ? [[f, c - f], [l - f, c - f], [l - f, f], [f, f], [f, c - f]] : [];
+    add({
+      k: `${p.k}.mold`, nome: `Moldura porta ${R.moldura} mm`, grupo: 'moldura', eixos: p.eixos, fita: NADA, fitaDe: 'frente', box: p.eixos.e === 0 ? [x + w, y, z, MOLDURA.esp, h, d] : [x, y, z + d, w, h, MOLDURA.esp], abre: p.abre, conjunto: p.conjunto, giro: p.giro, semMao: p.semMao,
+      A: [{ t: 'C1', x: cm(f), y: cm(c - f), z: cm(MOLDURA.esp + 0.2), d: cm(MOLDURA.fresa), r1: '', et: '1', fillable: false, steps: cantos.map(([a, b], i) => ({ i, x: cm(a), y: cm(b), xi: 0, yi: 0 })) }],
+    });
+  }
+  /**
+   * Canto em L, montado como os dois que a fábrica já cortou (lotes 60 e 65): base inteira em L, uma lateral na ponta de cada braço;
+   * no balcão, dois fundos baixos de 15 mm e as travessas em pé, na cor da frente, atrás e na frente; no aéreo, topo e dois fundos no rasgo.
+   */
+  function cantoL() {
+    const { l2: Q, p2: O } = ladoL(m), lg = m.travLarg, mao = 'Fitar o recorte do L a mao';
+    const chapaL = (k: string, nome: string, y: number, x0: number, z0: number, x1: number, z1: number, rx: number, rz: number, fitaDe: 'caixa' | 'frente') =>
+      add({ k, nome, grupo: 'caixa', eixos: DEITADA, fita: NADA, fitaDe, box: [x0, y, z0, x1 - x0, T, z1 - z0], rec: { x: rx, z: rz }, obs: mao, fitaMao: r1(x1 - rx + z1 - rz) });
+    const PONTA: Eixos = { e: 2, c: 1, l: 0, x0: 'max' }, LADO: Eixos = { e: 0, c: 1, l: 2, x0: 'min' }, TEST2: Eixos = { e: 0, c: 2, l: 1, x0: 'min' };
+    chapaL('base', 'Base canto', 0, 0, 0, W, Q, O, P, 'frente');
+    if (!balcao) chapaL('topo', 'Topo canto', H - T, 0, 0, W, Q, O, P, 'frente');
+    add({ k: 'latE', nome: 'Lateral esquerda', grupo: 'caixa', eixos: PONTA, fita: FRENTE, fitaDe: 'frente', box: [0, T, Q - T, O, HL, T] });
+    add({ k: 'latD', nome: 'Lateral direita', grupo: 'caixa', eixos: LATERAL, fita: FRENTE, fitaDe: 'frente', box: [W - T, T, 0, T, HL, P] });
+    let z = 0;
+    if (balcao) {
+      if (lg < 60 || lg > 120) erro('A travessa tem que ter de 60 a 120 mm.');
+      // Fundo baixo: perto da metade da altura, de 50 em 50 mm; por cima dele passam os canos.
+      const hf = Math.min(Math.round(H / 100) * 50, H - T - lg), y = H - lg;
+      z = Math.max(T, m.travTras ? Tf : 0);
+      add({ k: 'fundo', nome: 'Fundo direito', grupo: 'caixa', eixos: PORTA, fita: NADA, fitaDe: 'caixa', box: [0, T, 0, W - T, hf, T] });
+      add({ k: 'fundo2', nome: 'Fundo esquerdo', grupo: 'caixa', eixos: LADO, fita: NADA, fitaDe: 'caixa', box: [0, T, T, T, hf, Q - 2 * T] });
+      const trav = { nome: 'Travessa superior', grupo: 'frente' as const, fita: FRENTE, fitaDe: 'frente' as const };
+      add({ ...trav, k: 'travF', eixos: TESTEIRA, box: [Tf, y, P - Tf, W - T - Tf, lg, Tf] });
+      add({ ...trav, k: 'travF2', eixos: TEST2, box: [O - Tf, y, P, Tf, lg, Q - T - P] });
+      if (m.travTras) {
+        add({ ...trav, k: 'travT', eixos: TESTEIRA, box: [0, y, 0, W - T, lg, Tf] });
+        add({ ...trav, k: 'travT2', eixos: TEST2, box: [0, y, Tf, Tf, lg, Q - T - Tf] });
+      }
+    } else if (m.fundo === 'encaixado') {
+      const b = T - ENCAIXE, i = FUNDO_FRENTE - Tfundo, c = FUNDO_FRENTE + 1;
+      z = FUNDO_FRENTE;
+      add({ k: 'fundo', nome: 'Fundo direito', grupo: 'fundo', eixos: PORTA, fita: NADA, fitaDe: 'caixa', box: [c, b, i, W - b - c, H - 2 * b, Tfundo] });
+      add({ k: 'fundo2', nome: 'Fundo esquerdo', grupo: 'fundo', eixos: LADO, fita: NADA, fitaDe: 'caixa', box: [i, b, c, Tfundo, H - 2 * b, Q - b - c] });
+    } else if (m.fundo === 'sobreposto') {
+      add({ k: 'fundo', nome: 'Fundo direito', grupo: 'fundo', eixos: PORTA, fita: NADA, fitaDe: 'caixa', box: [0, 0, -Tfundo, W, H, Tfundo] });
+      add({ k: 'fundo2', nome: 'Fundo esquerdo', grupo: 'fundo', eixos: LADO, fita: NADA, fitaDe: 'caixa', box: [-Tfundo, 0, 0, Tfundo, H, Q] });
+    }
+    if (!balcao) { soltas.add('fundo'); soltas.add('fundo2'); }
+    const np = Math.max(0, Math.min(10, Math.round(m.prateleiras)));
+    if (np && Math.min(P, O) - recuo - z < 50) erro('A prateleira do canto ficou estreita demais. Diminua o recuo dela.');
+    for (let i = 1; i <= np; i++) {
+      chapaL(`prat${i}`, 'Prateleira canto', T + ((HL - T) * i) / (np + 1), z, z, W - T, Q - T, O - recuo, P - recuo, 'caixa');
+      if (!m.pratFixa) soltas.add(`prat${i}`);
+    }
+  }
+  /** Porta dobrável do canto: uma folha presa na lateral do lado escolhido e a outra presa nela. */
+  function portasL() {
+    const { l2: Q, p2: O } = ladoL(m), h = hFrentes, d = m.lado === 'd', nd = dobradicas(h, CANECO.faixas), giro = d ? { x: W, z: P } : { x: O, z: Q };
+    const pele = Tf + (m.provencal ? MOLDURA.esp : 0), wa = W - O - pele - 2 * FOLGA, wb = Q - P - 2 * FOLGA;
+    if (h < 2 * ponta + 50) erro('A porta ficou baixa demais para duas dobradiças.');
+    if (Math.min(wa, wb) < 150) erro('A porta do canto ficou estreita demais. Aumente a largura.');
+    const obs = 'Dobradica entre as duas folhas: furar na montagem', base = { grupo: 'frente' as const, fita: m.provencal ? NADA : TODAS, fitaDe: 'frente' as const, abre: m.lado, giro, obs };
+    const a = add({ ...base, k: 'porta1', nome: 'Conjugada A', eixos: PORTA, box: [O + pele + FOLGA, fBaixo, P, wa, h, Tf], ...(d ? { semMao: true } : {}) });
+    const b = add({ ...base, k: 'porta2', nome: 'Conjugada B', eixos: { e: 0, c: 1, l: 2, x0: 'min' }, box: [O, fBaixo, P + FOLGA, Tf, h, wb], ...(d ? {} : { semMao: true }) });
+    const presa = d ? a : b, solta = d ? b : a, no = (v: number, y: number): number[] => (d ? [W - FOLGA - v, y, 0] : [0, y, Q - FOLGA - v]);
+    for (let i = 0; i < nd; i++) {
+      const y = fBaixo + ponta + ((h - 2 * ponta) * i) / (nd - 1);
+      for (const [v, yy, z, dm] of [[CANECO.borda, y, CANECO.z, CANECO.d], [CANECO.parafuso, y - CANECO.abre, 2, 3], [CANECO.parafuso, y + CANECO.abre, 2, 3]]) { const f = naFace(presa, -1, no(v, yy)); presa[f.face].push(furo(f.face, f.x, f.y, z, dm)); }
+      if (!some.has(presa.k)) for (const v of [-CANECO.calcoAbre, CANECO.calcoAbre]) marcas.push({ k: d ? 'latD' : 'latE', sg: -1, q: [O - CANECO.calcoFrente, y + v, P - CANECO.calcoFrente], de: 'dobradiça' });
+    }
+    provencal(a); provencal(b);
+    ferr.push({ k: 'dobCanto', q: 2 * nd, de: presa.k, txt: `${nd} na lateral e ${nd} entre as folhas` }, { k: 'puxador', q: 1, de: solta.k });
+  }
+
   // Peças que a pessoa acrescentou.
   for (const x of m.extras ?? []) {
     const e = x.mat === 'frente' ? Tf : x.mat === 'fundo' ? Tfundo : esps[x.mat] ?? T;
-    const v = { L: W, A: H, P, E: e }, q = [x.x, x.y, x.z, x.w, x.h, x.d].map((t) => conta(t, v)), ie = { lado: 0, deitada: 1, frente: 2 }[x.ori];
+    const v = { L: W, A: H, P, E: e, R: m.rodape }, q = [x.x, x.y, x.z, x.w, x.h, x.d].map((t) => conta(t, v)), ie = { lado: 0, deitada: 1, frente: 2 }[x.ori];
     q[ie + 3] = e;
     if (q.some((n) => n == null)) { erro(`Peça "${x.nome}": confira as contas das medidas e do lugar.`); continue; }
     if (q.slice(3).some((n) => n! < 5 || n! > 6000)) { erro(`Peça "${x.nome}": medida fora do normal.`); continue; }
@@ -407,6 +571,7 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
       b[i + 3] += v;
     }
     a.anda?.forEach((v, i) => { b[i] += v; });
+    if (p.rec) p.rec = { x: p.rec.x + (a.anda?.[0] ?? 0), z: p.rec.z + (a.anda?.[2] ?? 0) };
     p.box = b; p.c = r1(b[p.eixos.c + 3]); p.l = r1(b[p.eixos.l + 3]);
     if (p.c < 20 || p.l < 20) erro(`${p.nome}: ficou pequena demais com a mudança feita à mão.`);
   }
@@ -414,18 +579,9 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
 
   // Portas
   const n = m.tipo === 'portas' || m.tipo === 'aereo' ? Math.max(0, Math.min(8, Math.round(m.portas))) : 0;
-  const provencal = (p: Peca3D) => {
-    if (!m.provencal) return;
-    const f = R.moldura + MOLDURA.fresa / 2, [x, y, z, w, h, d] = p.box, c = p.c, l = p.l;
-    if (Math.min(c, l) < 2 * R.moldura + 20) { erro('A frente ficou pequena demais para a moldura provençal.'); return; }
-    const cantos = p.eixos.c === 1 ? [[f, c - f], [l - f, c - f], [l - f, f], [f, f], [f, c - f]] : [];
-    add({
-      k: `${p.k}.mold`, nome: `Moldura porta ${R.moldura} mm`, grupo: 'moldura', eixos: p.eixos, fita: NADA, fitaDe: 'frente', box: [x, y, z + d, w, h, MOLDURA.esp], abre: p.abre, conjunto: p.conjunto,
-      A: [{ t: 'C1', x: cm(f), y: cm(c - f), z: cm(MOLDURA.esp + 0.2), d: cm(MOLDURA.fresa), r1: '', et: '1', fillable: false, steps: cantos.map(([a, b], i) => ({ i, x: cm(a), y: cm(b), xi: 0, yi: 0 })) }],
-    });
-  };
-  if (n) {
-    const w = (W - FOLGA * (n + 1)) / n, h = hFrentes;
+  if (n && ell) portasL();
+  else if (n) {
+    const x1 = cego && m.cegoLado !== 'd' ? cego : 0, w = (W - cego - FOLGA * (n + 1)) / n, h = hFrentes;
     const nd = dobradicas(h, CANECO.faixas);
     const ys = Array.from({ length: nd }, (_, i) => ponta + ((h - 2 * ponta) * i) / (nd - 1));
     if (h < 2 * ponta + 50) erro('A porta ficou baixa demais para duas dobradiças.');
@@ -434,7 +590,7 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
     for (let i = 0; i < n; i++) {
       // De duas em duas, uma abre para cada lado; a que sobra segue o lado escolhido.
       const lado = n > 1 && (n % 2 === 0 || i < n - 1) ? (i % 2 ? 'd' : 'e') : m.lado, k = `porta${i + 1}`;
-      const x0 = FOLGA + i * (w + FOLGA), dx = (v: number) => (lado === 'e' ? v : r1(w) - v);
+      const x0 = x1 + FOLGA + i * (w + FOLGA), dx = (v: number) => (lado === 'e' ? v : r1(w) - v);
       const p = add({
         k, nome: lado === 'e' ? 'Porta Esq.' : 'Porta Dir.', grupo: 'frente', eixos: PORTA, fita: m.provencal ? NADA : TODAS, fitaDe: 'frente', box: [x0, fBaixo, P, w, h, Tf], abre: lado,
         B: ys.flatMap((y) => [furo('B', dx(CANECO.borda), y, CANECO.z, CANECO.d), furo('B', dx(CANECO.parafuso), y - CANECO.abre, 2), furo('B', dx(CANECO.parafuso), y + CANECO.abre, 2)]),
@@ -445,7 +601,7 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
       const canto = lado === 'e' ? x0 : x0 + w;
       const alvo = vivas().filter((q) => q.eixos.e === 0 && !soltas.has(q.k) && Math.abs(q.box[0] + T / 2 - canto) < T + 5 && q.box[2] + q.box[5] >= P - 30).sort((a, b) => Math.abs(a.box[0] + T / 2 - canto) - Math.abs(b.box[0] + T / 2 - canto))[0];
       if (!alvo) { erro(`A porta ${i + 1} não tem lateral nem divisória para prender a dobradiça. Coloque divisória ou mude o lado dela.`); continue; }
-      ys.forEach((y) => [-CANECO.calcoAbre, CANECO.calcoAbre].forEach((v) => marcas.push({ k: alvo.k, sg: lado === 'e' ? 1 : -1, y: y + fBaixo + v, z: P - CANECO.calcoFrente, de: 'dobradiça' })));
+      ys.forEach((y) => [-CANECO.calcoAbre, CANECO.calcoAbre].forEach((v) => marcas.push({ k: alvo.k, sg: lado === 'e' ? 1 : -1, q: [0, y + fBaixo + v, P - CANECO.calcoFrente], de: 'dobradiça' })));
     }
   }
 
@@ -462,7 +618,7 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
   for (let i = 0; i < g; i++) {
     const y0 = fBaixo + i * (hg + FOLGA), yb = y0 + corr.base, kg = `g${i + 1}`, hl = hls[i];
     const L = corr.comp, wg = vao - corr.folga, xg = T + corr.folga / 2, zg = P - L;
-    for (const [k, sg] of [['latE', 1], ['latD', -1]] as const) for (const x of [corr.frente, corr.tras]) marcas.push({ k, sg, y: yb + (corr.furo ?? hl / 2), z: P - x, de: 'corrediça' });
+    for (const [k, sg] of [['latE', 1], ['latD', -1]] as const) for (const x of [corr.frente, corr.tras]) marcas.push({ k, sg, q: [0, yb + (corr.furo ?? hl / 2), P - x], de: 'corrediça' });
     ferr.push({ k: 'corredica', q: 1, de: kg, ...(comp?.prod ? { prod: comp.prod } : {}), txt: `${tipoCorr.nome} ${corr.comp} mm` }, { k: 'puxador', q: 1, de: `${kg}.tampa` });
     const cc = r1(wg - 2 * T), hc = r1(hl) - 24; // contra-frente: 5 mm abaixo do topo, em cima do fundo
     // Dois parafusos por canto; gaveta baixa leva um só, no meio.
@@ -499,27 +655,35 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
   for (const q of marcas) {
     const p = corpo.find((x) => x.k === q.k);
     if (!p) { if (!avisos.some((a) => a.txt.includes(`prender a ${q.de}`))) erro(`Falta a peça para prender a ${q.de}: a lateral foi tirada.`); continue; }
-    const f = naFace(p, q.sg, [0, q.y, q.z]);
+    const f = naFace(p, q.sg, q.q);
     if (f.x < 2 || f.x > p.l - 2 || f.y < 2 || f.y > p.c - 2) { if (!avisos.some((a) => a.txt.includes(`O furo da ${q.de}`))) erro(`O furo da ${q.de} caiu fora da ${p.nome.toLowerCase()}.`); continue; }
     p[f.face].push(furo(f.face, f.x, f.y, 2));
   }
   juntar(presas, R.fix);
-  const fundo = encaixado && corpo.find((p) => p.k === 'fundo');
-  if (fundo) for (const p of presas) {
-    if (p.eixos.e === 2 || p.eixos.l !== 2) continue;
-    const e = p.eixos.e, b = p.box, F = fundo.box, o = 1 - e; // o = o outro eixo do plano do fundo
+  if (encaixado) for (const { box: F, eixos: { e: ef } } of corpo.filter((p) => p.grupo === 'fundo' && /^fundo2?$/.test(p.k))) for (const p of presas) {
+    const e = p.eixos.e, b = p.box, o = 3 - e - ef; // o = para onde o rasgo corre
+    if (e === ef) continue;
     const entra = [1, -1].find((s) => (s > 0 ? F[e] > b[e] && F[e] < b[e] + b[e + 3] - 1 : F[e] + F[e + 3] > b[e] + 1 && F[e] + F[e + 3] < b[e] + b[e + 3])) as 1 | -1 | undefined;
-    if (!entra || Math.min(F[o] + F[o + 3], b[o] + b[o + 3]) - Math.max(F[o], b[o]) < 50 || b[2] >= F[2] + F[5]) continue;
-    const f = naFace(p, entra, [0, 0, F[2] + F[5]]);
-    p[f.face].push({ t: f.face === 'A' ? 'R1' : 'R2', x1: 0, x2: cm(p.c), y: cm(f.x), z: 0.8, d: 0.7 });
+    if (!entra || Math.min(F[o] + F[o + 3], b[o] + b[o + 3]) - Math.max(F[o], b[o]) < 50 || b[ef] >= F[ef] + F[ef + 3]) continue;
+    const q = [0, 0, 0];
+    q[ef] = F[ef] + F[ef + 3];
+    if (p.eixos.l === ef) { const f = naFace(p, entra, q); p[f.face].push({ t: f.face === 'A' ? 'R1' : 'R2', x1: 0, x2: cm(p.c), y: cm(f.x), z: 0.8, d: 0.7 }); continue; }
+    // Rasgo atravessado na largura (o segundo fundo do canto em L): a máquina faz como contorno aberto, de ponta a ponta.
+    q[ef] -= 3.5;
+    linhaC(p, entra, [b[o], b[o] + b[o + 3]].map((v) => q.map((x, i) => (i === o ? v : x))), 0.8, 0.7);
+  }
+  // Recorte da peça em L: contorno que atravessa, com o centro da fresa a 3 mm da peça, igual ao da base de canto que a fábrica cortou.
+  for (const p of fica) if (p.rec) {
+    const [x, , z, w, , d] = p.box, { x: rx, z: rz } = p.rec, F = MOLDURA.fresa / 2;
+    if (rx < x + 20 || rz < z + 20 || rx > x + w - 20 || rz > z + d - 20) { erro(`${p.nome}: o recorte do L não cabe na medida mudada à mão.`); continue; }
+    linhaC(p, p.B.length > p.A.length ? -1 : 1, [[rx + F, 0, z + d], [rx + F, 0, rz + F], [x + w, 0, rz + F]], cm(p.e) + 0.02, cm(MOLDURA.fresa));
   }
 
   // Mexeu à mão: confere se uma peça não ficou dentro da outra.
   if (m.extras?.length || Object.keys(m.aj ?? {}).length) {
     const ps = fica.filter((p) => p.grupo !== 'fundo' || p.k.startsWith('x.'));
     for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
-      const a = ps[i].box, b = ps[j].box;
-      if ([0, 1, 2].every((k) => a[k] < b[k] + b[k + 3] - 0.5 && b[k] < a[k] + a[k + 3] - 0.5)) aviso(`${ps[i].nome} está entrando na ${ps[j].nome}. Confira a medida ou o lugar.`);
+      if (entra(ps[i], ps[j])) aviso(`${ps[i].nome} está entrando na ${ps[j].nome}. Confira a medida ou o lugar.`);
     }
   }
   fica.forEach((p, i) => { p.ref = `P${i + 1}`; });
@@ -591,14 +755,20 @@ export function quadroDe(m: Pick<Modulo3D, 'parede' | 's' | 'x' | 'y' | 'r'>, s:
 export function pegada(m: Modulo3D, s: Sala): Ponto[] | null {
   const q = quadroDe(m, s);
   if (!q) return null;
-  const at = (u: number, v: number) => ({ x: q.o.x + q.dir.x * u + q.dentro.x * v, y: q.o.y + q.dir.y * u + q.dentro.y * v });
-  const f = m.p + (m.tipo === 'pecas' || m.tipo === 'rodape' ? 0 : 18);
-  return [at(0, 0), at(m.l, 0), at(m.l, f), at(0, f)];
+  return contornoDe(m, m.tipo === 'pecas' || m.tipo === 'rodape' ? 0 : 18, true).map(({ x: u, y: v }) => ({ x: q.o.x + q.dir.x * u + q.dentro.x * v, y: q.o.y + q.dir.y * u + q.dentro.y * v }));
 }
 /** Um está na altura do outro? (o aéreo fica por cima do balcão sem bater) */
 export const mesmaAltura = (a: Pick<Modulo3D, 'rodape' | 'a'>, b: Pick<Modulo3D, 'rodape' | 'a'>) => a.rodape < b.rodape + b.a - 1 && b.rodape < a.rodape + a.a - 1;
+/** O contorno em L vira os dois retângulos dele. */
+const retangulos = (p: Ponto[]): Ponto[][] => {
+  if (p.length !== 6) return [p];
+  const de = (a: Ponto, b: Ponto, c: Ponto) => ({ x: a.x + b.x - c.x, y: a.y + b.y - c.y });
+  return [[p[0], p[1], p[2], de(p[0], p[2], p[1])], [p[0], de(p[0], p[4], p[5]), p[4], p[5]]];
+};
+/** Dois módulos se cruzam em planta? */
+export const cruza = (a: Ponto[], b: Ponto[]) => retangulos(a).some((x) => retangulos(b).some((y) => cruzam(x, y)));
 /** Dois retângulos girados se cruzam? (eixos separadores, com 1 mm de tolerância) */
-export function cruza(a: Ponto[], b: Ponto[]): boolean {
+function cruzam(a: Ponto[], b: Ponto[]): boolean {
   for (const q of [a, b]) for (let i = 0; i < 2; i++) {
     const ex = q[i + 1].x - q[i].x, ey = q[i + 1].y - q[i].y, L = Math.hypot(ex, ey) || 1;
     const p = (v: Ponto) => (v.x * ex + v.y * ey) / L;
@@ -607,33 +777,70 @@ export function cruza(a: Ponto[], b: Ponto[]): boolean {
   }
   return true;
 }
+/** Parede que termina onde a parede i começa, quando as duas fazem um canto de 90 graus para dentro (onde cabe o canto em L). */
+export function antesDoCanto(s: Sala, i: number): Parede | null {
+  const ws = paredes(s), w = ws.find((x) => x.i === i), a = w && ws.find((x) => x.i !== i && Math.hypot(x.b.x - w.a.x, x.b.y - w.a.y) < 1);
+  return a && a.dir.x * w!.dentro.x + a.dir.y * w!.dentro.y < -0.9998 ? a : null;
+}
 /** Encosta o módulo no lugar livre mais perto de s na parede; null = não cabe. */
 export function encaixa(m: Modulo3D, parede: number, s: number, d: Projeto3D): number | null {
   const w = paredes(d.sala).find((x) => x.i === parede);
-  if (!w || w.comp < m.l - 0.5) return null;
+  const q = sobras(m);
+  if (!w || w.comp < m.l + q.e + q.d - 0.5) return null;
   const outros = d.mods.filter((o) => o.id !== m.id && mesmaAltura(o, m));
-  const max = w.comp - m.l;
-  const livre = (v: number) => { const a = pegada({ ...m, parede, s: v }, d.sala)!; return outros.every((o) => { const b = pegada(o, d.sala); return !b || !cruza(a, b); }); };
-  const lim = (v: number) => Math.max(0, Math.min(max, v));
+  const min = m.canto === 'L' ? 0 : q.e, max = m.canto === 'L' ? 0 : w.comp - m.l - q.d;
+  if (m.canto === 'L' && (antesDoCanto(d.sala, parede)?.comp ?? 0) < ladoL(m).l2 - 0.5) return null; // só cabe no encontro de duas paredes
+  // Porta e janela também ocupam lugar: o módulo novo não para na frente delas (digitando a distância, pode).
+  const buracos = (d.vaos ?? []).filter((v) => v.parede === parede && naFrente(v, m));
+  const livre = (v: number) => { const a = pegada({ ...m, parede, s: v }, d.sala)!; return buracos.every((o) => v - q.e >= o.s + o.l - 0.5 || v + m.l + q.d <= o.s + 0.5) && outros.every((o) => { const b = pegada(o, d.sala); return !b || !cruza(a, b); }); };
+  const lim = (v: number) => Math.max(min, Math.min(max, v));
   // Candidatos: onde soltou, cantos da parede e encostado em cada vizinho (projetado nesta parede).
-  const cand = [0, max];
+  const cand = [min, max];
   for (const o of outros) {
     const b = pegada(o, d.sala);
     if (!b) continue;
     const u = b.map((p) => (p.x - w.a.x) * w.dir.x + (p.y - w.a.y) * w.dir.y);
-    cand.push(Math.max(...u), Math.min(...u) - m.l);
+    cand.push(Math.max(...u) + q.e, Math.min(...u) - m.l - q.d);
   }
-  const bons = cand.filter((v) => v >= -0.5 && v <= max + 0.5).map((v) => Math.round(lim(v) * 10) / 10).filter(livre).sort((x, y) => Math.abs(x - s) - Math.abs(y - s));
+  for (const o of buracos) cand.push(o.s + o.l + q.e, o.s - m.l - q.d);
+  const bons = cand.filter((v) => v >= min - 0.5 && v <= max + 0.5).map((v) => Math.round(lim(v) * 10) / 10).filter(livre).sort((x, y) => Math.abs(x - s) - Math.abs(y - s));
   const solto = Math.round(lim(s));
   if (bons.length && Math.abs(bons[0] - s) < 60) return bons[0];
   if (livre(solto)) return solto;
   return bons[0] ?? null;
 }
 
+/**
+ * Abre lugar para o que passa da medida do módulo (o tamponamento): empurra os vizinhos encostados na mesma parede ou, se não der,
+ * leva o módulo para o outro lado. null = não há espaço.
+ */
+export function abrirLugar(d: Projeto3D, id: string): Projeto3D | null {
+  const m = d.mods.find((x) => x.id === id), w = m && paredes(d.sala).find((x) => x.i === m.parede);
+  if (!m || !w || m.canto === 'L') return d;
+  const ponta = (o: Modulo3D) => ({ a: o.s - sobras(o).e, b: o.s + o.l + sobras(o).d });
+  const bate = (o: Modulo3D, k: Modulo3D) => { const a = pegada(o, d.sala), b = pegada(k, d.sala); return !!a && !!b && mesmaAltura(o, k) && cruza(a, b); };
+  const daqui = (l: Modulo3D[]) => l.filter((o) => o.parede === m.parede);
+  const bom = (l: Modulo3D[]) => daqui(l).every((o) => (o.canto === 'L' || (ponta(o).a > -0.5 && ponta(o).b < w.comp + 0.5)) && l.every((k) => k.id === o.id || !bate(o, k)));
+  if (bom(d.mods)) return d;
+  const fila = d.mods.filter((o) => o.parede === m.parede && o.id !== id && o.canto !== 'L' && mesmaAltura(o, m));
+  // Empurra a partir do módulo, um encostando no outro, só o quanto precisa.
+  const tenta = (s: number) => {
+    const novo = new Map([[id, { ...m, s }]]);
+    let e = s - sobras(m).e, dir = s + m.l + sobras(m).d;
+    for (const o of fila.filter((x) => x.s >= m.s).sort((a, b) => a.s - b.s)) { const p = ponta(o), v = Math.max(0, dir - p.a); if (v > 0.05) novo.set(o.id, { ...o, s: r1(o.s + v) }); dir = p.b + v; }
+    for (const o of fila.filter((x) => x.s < m.s).sort((a, b) => b.s - a.s)) { const p = ponta(o), v = Math.max(0, p.b - e); if (v > 0.05) novo.set(o.id, { ...o, s: r1(o.s - v) }); e = p.a - v; }
+    const l = d.mods.map((o) => novo.get(o.id) ?? o);
+    return bom(l) ? l : null;
+  };
+  const q = sobras(m), passos = [...new Set([0, q.e, -q.d, q.e - q.d])];
+  for (const v of passos) { const l = tenta(r1(m.s + v)); if (l) return { ...d, mods: l }; }
+  return null;
+}
+
 /** Espaço livre em volta do módulo, na parede dele: do vizinho (ou canto) da esquerda ao da direita. */
 export function vaoLivre(m: Modulo3D, d: Projeto3D): { s: number; l: number } | null {
   const w = paredes(d.sala).find((x) => x.i === m.parede), eu = pegada(m, d.sala);
-  if (!w || !eu) return null;
+  if (!w || !eu || m.canto === 'L') return null;
   let e = 0, dir = w.comp;
   for (const o of d.mods) {
     const b = o.id !== m.id && mesmaAltura(o, m) && pegada(o, d.sala);
@@ -643,6 +850,8 @@ export function vaoLivre(m: Modulo3D, d: Projeto3D): { s: number; l: number } | 
     const u = b.map((p) => (p.x - w.a.x) * w.dir.x + (p.y - w.a.y) * w.dir.y), u0 = Math.min(...u), u1 = Math.max(...u);
     if (u1 <= m.s + 1) e = Math.max(e, u1); else if (u0 >= m.s + m.l - 1) dir = Math.min(dir, u0);
   }
+  for (const o of d.vaos ?? []) if (o.parede === m.parede && naFrente(o, m)) { if (o.s + o.l <= m.s + 1) e = Math.max(e, o.s + o.l); else if (o.s >= m.s + m.l - 1) dir = Math.min(dir, o.s); }
+  e += sobras(m).e; dir -= sobras(m).d;
   return dir - e > 0 ? { s: r1(e), l: Math.floor((dir - e) * 10) / 10 } : null;
 }
 
@@ -684,7 +893,7 @@ export function reencaixar(d: Projeto3D): Projeto3D {
     if (m.parede === SOLTO) { postos.push(m); continue; }
     const w = ws.find((x) => x.i === m.parede);
     // Já está bem: não mexe (nem encosta no canto).
-    if (w && m.s >= -1 && m.s + m.l <= w.comp + 1 && postos.every((o) => !mesmaAltura(o, m) || !cruza(pegada(m, d.sala)!, pegada(o, d.sala)!))) { postos.push(m); continue; }
+    if (w && m.s - sobras(m).e >= -1 && m.s + m.l + sobras(m).d <= w.comp + 1 && postos.every((o) => !mesmaAltura(o, m) || !cruza(pegada(m, d.sala)!, pegada(o, d.sala)!))) { postos.push(m); continue; }
     const s = w && encaixa(m, m.parede, m.s, { ...d, mods: postos });
     if (s != null) { postos.push({ ...m, s }); continue; }
     const o = ws.map((x) => [x.i, encaixa(m, x.i, 0, { ...d, mods: postos })] as const).find(([, v]) => v != null);
@@ -729,7 +938,22 @@ export const levaRodape = (m: Modulo3D) => !m.semQuadro && m.rodape >= 30 && m.r
 export function rodapes(d: Projeto3D): Rodape3D[] {
   const cfg = d.regras?.rod ?? ROD0, out: Rodape3D[] = [];
   type No = { m: Modulo3D; q: NonNullable<ReturnType<typeof quadroDe>>; u: number; v: number };
-  const nos = d.mods.filter((m) => m.tipo === 'rodape' || levaRodape(m)).flatMap((m): No[] => {
+  // Canto em L: dois quadros, o da parede dele inteiro e o outro encostado na frente deste.
+  for (const m of d.mods) {
+    const q = m.canto === 'L' && m.tipo !== 'gavetas' && levaRodape(m) && quadroDe(m, d.sala);
+    if (!q) continue;
+    const { l2, p2 } = ladoL(m), p = r1(m.p - cfg.recuo), g = r1(p2 - cfg.recuo), em = (u: number, v: number) => ({ x: q.o.x + q.dir.x * u + q.dentro.x * v, y: q.o.y + q.dir.y * u + q.dentro.y * v });
+    const livre = (u: number, v: number) => !d.mods.some((o) => { const b = o.id !== m.id && o.rodape < 400 && pegada(o, d.sala); return !!b && dentroDe(em(u, v), b); });
+    const novo = (c: number, prof: number, fita: number, o: Ponto, dir: Ponto, dentro: Ponto) => {
+      if (c < 100 || prof < 100) return;
+      const { ripas, divs, metros } = quadroRodape(c, prof, cfg), a = m.rodape;
+      out.push({ mods: [m.id], ns: [m.n], c, p: prof, a, ripas, divs, metros: Math.round(metros * 1000) / 1000, fita: r1(fita) / 1000, txt: `Quadro de madeira maciça ${cfg.esp} mm, ${c} x ${prof} x ${a} mm: ${ripas.map((x) => `${x.q}x ${x.c}`).join(', ')}`, o, dir, dentro });
+    };
+    const c2 = r1(l2 - p);
+    novo(r1(m.l), p, m.l - g + (livre(m.l + 15, p / 2) ? p : 0), q.o, q.dir, q.dentro);
+    novo(c2, g, c2 + (livre(g / 2, l2 + 15) ? g : 0), em(0, l2), { x: -q.dentro.x, y: -q.dentro.y }, q.dir);
+  }
+  const nos = d.mods.filter((m) => m.tipo === 'rodape' || (levaRodape(m) && (m.canto !== 'L' || m.tipo === 'gavetas'))).flatMap((m): No[] => {
     const q = quadroDe(m, d.sala);
     return q ? [{ m, q, u: q.o.x * q.dir.x + q.o.y * q.dir.y, v: q.o.x * q.dentro.x + q.o.y * q.dentro.y }] : [];
   }).sort((a, b) => a.u - b.u);
@@ -767,7 +991,7 @@ export function resolver(d: Projeto3D, mats: Mat3D[]) {
   const rs = d.mods.map((m) => modulo(m, d, mats));
   // Tamponamento e peça a mais podem passar da medida do módulo: o lugar que cada um ocupa de verdade, em planta e em altura.
   const vale = d.mods.map((m, i) => {
-    const q = quadroDe(m, d.sala), ps = m.extras?.length || m.aj ? rs[i].pecas.map((p) => p.box) : [];
+    const q = m.canto === 'L' ? null : quadroDe(m, d.sala), ps = m.extras?.length || m.aj ? rs[i].pecas.map((p) => p.box) : [];
     if (!q || !ps.length) return null;
     const de = (k: number) => Math.min(...ps.map((b) => b[k])), ate = (k: number) => Math.max(...ps.map((b) => b[k] + b[k + 3]));
     const at = (u: number, v: number) => ({ x: q.o.x + q.dir.x * u + q.dentro.x * v, y: q.o.y + q.dir.y * u + q.dentro.y * v });
@@ -782,7 +1006,19 @@ export function resolver(d: Projeto3D, mats: Mat3D[]) {
     for (const q of rods) if (q.mods[0] === m.id) r.ferr.push({ k: 'rodape', q: q.metros, txt: q.txt }, { k: 'fitaRodape', q: q.fita });
     if (m.parede === SOLTO) { if (d.sala.fechado && peg[i]!.some((p) => !dentroDe(p, d.sala.pts))) r.avisos.push({ nivel: 'aviso', txt: 'Está passando da parede.' }); }
     else if (!w) r.avisos.push({ nivel: 'aviso', txt: 'Está sem parede: arraste para uma parede.' });
-    else if (m.s < -1 || m.s + m.l > w.comp + 1) r.avisos.push({ nivel: 'aviso', txt: 'Passa do fim da parede.' });
+    else if (m.s - (m.canto === 'L' ? 0 : sobras(m).e) < -1 || m.s + m.l + sobras(m).d > w.comp + 1) r.avisos.push({ nivel: 'aviso', txt: 'Passa do fim da parede.' });
+    else if (m.canto === 'L') {
+      const a = antesDoCanto(d.sala, w.i);
+      if (!a || Math.abs(m.s) > 1) r.avisos.push({ nivel: 'aviso', txt: 'O canto em L tem que ficar no encontro de duas paredes em 90 graus. Arraste para um canto.' });
+      else if (a.comp < ladoL(m).l2 - 1) r.avisos.push({ nivel: 'aviso', txt: 'Passa do fim da outra parede.' });
+    }
+    // Móvel na frente de porta ou janela, mesmo o da parede ao lado que passa pelo canto.
+    if (peg[i]) for (const v of d.vaos ?? []) {
+      const k = ws.find((x) => x.i === v.parede);
+      if (!k || !naFrente(v, m)) continue;
+      const u = peg[i]!.map((q) => (q.x - k.a.x) * k.dir.x + (q.y - k.a.y) * k.dir.y), f = peg[i]!.map((q) => (q.x - k.a.x) * k.dentro.x + (q.y - k.a.y) * k.dentro.y);
+      if (Math.min(...f) < 100 && Math.max(...f) > 1 && Math.min(...u) < v.s + v.l - 1 && Math.max(...u) > v.s + 1) r.avisos.push({ nivel: 'aviso', txt: `Está na frente da ${v.tipo === 'porta' ? 'porta' : 'janela'} da parede ${v.parede + 1}.` });
+    }
     if (m.rodape + m.a > d.sala.alt) r.avisos.push({ nivel: 'erro', txt: 'Mais alto que a parede.' });
     const bate = d.mods.filter((_, j) => j !== i && !!peg[i] && peg[j] && mesmaAltura(m, d.mods[j]) && cruza(peg[i]!, peg[j]!));
     if (bate.length) r.avisos.push({ nivel: 'erro', txt: `Está em cima do ${bate.map((x) => `M${x.n}`).join(', ')}.` });
@@ -814,7 +1050,7 @@ export function paraDinabox(d: Projeto3D, mats: Mat3D[], prods: Prod3D[], o: Met
             [`edge_${k}`]: p.fita[k] ? ft.nome : null, [`edge_${k}_uref`]: null, [`edge_${k}_abs`]: '0.45', [`edge_${k}_perimeter`]: p.fita[k] ? Math.round(comp * 10) / 10000 : 0,
           });
           return {
-            id: `${m.n}${p.ref}`, ref: p.ref, uref: '', type: 'cabinet', entity: 'projeto_3d', count: 1, name: p.nome, note: '',
+            id: `${m.n}${p.ref}`, ref: p.ref, uref: '', type: 'cabinet', entity: 'projeto_3d', count: 1, name: p.nome, note: p.obs ?? '',
             width: p.l, height: p.c, thickness: p.e, weight: 0,
             material_id: '', material_uref: null, material_name: mt.nome, material_manufacturer: mt.fabricante ?? '', material_collection: mt.linha ?? '',
             material_m2: Math.round((p.c * p.l) / 100) / 10000, material_vein: !!mt.veio, material_width: String(mt.larg ?? ''), material_height: String(mt.comp ?? ''), material_thumbnail: '',
@@ -881,10 +1117,10 @@ export function limparModulo(m: any): Modulo3D {
     const id = txt(x?.id, 20).replace(/[^A-Za-z0-9]/g, '');
     if (!id || vistos.has(id)) return [];
     vistos.add(id);
-    const c = (k: string) => txt(x[k], 60).replace(/[^0-9LAPElape+\-*/().,\s]/g, '');
+    const c = (k: string) => txt(x[k], 60).replace(/[^0-9LAPERlaper+\-*/().,\s]/g, '');
     return [{
       id, nome: txt(x.nome, 60).trim() || 'Peca', ori: ['lado', 'deitada', 'frente'].includes(x.ori) ? x.ori : 'deitada', mat: txt(x.mat, 60) || 'caixa',
-      w: c('w'), h: c('h'), d: c('d'), x: c('x'), y: c('y'), z: c('z'), fita: LADOS_M.filter((q) => Array.isArray(x.fita) && x.fita.includes(q)), preso: x.preso !== false, ...(x.veio ? { veio: true } : {}),
+      w: c('w'), h: c('h'), d: c('d'), x: c('x'), y: c('y'), z: c('z'), fita: LADOS_M.filter((q) => Array.isArray(x.fita) && x.fita.includes(q)), preso: x.preso !== false, ...(x.veio ? { veio: true } : {}), ...(ehTamp({ id }) && x.esp != null ? { esp: num(x.esp, 3, 40, 15) } : {}),
     }];
   });
   return {
@@ -894,6 +1130,8 @@ export function limparModulo(m: any): Modulo3D {
     travFrente: m?.travFrente === 'deitada' ? 'deitada' : 'pe', travTras: m?.travTras !== false && ehBalcao(b), travLarg: num(m?.travLarg, 0, 500, 70),
     fundo: ['sobreposto', 'encaixado'].includes(m?.fundo) ? m.fundo : 'sem', folgaTopo: num(m?.folgaTopo, 0, 200, 3), rodape: num(m?.rodape, 0, 4000, b.rodape), parede: 0, s: 0,
     ...opc('folgaGaveta', 54, 400), ...opc('folgaBaixo', -60, 60), ...opc('vaoTopo', 0, 2000), ...opc('divs', 0, 8), ...opc('recuoPrat', 0, 600), ...opc('dobPonta', 50, 300),
+    ...((tipo === 'portas' || tipo === 'aereo') && m?.canto === 'L' ? { canto: 'L' as const, ...opc('l2', 0, 3000), ...opc('p2', 0, 900) } : {}),
+    ...((tipo === 'portas' || tipo === 'aereo') && m?.canto === 'reto' ? { canto: 'reto' as const, cego: num(m?.cego, 0, 2000, 600), cegoLado: m?.cegoLado === 'd' ? 'd' as const : 'e' as const } : {}),
     ...(m?.semQuadro ? { semQuadro: true } : {}), ...(m?.pratFixa ? { pratFixa: true } : {}), ...(/^[A-Za-z0-9]{1,20}$/.test(m?.corr ?? '') && m.corr !== 'tele' ? { corr: m.corr as string } : {}), ...(m?.provencal ? { provencal: true } : {}),
     ...(Object.keys(aj).length ? { aj } : {}), ...(extras.length ? { extras } : {}),
     ...(txt(m?.matCaixa, 60) ? { matCaixa: txt(m.matCaixa, 60) } : {}), ...(txt(m?.matFrente, 60) ? { matFrente: txt(m.matFrente, 60) } : {}),
@@ -970,11 +1208,11 @@ export function limpar(v: any): Projeto3D {
   });
   const ferr: Projeto3D['ferr'] = {};
   for (const k of FERR_KEYS3) if (txt(v?.ferr?.[k], 60)) ferr[k] = txt(v.ferr[k], 60);
-  const blocos = limparBlocos(v?.blocos), tintas = Object.fromEntries(Object.entries(v?.tintas ?? {}).filter(([k, c]) => /^\d{1,2}$/.test(k) && txt(c, 40)).map(([k, c]) => [k, txt(c, 40)]));
+  const vaos = limparVaos(v?.vaos), blocos = limparBlocos(v?.blocos), tintas = Object.fromEntries(Object.entries(v?.tintas ?? {}).filter(([k, c]) => /^\d{1,2}$/.test(k) && txt(c, 40)).map(([k, c]) => [k, txt(c, 40)]));
   return {
     sala: { alt: num(s.alt, 1000, 6000, 2700), esp: num(s.esp, 20, 600, 150), pts: pts.length > 1 ? pts : SALA0.pts, fechado: !!s.fechado && pts.length > 2 },
     mats: { caixa: txt(v?.mats?.caixa, 60), frente: txt(v?.mats?.frente, 60), ...(txt(v?.mats?.fundo, 60) ? { fundo: txt(v.mats.fundo, 60) } : {}) },
     ferr, mods, ...(v?.regras ? { regras: limparRegras(v.regras) } : {}),
-    ...(blocos.length ? { blocos } : {}), ...(txt(v?.piso, 40) ? { piso: txt(v.piso, 40) } : {}), ...(Object.keys(tintas).length ? { tintas } : {}),
+    ...(blocos.length ? { blocos } : {}), ...(vaos.length ? { vaos } : {}), ...(txt(v?.piso, 40) ? { piso: txt(v.piso, 40) } : {}), ...(Object.keys(tintas).length ? { tintas } : {}),
   };
 }

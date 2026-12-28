@@ -2815,3 +2815,29 @@ button.cp-check.on { border-color: #16a34a; color: #fff; background: #16a34a; }
 .stage-plan li.now { color: var(--accent); font-weight: 700; }
 @media (max-width: 1500px) { .gs-btn b { display: none; } .gs-btn { padding: 5px 9px; font-size: calc(16px * var(--fs)); } }
 @media (min-width: 901px) and (max-width: 1360px) { .topbar { gap: 8px; } .topbar-user { gap: 8px; } .mod-tab { padding-left: 11px; padding-right: 11px; } }
+
+/* Quadro mais espaçado (28/12): listas mais largas e separadas, cartões com respiro e borda clara para não misturar as informações. Só no computador. */
+@media (min-width: 641px) {
+  .board, .people-grid { gap: 20px; }
+  .board-col { flex: 0 0 300px; border-radius: 14px; }
+  .board-col.phase-start { margin-left: 30px; }
+  .board-col.phase-start::before { left: -26px; }
+  .board-col header, .person-col header { padding: 12px 14px 10px; border-bottom: 1px solid rgba(15, 23, 42, .08); margin-bottom: 4px; }
+  .col-title { font-size: calc(14px * var(--fs)); line-height: 1.3; }
+  .col-phase { padding: 7px 10px; font-size: calc(12.5px * var(--fs)); }
+  .board-col .board-list { padding: 8px 12px 12px; gap: 14px; }
+  .col-add { margin: 0 12px 12px; padding: 8px 6px; }
+  .board-col .tile, .board-col[class*=" ph-"] .tile { background: var(--dk-bg-fff, #fff); padding: 12px 14px; gap: 8px; border: 1px solid rgba(15, 23, 42, .10); border-left-width: 5px; border-radius: 12px; box-shadow: 0 1px 3px rgba(16, 24, 40, .10); }
+  .board-col .tile.prio-normal { border-left-color: rgba(15, 23, 42, .10); }
+  .board-col .tile:hover { box-shadow: 0 4px 14px rgba(16, 24, 40, .16); }
+  .board-col .tile.stuck { background: var(--dk-bg-fff7f5, #fff7f5); }
+  .board-col .tile-title { font-size: calc(14.5px * var(--fs)); font-weight: 700; line-height: 1.35; }
+  .board-col .tile-sub { font-size: calc(12.5px * var(--fs)); }
+  .board-col .tile-alert { font-size: calc(10.5px * var(--fs)); padding: 3px 8px; margin-bottom: 0; align-self: flex-start; border-radius: 6px; }
+  .board-col .tile-tags .lbl { padding: 6px 8px; }
+  .board-col .tile-spec { gap: 2px; }
+  .board-col .tile-foot { gap: 8px; padding-top: 8px; border-top: 1px solid rgba(15, 23, 42, .08); }
+  .board-col .tile-approve, .board-col .tile-ready { margin-top: 2px; padding: 7px 10px; border-radius: 8px; }
+  :root[data-theme="dark"] .board-col .tile, :root[data-theme="dark"] .board-col[class*=" ph-"] .tile { background: var(--ph-tile, #1f2937); border-color: rgba(255, 255, 255, .10); }
+  :root[data-theme="dark"] .board-col header, :root[data-theme="dark"] .board-col .tile-foot { border-color: rgba(255, 255, 255, .10); }
+}

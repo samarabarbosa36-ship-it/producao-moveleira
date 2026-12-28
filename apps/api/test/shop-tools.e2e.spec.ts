@@ -145,4 +145,19 @@ describe('Ferramentas (banco real)', () => {
     await api().post(`/api/ferramentas/${id}/reativar`).set(as('alm')).expect(201);
     expect((await tool(id)).status).toBe('LIVRE');
   });
+
+  it('etiquetas: modelo padrão de ferramenta, dados e QR que abre a ferramenta', async () => {
+    await api().get('/api/tool-labels').set(as('ven')).expect(403);
+    const t = (await prisma.shopTool.findUniqueOrThrow({ where: { id } }));
+    const r = (await api().get(`/api/tool-labels?ids=${id}`).set(as('op')).expect(200)).body;
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0].vars).toMatchObject({ NUMERO: String(t.number), CODIGO: `FER-${String(t.number).padStart(4, '0')}`, NOME: 'Furadeira', DETALHES: 'Makita', LOCAL: 'Armário 2', LINK: `/ferramentas?abrir=${t.number}` });
+    // Sem ids: todas as que não tiveram baixa.
+    const all = (await api().get('/api/tool-labels').set(as('alm')).expect(200)).body.items;
+    expect(all.length).toBe(await prisma.shopTool.count({ where: { retiredAt: null } }));
+    const tpls = (await api().get('/api/label-templates?type=FERRAMENTA').set(as('alm')).expect(200)).body;
+    expect(tpls).toHaveLength(1);
+    expect(tpls[0]).toMatchObject({ isDefault: true, type: 'FERRAMENTA' });
+    expect(tpls[0].elements.some((e: any) => e.type === 'qrcode' && e.value === '{{LINK}}')).toBe(true);
+  });
 });

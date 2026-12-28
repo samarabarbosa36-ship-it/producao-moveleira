@@ -26,7 +26,7 @@ export interface LabelElement {
 export interface LabelTemplate {
   id?: string;
   name: string;
-  type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO';
+  type: 'PECA' | 'RETALHO' | 'VOLUME' | 'MODULO' | 'FERRAMENTA';
   widthMm: number | string;
   heightMm: number | string;
   elements: LabelElement[];
@@ -275,7 +275,8 @@ function content(el: LabelElement, w: number, h: number, item?: LabelItem, sheet
     case 'sheetThumb':
       return <SheetThumb w={w} h={h} item={item} sheet={sheet} />;
     case 'image':
-      return el.src ? <image href={el.src} width={w} height={h} preserveAspectRatio="xMidYMid meet" /> : <rect width={w} height={h} fill="#eee" />;
+      // Logo sem imagem salva (modelo padrão criado pelo servidor): usa a logo da empresa.
+      return el.src || el.id.startsWith('logo') ? <image href={el.src || '/logo-etiqueta.png'} width={w} height={h} preserveAspectRatio="xMidYMid meet" /> : <rect width={w} height={h} fill="#eee" />;
   }
 }
 

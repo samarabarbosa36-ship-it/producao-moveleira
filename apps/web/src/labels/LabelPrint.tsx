@@ -12,12 +12,13 @@ import { LabelItem, LabelSvg, LabelTemplate, SheetLayout } from './LabelRender';
  * ?tipo=RETALHO&ids=a,b,c            retalhos escolhidos na tela de Retalhos
  * ?tipo=VOLUME&ids=a,b | &projeto=<id> volumes da embalagem (um, ou todos os fechados do projeto)
  * ?tipo=MODULO&projeto=<id>          módulos da Pré Montagem do projeto
+ * ?tipo=FERRAMENTA[&ids=a,b]         ferramentas do almoxarifado (sem ids = todas)
  * Cada etiqueta sai numa página do tamanho do modelo; na impressora, use papel do mesmo tamanho.
  */
 export default function LabelPrint() {
   const [sp] = useSearchParams();
   const tipo = sp.get('tipo');
-  const type = tipo === 'RETALHO' ? 'RETALHO' : tipo === 'VOLUME' ? 'VOLUME' : tipo === 'MODULO' ? 'MODULO' : 'PECA';
+  const type = tipo === 'RETALHO' ? 'RETALHO' : tipo === 'VOLUME' ? 'VOLUME' : tipo === 'MODULO' ? 'MODULO' : tipo === 'FERRAMENTA' ? 'FERRAMENTA' : 'PECA';
   const projectId = sp.get('projeto');
   const plan = sp.get('plano');
   const sheet = sp.get('chapa');
@@ -38,6 +39,12 @@ export default function LabelPrint() {
   const data = useLoad<{ items: LabelItem[]; sheets?: SheetLayout[] }>(() => {
     if (type === 'PECA') return api.get(`/cut-plans/${plan}/labels${sheet ? `?sheet=${sheet}` : ''}`);
     if (type === 'MODULO') return api.get(`/module-labels?projectId=${projectId}`);
+    // O QR da ferramenta abre a tela dela neste mesmo endereço (o servidor manda só o caminho).
+    if (type === 'FERRAMENTA') {
+      return api.get<{ items: LabelItem[] }>(`/tool-labels${ids ? `?ids=${encodeURIComponent(ids)}` : ''}`).then((r) => ({
+        items: r.items.map((it) => ({ ...it, vars: { ...it.vars, LINK: it.vars.LINK?.startsWith('/') ? window.location.origin + it.vars.LINK : it.vars.LINK } })),
+      }));
+    }
     if (type === 'VOLUME') return api.get(`/volume-labels?${ids ? `ids=${encodeURIComponent(ids)}` : `projectId=${projectId}`}`);
     return api.get(`/offcut-labels?${ids ? `ids=${encodeURIComponent(ids)}` : `planId=${plan}`}`);
   }, [type, plan, sheet, ids, projectId]);
@@ -59,7 +66,7 @@ export default function LabelPrint() {
       <style>{`@page { size: ${PW}mm ${PH}mm; margin: 0; } @media print { html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }`}</style>
       <div className="lp-bar no-print">
         <button className="link" onClick={() => (window.history.length > 1 ? window.history.back() : window.close())}>← Voltar</button>
-        <b>Etiquetas de {type === 'PECA' ? 'peças' : type === 'VOLUME' ? 'volumes' : type === 'MODULO' ? 'módulos' : 'retalhos'}{sheet ? ` · chapa ${sheet}` : ''}</b>
+        <b>Etiquetas de {type === 'PECA' ? 'peças' : type === 'VOLUME' ? 'volumes' : type === 'MODULO' ? 'módulos' : type === 'FERRAMENTA' ? 'ferramentas' : 'retalhos'}{sheet ? ` · chapa ${sheet}` : ''}</b>
         <label className="f">Modelo
           <select value={tpl?.id ?? ''} onChange={(e) => setTplId(e.target.value)}>
             {list.map((t) => <option key={t.id} value={t.id}>{t.name} ({Number(t.widthMm)}×{Number(t.heightMm)} mm)</option>)}
@@ -81,7 +88,7 @@ export default function LabelPrint() {
         <ErrorBox error={templates.error || data.error} />
         <Loading show={templates.loading || data.loading} />
         {!data.loading && !all.length && !data.error && (
-          <p className="muted">{type === 'RETALHO' ? 'Nenhum retalho encontrado. Os retalhos do plano entram no estoque quando o plano é aprovado.' : type === 'VOLUME' ? 'Nenhum volume fechado.' : type === 'MODULO' ? 'Nenhum módulo de Pré Montagem no projeto.' : 'Nenhuma peça no plano.'}</p>
+          <p className="muted">{type === 'RETALHO' ? 'Nenhum retalho encontrado. Os retalhos do plano entram no estoque quando o plano é aprovado.' : type === 'VOLUME' ? 'Nenhum volume fechado.' : type === 'MODULO' ? 'Nenhum módulo de Pré Montagem no projeto.' : type === 'FERRAMENTA' ? 'Nenhuma ferramenta cadastrada.' : 'Nenhuma peça no plano.'}</p>
         )}
         {tpl && items.length > 0 && (
           <p className="muted small">

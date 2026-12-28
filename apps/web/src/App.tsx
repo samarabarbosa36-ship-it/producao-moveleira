@@ -124,6 +124,8 @@ const Suppliers = lazyPage(() => import('./purchases/Suppliers'));
 const Payables = lazyPage(() => import('./payables/Payables'));
 const Productivity = lazyPage(() => import('./production/Productivity'));
 const ShopTools = lazyPage(() => import('./tools/ShopTools'));
+const Picking = lazyPage(() => import('./picking/Picking'));
+const PickingProject = lazyPage(() => import('./picking/PickingProject'));
 const Maintenance = lazyPage(() => import('./production/Maintenance'));
 const Commissions = lazyPage(() => import('./gestao/Commissions'));
 const CashFlow = lazyPage(() => import('./gestao/CashFlow'));
@@ -339,6 +341,7 @@ export default function App() {
     ] },
     { key: 'estoque', label: 'Estoque', icon: 'estoque', tab: true, items: [
       ['/estoque', 'Estoque', can('stock.view')],
+      ['/separacao', 'Separação por projeto', can('stock.view')],
       ['/ferramentas', 'Ferramentas', can('tools.view')],
       ['/compras', 'Compras', can('purchases.view')],
       ['/fornecedores', 'Fornecedores', can('purchases.view')],
@@ -544,6 +547,8 @@ export default function App() {
           <Route path="/fornecedores" element={<Suppliers />} />
           <Route path="/produtividade" element={<Productivity />} />
           <Route path="/ferramentas" element={<ShopTools />} />
+          <Route path="/separacao" element={<Picking />} />
+          <Route path="/separacao/:id" element={<PickingProject />} />
           <Route path="/manutencao" element={<Maintenance />} />
           <Route path="/contas-pagar" element={<Payables />} />
           <Route path="/comissoes" element={<Commissions />} />

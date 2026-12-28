@@ -61,6 +61,7 @@ export default function ApprovalDetail() {
             <button onClick={() => setAsk('reject')}>Recusar</button>
             <button className="primary" onClick={() => setAsk('approve')}>Aprovar e dar baixa</button>
           </>}
+          {d.status === 'APROVADO' && can('stock.view') && <Link to={`/separacao/${d.id}`}><button>📦 Separação</button></Link>}
           {d.status === 'APROVADO' && d.missingItems > 0 && can('stock.move') && <button disabled={busy} onClick={() => act('take-missing')}>Dar baixa do que chegou</button>}
           {d.status === 'APROVADO' && can('projects.approve') && <button onClick={() => setAsk('reverse')}>Estornar</button>}
         </div>

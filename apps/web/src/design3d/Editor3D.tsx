@@ -10,7 +10,7 @@ import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { usePhone } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
-import { Ajuda, Barra, DICA, type Ferramenta, TECLA } from './Barra';
+import { Ajuda, Barra, cursorDe, DICA, type Ferramenta, TECLA } from './Barra';
 import { comecaSolto, criar, deModelo, type Modelo, nomeChave, PRONTOS, type Pronto, ajustar } from './biblioteca';
 import { Guardar } from './Guardar';
 import { Ic } from './icones';
@@ -240,6 +240,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   };
   const usar = (f: Ferramenta) => {
     cancela(); feito.current = null;
+    palco.current?.semBolinhas();
     setFerr0(f);
     palco.current?.ferramenta(f === 'girar' || f === 'mao' || f === 'zoom' ? f : null);
   };
@@ -360,6 +361,13 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
       Object.assign(laco.current.style, { left: `${Math.min(e.clientX, k.x) - b.left}px`, top: `${Math.min(e.clientY, k.y) - b.top}px`, width: `${Math.abs(e.clientX - k.x)}px`, height: `${Math.abs(e.clientY - k.y)}px` });
     } else if (mov.current) levaMov(mov.current, e.clientX, e.clientY, mov.current.presa || e.shiftKey);
     else if (trena.current) { const p = s.ponto(e.clientX, e.clientY)?.p; if (p) { s.linha(V3(trena.current), p, 0x7c3aed); mostra(emMm(p.distanceTo(V3(trena.current)) * 1000)); } }
+  };
+  /** Ferramentas que precisam de um ponto certo mostram as bolinhas; ao girar a vista elas somem. */
+  const bolas = (e: React.PointerEvent) => {
+    const s = palco.current;
+    if (!s) return;
+    if (s.mexendo || !['medir', 'retangulo', 'linha', 'empurrar', 'mover'].includes(ferr) || (trava && ferr !== 'medir') || mov.current) s.semBolinhas();
+    else s.bolinhas(e.clientX, e.clientY, des.onde);
   };
   const solta = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
@@ -580,7 +588,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
 
         <div className="p3-palco" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
           onDrop={(e) => { e.preventDefault(); const x = prontos.find((q) => q.k === e.dataTransfer.getData('text/x-p3')); if (x) colocar(x, palco.current?.chao(e.clientX, e.clientY)); }}>
-          <div ref={host} className={`p3-tela f-${ferr}`} onPointerDown={(e) => (e.pointerType === 'touch' ? toca(e) : desce(e))} onPointerMove={(e) => (e.pointerType === 'touch' ? arrasta(e) : move(e))}
+          <div ref={host} className="p3-tela" style={{ cursor: cursorDe(ferr, ferr === 'pintar' ? acab(balde)?.cor : undefined) }} onPointerLeave={() => palco.current?.semBolinhas()} onPointerDown={(e) => (e.pointerType === 'touch' ? toca(e) : desce(e))} onPointerMove={(e) => (e.pointerType === 'touch' ? arrasta(e) : (move(e), bolas(e)))}
             onPointerUp={(e) => (e.pointerType === 'touch' ? larga() : solta(e))} onPointerCancel={(e) => (e.pointerType === 'touch' ? larga() : cancela())} onDoubleClick={abre} />
           <div ref={laco} className="p3-laco" hidden />
           {!fone && <Barra ferr={ferr} usar={usar} trava={!!trava} enquadrar={() => palco.current?.enquadrar()} ajuda={() => setAjuda(true)} />}

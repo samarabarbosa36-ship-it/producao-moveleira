@@ -5,6 +5,7 @@ import { criarVista, type FerramentaVista } from './camera';
 import { type Mat3D, matDa, matsDe, type Modulo3D, modulo, paredes, type Peca3D, type Ponto, type Projeto3D, quadroDe, quadroRodape, ROD0, type RodCfg, rodapes, type Sala } from '../../../api/src/design3d/engine';
 import { type Bloco3D } from '../../../api/src/design3d/formas';
 import { acab, chaveAcab, tintaDe, uvReal } from './texturas';
+import { bolinhas, grudar, type Grude, type Ima, retas } from './cantos';
 
 /** O desenho em 3D do projeto (metros). Planta x = X, planta y = Z, altura = Y. Cada peça é a mesma que vai para o corte. */
 
@@ -379,28 +380,37 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
   const marcarBloco = () => {
     if (marcaB) { marcaB.removeFromParent(); marcaB.geometry.dispose(); (marcaB.material as THREE.Material).dispose(); marcaB = null; }
     const m = ensaio ?? (blocoSel ? blocos.get(blocoSel) : null);
-    if (m) { marcaB = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x2563eb, depthTest: false })); marcaB.renderOrder = 9; m.add(marcaB); }
+    if (m) { marcaB = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x2563eb, depthTest: false })); marcaB.renderOrder = 9; marcaB.name = 'marca'; m.add(marcaB); }
     sujo = true;
   };
-  /** Canto de peça, pedra ou parede perto do mouse que não está escondido atrás de outra coisa. */
-  const cantoPerto = (cx: number, cy: number, dist = 12): THREE.Vector3 | null => {
-    const perto: { v: THREE.Vector3; q: number }[] = [], v = new THREE.Vector3(), vistos = new Set<string>();
-    const olha = (o: THREE.Object3D) => o.traverseVisible((x) => {
-      const m = x as THREE.Mesh, at = m.isMesh ? m.geometry.getAttribute('position') : null;
-      if (at) for (let i = 0; i < at.count; i++) {
-        v.fromBufferAttribute(at, i).applyMatrix4(m.matrixWorld);
-        const t = naTela(v), q = Math.hypot(t.x - cx, t.y - cy);
-        if (t.atras || q > dist) continue;
-        const k = [v.x, v.y, v.z].map((n) => Math.round(n * 1000)).join();
-        if (!vistos.has(k)) { vistos.add(k); perto.push({ v: v.clone(), q }); }
-      }
-    });
-    for (const o of [...mods.values(), ...blocos.values(), ...(sala?.children.filter((c) => c.visible) ?? [])]) if (o.visible) olha(o);
-    perto.sort((a, b) => a.q - b.q);
-    for (const c of perto.slice(0, 4)) { const t = naTela(c.v), h = bater(t.x, t.y); if (!h || h.distance > cam.position.distanceTo(c.v) - 0.004) return c.v; }
-    return null;
+  // Linhas e cantos do desenho, guardados até alguma coisa mudar de lugar.
+  let linhasG: ReturnType<typeof retas> | null = null, fortes = new Map<string, THREE.Vector3[]>();
+  const medidas = new Map<string, Modulo3D>();
+  const mudou = () => { linhasG = null; sujo = true; };
+  const linhas = () => {
+    if (!linhasG) {
+      linhasG = [...retas([...mods.values(), ...blocos.values(), ...(rods ? [rods] : [])], false), ...retas(sala ? [...sala.children] : [], true)];
+      fortes = new Map([...mods].map(([id, g]) => {
+        const m = medidas.get(id)!;
+        g.updateMatrixWorld(true);
+        return [id, [0, m.l].flatMap((x) => [m.rodape, m.rodape + m.a].flatMap((y) => [0, m.p].map((z) => new THREE.Vector3(x / 1000, y / 1000, z / 1000).applyMatrix4(g.matrixWorld))))];
+      }));
+    }
+    return linhasG;
   };
-  const semCopias = () => { for (const g of copias.values()) cena.remove(g); copias.clear(); sujo = true; }; // usam as mesmas formas dos originais
+  const aparece = (p: THREE.Vector3) => { const t = naTela(p), h = bater(t.x, t.y); return !t.atras && (!h || h.distance > cam.position.distanceTo(p) - 0.006); };
+  const ima = (cx: number, cy: number): Grude | null => { const l = linhas(); return grudar(cx, cy, cam, r.domElement.getBoundingClientRect(), l, [...fortes].flatMap(([id, v]) => (mods.get(id)?.visible ? v : [])), aparece); };
+  const bolas = bolinhas(cena, el, r.getPixelRatio());
+  let cantosK = '';
+  /** Cantos do que está embaixo do mouse. */
+  const cantosDe = (o: THREE.Object3D | undefined): THREE.Vector3[] => {
+    if (!o) return [];
+    let dono: THREE.Object3D = o;
+    while (dono.parent && dono.parent !== cena && dono.parent !== sala) dono = dono.parent;
+    const mod = o.userData.mod as string | undefined, l = mod && fortes.get(mod) ? fortes.get(mod)! : [...new Map(linhas().filter((q) => q.dono === dono).flatMap((q) => [q.a, q.b]).map((v) => [[v.x, v.y, v.z].map((n) => Math.round(n * 1000)).join(), v])).values()];
+    return l.slice(0, 80).filter(aparece);
+  };
+  const semCopias = () => { for (const g of copias.values()) cena.remove(g); copias.clear(); mudou(); }; // usam as mesmas formas dos originais
 
   return {
     cam, ctl, mexeu, enquadrar,
@@ -444,6 +454,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
           chaves.set(m.id, k);
         }
         lugar(g, m, d.sala);
+        medidas.set(m.id, m);
         if (v.so && v.so !== m.id) g.visible = false; // separar as peças de um módulo: os outros saem da frente
       }
       for (const [id, g] of [...mods]) if (!ids.has(id)) { cena.remove(g); soltar(g); mods.delete(id); chaves.delete(id); }
@@ -470,13 +481,14 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
       }
       for (const [id, m] of [...blocos]) if (!bs.has(id)) { cena.remove(m); soltar(m); blocos.delete(id); blocoK.delete(id); }
       if (ensaio) { cena.remove(ensaio); soltar(ensaio); ensaio = null; }
+      mudou();
       marcarBloco();
       marcar();
     },
     /** Move na tela enquanto arrasta (sem gravar). */
-    mover(id: string, p: Onde, s: Sala) { const g = copias.get(id) ?? mods.get(id); if (g) { lugar(g, p, s); if (rods && !copias.has(id)) rods.visible = false; sujo = true; } },
+    mover(id: string, p: Onde, s: Sala) { const g = copias.get(id) ?? mods.get(id); if (g) { lugar(g, p, s); if (rods && !copias.has(id)) rods.visible = false; mudou(); } },
     /** Desistiu de mover: o rodapé, que some enquanto o balcão anda, volta. */
-    parou() { if (rods) rods.visible = true; sujo = true; },
+    parou() { if (rods) rods.visible = true; mudou(); },
     /** Mostra cópias que andam com o mouse enquanto os originais ficam parados (lista vazia = tira). */
     copiar(ids: string[]) {
       semCopias();
@@ -490,8 +502,8 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
     },
     /** Ponto exato embaixo do mouse; perto de um canto de peça, gruda no canto. */
     ponto(cx: number, cy: number): { p: THREE.Vector3; canto: boolean } | null {
-      const canto = cantoPerto(cx, cy), h = canto ? null : bater(cx, cy);
-      return canto ? { p: canto, canto: true } : h ? { p: h.point.clone(), canto: false } : null;
+      const g = ima(cx, cy), h = g ? null : bater(cx, cy);
+      return g ? { p: g.p, canto: g.ima !== 'beira' } : h ? { p: h.point.clone(), canto: false } : null;
     },
     /** Módulos na caixa de seleção: "dentro" = só os inteiros; senão, todos os que ela toca. */
     naCaixa(x0: number, y0: number, x1: number, y1: number, dentro: boolean): string[] {
@@ -515,12 +527,21 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
     },
     /** Tudo o que está embaixo do mouse: o ponto (grudado no canto, se tiver um perto), a face e de quem ela é. */
     mira(cx: number, cy: number) {
-      const h = bater(cx, cy), canto = cantoPerto(cx, cy);
-      if (!h && !canto) return null;
+      const h = bater(cx, cy), g = ima(cx, cy);
+      if (!h && !g) return null;
       const u = h?.object.userData ?? {}, n = h?.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : null;
       const dir = u.mod && h ? new THREE.Vector3(1, 0, 0).transformDirection((mods.get(u.mod) ?? h.object).matrixWorld) : null;
-      return { p: canto ?? h!.point.clone(), canto: !!canto, bate: h?.point.clone() ?? null, n, mod: u.mod as string | undefined, bloco: u.bloco as string | undefined, parede: h?.object.parent?.userData.parede as number | undefined, chao: h?.object.name === 'chao', dir };
+      return { p: g?.p ?? h!.point.clone(), ima: (g?.ima ?? 'face') as Ima, canto: !!g && g.ima !== 'beira', bate: h?.point.clone() ?? null, n, mod: u.mod as string | undefined, bloco: u.bloco as string | undefined, parede: h?.object.parent?.userData.parede as number | undefined, chao: h?.object.name === 'chao', dir };
     },
+    /** Bolinhas: nos cantos do que está embaixo do mouse e onde o clique vai cair ("em" = o ponto já calculado pela ferramenta). */
+    bolinhas(cx: number, cy: number, em?: Grude | null) {
+      const h = bater(cx, cy), g = em ?? ima(cx, cy) ?? (h ? { p: h.point.clone(), ima: 'face' as Ima } : null), b = r.domElement.getBoundingClientRect();
+      const dono = h?.object.userData.mod ?? h?.object.uuid, k = [dono, ...cam.position.toArray().map((v) => v.toFixed(3)), ...cam.quaternion.toArray().map((v) => v.toFixed(3)), linhasG ? 1 : 0].join();
+      if (k !== cantosK) { linhas(); bolas.cantos(cantosDe(h?.object)); cantosK = k; }
+      bolas.alvo(g, cx - b.left, cy - b.top);
+      sujo = true;
+    },
+    semBolinhas() { if (!cantosK) return; cantosK = ''; bolas.cantos([]); bolas.alvo(null); sujo = true; },
     raio: (cx: number, cy: number) => raio(cx, cy).ray, naTela,
     /** Mostra a forma como está ficando, no lugar da que tem o mesmo id (null = volta ao normal). */
     ensaiar(b: Bloco3D | null, copia = false) {
@@ -595,6 +616,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
       sujo = true;
     },
     fim() {
+      bolas.fim();
       cancelAnimationFrame(raf); ro.disconnect(); ctl.dispose(); vista?.fim(); semCopias();
       r.domElement.removeEventListener('pointerdown', quem);
       mods.forEach(soltar); blocos.forEach(soltar);

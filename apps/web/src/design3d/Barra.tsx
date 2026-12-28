@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode, SVGProps } from 'react';
 import { Modal } from '../ui';
 
 /** Ferramentas do editor, com as mesmas teclas do SketchUp. */
@@ -31,6 +31,21 @@ const BOTOES: [Ferramenta, string, string, ReactNode][] = [
   ['mao', 'Mão', 'H', <path key="a" d="M7 12V6.5a1.5 1.5 0 013 0V11V4.5a1.5 1.5 0 013 0V11V5.5a1.5 1.5 0 013 0V12V8.5a1.5 1.5 0 013 0V15c0 4-2.5 6-6 6-3 0-4.5-1.5-6-4l-2.5-4c-.6-1 .9-2.2 1.9-1.200z" />],
   ['zoom', 'Zoom', 'Z', <path key="a" d="M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L21 21M10.5 8v5M8 10.5h5" />],
 ];
+/** Mouse com o desenho da ferramenta: a cruz marca o ponto certo do clique. */
+const CENTRO: Ferramenta[] = ['mover', 'girar', 'mao'];
+const guardados = new Map<string, string>();
+export function cursorDe(f: Ferramenta, tinta?: string): string {
+  if (f === 'selecionar') return 'default';
+  const k = f + (tinta ?? '');
+  if (!guardados.has(k)) {
+    const d = (BOTOES.find(([b]) => b === f)![3] as ReactElement<SVGProps<SVGPathElement>>).props.d!, meio = CENTRO.includes(f), cruz = 'M9 1v5M9 12v5M1 9h5M12 9h5';
+    const camada = (cor: string, w: number, fundo: string) => `<g fill="none" stroke="${cor}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${meio ? '' : `<path d="${cruz}"/>`}<path transform="${meio ? 'translate(4 4)' : 'translate(13 13) scale(.86)'}" fill="${fundo}" d="${d}"/></g>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34">${camada('#fff', 5, 'none')}${camada('#111', 1.9, f === 'pintar' ? tinta ?? '#fff' : f === 'apagar' || f === 'retangulo' || f === 'linha' ? '#fff' : 'none')}</svg>`;
+    const p = meio ? 16 : 9;
+    guardados.set(k, `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${p} ${p}, crosshair`);
+  }
+  return guardados.get(k)!;
+}
 export function Barra({ ferr, usar, trava, enquadrar, ajuda }: { ferr: Ferramenta; usar: (f: Ferramenta) => void; trava: boolean; enquadrar: () => void; ajuda: () => void }) {
   return (
     <div className="p3-barra" role="toolbar" aria-label="Ferramentas">

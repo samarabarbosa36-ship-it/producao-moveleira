@@ -413,7 +413,8 @@ export function CardTile({ c, done, maxDays, daysBefore, canValues, draggable, d
 /** Visão por pessoa: o que cada projetista e vendedor tem nas mãos agora. */
 function People({ data, cards, onOpen }: { data: BoardData; cards: CardSummary[]; onOpen: (id: string) => void }) {
   const colName = new Map(data.columns.map((c) => [c.id, c]));
-  const active = cards.filter((c) => !colName.get(c.columnId)?.done);
+  // Só cartões de colunas que estão no quadro (cartão de coluna que não veio quebrava a tela inteira).
+  const active = cards.filter((c) => { const col = colName.get(c.columnId); return !!col && !col.done; });
   const order = new Map(data.columns.map((c, i) => [c.id, i]));
   const people = data.team
     .map((p) => {
@@ -448,7 +449,7 @@ function People({ data, cards, onOpen }: { data: BoardData; cards: CardSummary[]
         <section className="person-col">
           <header><span className="avatar" style={{ width: 30, height: 30 }}>?</span><div><strong>Sem responsável</strong><div className="muted small">Cartões sem projetista, vendedor ou dono da etapa</div></div><span className="col-count">{nobody.length}</span></header>
           <div className="board-list">
-            {nobody.map((c) => <CardTile key={c.id} c={c} done={false} canValues={data.canValues} onClick={() => onOpen(c.id)} columnName={colName.get(c.columnId)!.name} />)}
+            {nobody.map((c) => <CardTile key={c.id} c={c} done={false} canValues={data.canValues} onClick={() => onOpen(c.id)} columnName={colName.get(c.columnId)?.name} />)}
           </div>
         </section>
       )}

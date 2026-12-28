@@ -6,8 +6,8 @@ export type Ferramenta = 'selecionar' | 'mover' | 'apagar' | 'medir' | 'girar' |
 export const TECLA: Record<string, Ferramenta> = { ' ': 'selecionar', m: 'mover', e: 'apagar', t: 'medir', o: 'girar', h: 'mao', z: 'zoom' };
 export const DICA: Record<Ferramenta, string> = {
   selecionar: 'Clique para escolher. Arraste para a direita: só os inteiros. Para a esquerda: tudo que tocar. Shift ou Ctrl: escolhe mais.',
-  mover: 'Clique no balcão, leve e clique de novo. Digite a medida e aperte Enter. Ctrl faz cópia. Esc cancela.',
-  apagar: 'Clique no balcão para apagar.',
+  mover: 'Clique no módulo, leve e clique de novo. Digite a medida e aperte Enter. Ctrl faz cópia. Esc cancela.',
+  apagar: 'Clique no módulo para apagar.',
   medir: 'Clique num ponto e depois no outro.',
   girar: 'Arraste para girar. Com Shift, arrasta a vista. Dois cliques: põe o ponto no meio.',
   mao: 'Arraste para levar a vista.',
@@ -35,8 +35,8 @@ export function Barra({ ferr, usar, trava, enquadrar, ajuda }: { ferr: Ferrament
 const LISTA: [string, [string, string][]][] = [
   ['Mouse', [['Apertar a roda e arrastar', 'girar a vista'], ['Shift + roda apertada', 'arrastar a vista'], ['Rolar a roda', 'zoom para onde o mouse aponta'], ['Dois cliques na roda', 'põe o ponto no meio da tela']]],
   ['Ferramentas', [['Espaço', 'escolher'], ['M', 'mover'], ['E', 'apagar'], ['T', 'medir'], ['O', 'girar'], ['H', 'mão'], ['Z', 'zoom'], ['Shift + Z', 'ver tudo']]],
-  ['Movendo um balcão', [['Digitar 350 e Enter', 'anda 350 mm (também aceita 35cm e 0,35m)'], ['Ctrl', 'faz cópia'], ['3x e Enter, depois da cópia', '3 cópias seguidas'], ['/3 e Enter, depois da cópia', 'divide o espaço em 3'], ['Shift ou setas', 'fica preso na mesma parede'], ['Esc', 'cancela']]],
-  ['Escolher', [['Dois cliques no balcão', 'abre as peças dele'], ['Arrastar para a direita', 'só os que ficaram inteiros na caixa'], ['Arrastar para a esquerda', 'todos os que a caixa tocar'], ['Ctrl + clique', 'soma'], ['Shift + clique', 'soma ou tira'], ['Ctrl + A', 'todos']]],
+  ['Movendo um módulo', [['Levar para longe da parede', 'solta o módulo (ilha); perto da parede, encosta'], ['Digitar 350 e Enter', 'anda 350 mm (também aceita 35cm e 0,35m)'], ['Ctrl', 'faz cópia'], ['3x e Enter, depois da cópia', '3 cópias seguidas'], ['/3 e Enter, depois da cópia', 'divide o espaço em 3'], ['Shift ou setas', 'fica preso na mesma parede ou direção'], ['Esc', 'cancela']]],
+  ['Escolher', [['Dois cliques no módulo', 'abre as peças dele'], ['Arrastar para a direita', 'só os que ficaram inteiros na caixa'], ['Arrastar para a esquerda', 'todos os que a caixa tocar'], ['Ctrl + clique', 'soma'], ['Shift + clique', 'soma ou tira'], ['Ctrl + A', 'todos']]],
   ['Editar', [['Ctrl + Z / Ctrl + Y', 'desfazer / refazer'], ['Ctrl + C / Ctrl + V', 'copiar / colar'], ['Delete', 'apagar'], ['Ctrl + S', 'salvar']]],
 ];
 export function Ajuda({ onClose }: { onClose: () => void }) {

@@ -24,11 +24,12 @@ export default function Visor3D() {
 }
 function Dentro({ v, n, peca }: { v: V; n: number; peca: string }) {
   const m = v.data.mods.find((x) => x.n === n);
-  const [ref, setRef] = useState(peca.startsWith(`${n}P`) ? peca.slice(String(n).length) : '');
   const [tudo, setTudo] = useState(!m), [explodir, setExplodir] = useState(false), [aberto, setAberto] = useState(false);
   // Só o módulo da peça, ou o ambiente todo.
   const d = useMemo(() => (tudo || !m ? v.data : { ...v.data, mods: [m] }), [v, m, tudo]);
   const calc = useCalc(v.data, v.mats);
+  // A etiqueta traz o número da peça (P7); por dentro cada peça tem um nome fixo.
+  const [ref, setRef] = useState(() => calc.find((r) => r.m === m)?.pecas.find((p) => `${n}${p.ref}` === peca)?.k ?? '');
   const host = useRef<HTMLDivElement>(null), palco = useRef<Palco | null>(null), clique = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => { const s = criarPalco(host.current!); palco.current = s; return () => { s.fim(); palco.current = null; }; }, []);
   useEffect(() => { palco.current?.mostrar(d, v.mats, { aberto, explodir: explodir ? 0.35 : 0, puxador: !!v.data.ferr.puxador }).then(() => { palco.current?.destacar(m && ref ? [{ mod: m.id, ref }] : []); }); }, [d, aberto, explodir]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -46,7 +47,7 @@ function Dentro({ v, n, peca }: { v: V; n: number; peca: string }) {
           {m && <button className={tudo ? 'on' : ''} onClick={() => setTudo(!tudo)}>🏠 {tudo ? 'Só o módulo' : 'Ambiente'}</button>}
         </div>
       </div>
-      {m && ref && <div className="p3v-peca"><DetalhePeca calc={calc} mod={m.id} peca={ref} /></div>}
+      {m && ref && <div className="p3v-peca"><DetalhePeca calc={calc} mats={v.mats} mod={m.id} peca={ref} /></div>}
     </>
   );
 }

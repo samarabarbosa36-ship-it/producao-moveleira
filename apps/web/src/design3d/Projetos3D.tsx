@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, fmtDate } from '../api';
 import { ApprovalBadge } from '../approvals/common';
+import { useAuth } from '../auth';
 import { useLoad, usePhone } from '../hooks';
 import { ErrorBox, Loading, Modal } from '../ui';
 import { AbrirProjeto3D } from './AbrirProjeto3D';
@@ -10,7 +11,7 @@ import './design3d.css';
 type Linha = { id: string; code: string; name: string; client: string | null; updatedAt: string; updatedBy: { name: string } | null; modules: number; rev: number; sentRev: number | null; project: { id: string; code: string; approval: string | null; lots: number } | null };
 /** Projetos 3D feitos aqui no sistema. */
 export default function Projetos3D() {
-  const nav = useNavigate(), fone = usePhone();
+  const nav = useNavigate(), fone = usePhone(), { can } = useAuth();
   const { data, error, loading, reload } = useLoad(() => api.get<Linha[]>('/projetos-3d'), []);
   const [q, setQ] = useState('');
   const [novo, setNovo] = useState<{ name: string; client: string; copyOf?: Linha } | null>(null);
@@ -38,7 +39,8 @@ export default function Projetos3D() {
     <>
       <div className="page-head">
         <div><h1>Projeto 3D</h1><p className="muted">Desenhe o ambiente e os balcões aqui mesmo. As peças, fitas e furos saem prontas para a aprovação e o lote, sem passar pelo Dinabox.</p></div>
-        <button className="primary" onClick={() => setNovo({ name: '', client: '' })}>➕ Novo projeto 3D</button>
+        <div className="p3-linha">{can('design3d.setup') && <Link to="/projetos-3d/padroes" className="btn">⚙ Padrões e biblioteca</Link>}
+          <button className="primary" onClick={() => setNovo({ name: '', client: '' })}>➕ Novo projeto 3D</button></div>
       </div>
       <ErrorBox error={error} />
       <Loading show={loading && !data} />

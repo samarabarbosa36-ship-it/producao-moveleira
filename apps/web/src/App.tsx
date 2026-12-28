@@ -81,6 +81,7 @@ const DinaboxProjects = lazyPage(() => import('./dinabox/DinaboxProjects'));
 const DinaboxProject = lazyPage(() => import('./dinabox/DinaboxProject'));
 const Projetos3D = lazyPage(() => import('./design3d/Projetos3D'));
 const Editor3D = lazyPage(() => import('./design3d/Editor3D'));
+const Padroes3D = lazyPage(() => import('./design3d/Padroes'));
 const Visor3D = lazyPage(() => import('./design3d/Visor3D'));
 const DinaboxNeeds = lazyPage(() => import('./dinabox/DinaboxNeeds'));
 const DinaboxSettings = lazyPage(() => import('./dinabox/DinaboxSettings'));
@@ -310,7 +311,7 @@ export default function App() {
   // QR da peça do Projeto 3D: só o desenho, sem o menu.
   if (loc.pathname === '/m3d') return <Suspense fallback={<PageLoading />}><Visor3D /></Suspense>;
   // Projeto 3D: numa guia só dele, usando a tela toda, sem o menu.
-  if (me.role !== 'MONTADOR' && loc.pathname.startsWith('/projetos-3d/') && can('dinabox.import')) return <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}><Routes><Route path="/projetos-3d/:id" element={<Editor3D />} /></Routes></Suspense></PageBoundary>;
+  if (me.role !== 'MONTADOR' && loc.pathname.startsWith('/projetos-3d/') && can('dinabox.import')) return <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}><Routes>{can('design3d.setup') && <Route path="/projetos-3d/padroes" element={<Padroes3D />} />}<Route path="/projetos-3d/:id" element={<Editor3D />} /></Routes></Suspense></PageBoundary>;
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.
   if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <Suspense fallback={<PageLoading />}><MobileApp /><DailyRating /></Suspense>;
 

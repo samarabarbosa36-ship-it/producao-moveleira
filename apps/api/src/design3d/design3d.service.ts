@@ -3,10 +3,14 @@ import { Prisma } from '@prisma/client';
 import { AuditService } from '../common/audit.service';
 import { PrismaService } from '../common/prisma.service';
 import { DinaboxService } from '../dinabox/dinabox.service';
-import { limpar, Mat3D, paraDinabox, Prod3D, Projeto3D, resolver } from './engine';
+import { limpar, limparModulo, limparPadroes, Padroes3D, Mat3D, Modulo3D, paraDinabox, Prod3D, Projeto3D, resolver } from './engine';
 
 /** Código do projeto na produção. Sem traço: o QR da peça separa projeto, módulo e peça por traço. */
 export const codigo3D = (n: number) => `3D${String(n).padStart(4, '0')}`;
+
+/** Módulo da empresa, guardado na biblioteca do Projeto 3D com a montagem inteira (peças, furos e fitas). */
+export type Modelo3D = { id: string; grupo: string; m: Omit<Modulo3D, 'id' | 'n' | 'parede' | 's'>; por: string | null; em: string };
+const MODELOS = 'design3d.modelos', PADROES = 'design3d.padroes';
 
 /** Projetos 3D feitos no próprio sistema: guarda o desenho e, quando pedido, gera as peças para a produção. */
 @Injectable()
@@ -27,6 +31,61 @@ export class Design3DService {
       })),
       prods: ps,
     };
+  }
+
+  /** Padrões da empresa: como os módulos novos nascem e as regras de furos, folgas e gavetas. */
+  async padroes(): Promise<{ rev: number; p: Padroes3D }> {
+    const v = (await this.prisma.appSetting.findUnique({ where: { key: PADROES } }))?.value as { rev?: number; p?: unknown } | undefined;
+    return { rev: v?.rev ?? 0, p: limparPadroes(v?.p) };
+  }
+  async savePadroes(rev: number, p: unknown, userId: string) {
+    const novo = limparPadroes(p);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${PADROES}))`;
+      const v = (await tx.appSetting.findUnique({ where: { key: PADROES } }))?.value as { rev?: number } | undefined;
+      if ((v?.rev ?? 0) !== rev) throw new ConflictException('Outra pessoa mudou os padrões depois que você abriu. Recarregue a página para ver.');
+      const value = { rev: rev + 1, p: novo } as unknown as Prisma.InputJsonValue;
+      await tx.appSetting.upsert({ where: { key: PADROES }, create: { key: PADROES, value }, update: { value } });
+    });
+    await this.audit.log({ userId, action: 'mudar-padroes-3d', entity: 'design3d', entityId: PADROES, details: novo as unknown as Record<string, unknown> });
+    return { rev: rev + 1, p: novo };
+  }
+
+  /** Biblioteca de módulos da empresa. */
+  async modelos(db: Prisma.TransactionClient = this.prisma): Promise<Modelo3D[]> {
+    const v = (await db.appSetting.findUnique({ where: { key: MODELOS } }))?.value as unknown as Modelo3D[] | undefined;
+    return Array.isArray(v) ? v : [];
+  }
+  /** Um de cada vez, para duas pessoas salvando juntas não perderem nada. */
+  private mudarModelos<T>(f: (l: Modelo3D[]) => { l: Modelo3D[]; r: T }): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${MODELOS}))`;
+      const { l, r } = f(await this.modelos(tx)), value = l as unknown as Prisma.InputJsonValue;
+      await tx.appSetting.upsert({ where: { key: MODELOS }, create: { key: MODELOS, value }, update: { value } });
+      return r;
+    });
+  }
+  /** Salva um módulo na biblioteca; com id, troca o que já existe. */
+  async saveModelo(b: { id: string | null; nome: string; grupo: string | null; m: unknown }, userId: string) {
+    const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+    // Sem lugar e sem a cor: quem define a cor é o projeto.
+    const { id: _i, n: _n, parede: _p, s: _s, matCaixa: _c, matFrente: _f, ...m } = limparModulo(b.m);
+    m.nome = b.nome.slice(0, 60);
+    const x: Modelo3D = { id: b.id ?? Math.random().toString(36).slice(2, 12), grupo: b.grupo || 'Meus módulos', m, por: me?.name ?? null, em: new Date().toISOString() };
+    await this.mudarModelos((l) => {
+      if (b.id && !l.some((o) => o.id === b.id)) throw new NotFoundException('Este módulo não está mais na biblioteca.');
+      if (!b.id && l.length >= 500) throw new BadRequestException('A biblioteca chegou no limite de 500 módulos. Apague os que não usa.');
+      if (l.some((o) => o.id !== x.id && o.m.nome.toLowerCase() === m.nome.toLowerCase() && o.grupo.toLowerCase() === x.grupo.toLowerCase())) throw new ConflictException(`Já existe um módulo "${m.nome}" em "${x.grupo}". Use outro nome ou troque o que existe.`);
+      return { l: b.id ? l.map((o) => (o.id === b.id ? x : o)) : [...l, x], r: null };
+    });
+    await this.audit.log({ userId, action: b.id ? 'trocar-modulo-biblioteca-3d' : 'criar-modulo-biblioteca-3d', entity: 'design3d', entityId: x.id, details: { nome: m.nome, grupo: x.grupo } });
+    return this.modelos();
+  }
+  async removeModelo(id: string, userId: string) {
+    const x = await this.mudarModelos((l) => ({ l: l.filter((o) => o.id !== id), r: l.find((o) => o.id === id) }));
+    if (!x) throw new NotFoundException('Este módulo não está mais na biblioteca.');
+    await this.audit.log({ userId, action: 'excluir-modulo-biblioteca-3d', entity: 'design3d', entityId: id, details: { nome: x.m.nome, grupo: x.grupo } });
+    return this.modelos();
   }
 
   async list() {
@@ -53,7 +112,10 @@ export class Design3DService {
 
   async create(name: string, client: string | null, copyOf: string | null, userId: string) {
     const src = copyOf ? await this.must(copyOf) : null;
-    const r = await this.prisma.design3D.create({ data: { name, client, data: limpar(src?.data) as unknown as Prisma.InputJsonValue, createdById: userId, updatedById: userId } });
+    const data = limpar(src?.data);
+    // Projeto novo leva uma cópia dos padrões de hoje; mudar o padrão depois não mexe nele.
+    if (!src) { const { p } = await this.padroes(); Object.assign(data, { regras: p.regras, mats: p.mats, ferr: p.ferr }); }
+    const r = await this.prisma.design3D.create({ data: { name, client, data: data as unknown as Prisma.InputJsonValue, createdById: userId, updatedById: userId } });
     await this.audit.log({ userId, action: 'criar-projeto-3d', entity: 'design3d', entityId: r.id, details: { codigo: codigo3D(r.number), nome: name, ...(src ? { copiaDe: codigo3D(src.number) } : {}) } });
     return { id: r.id };
   }
@@ -103,12 +165,13 @@ export class Design3DService {
     const lock = await this.locked(r.projectId);
     if (lock) throw new BadRequestException(lock);
     const data = limpar(r.data);
-    if (!data.mods.length) throw new BadRequestException('Coloque pelo menos um balcão no projeto.');
+    if (!data.mods.length) throw new BadRequestException('Coloque pelo menos um módulo no projeto.');
     const { mats, prods } = await this.base();
     // As peças são recalculadas aqui, com o cadastro de agora: nada do que a tela calculou é usado.
     const erros = resolver(data, mats).flatMap((x) => x.avisos.filter((a) => a.nivel === 'erro').map((a) => `M${x.m.n}: ${a.txt}`));
     if (erros.length) throw new BadRequestException(`Corrija antes de mandar para a produção. ${erros.slice(0, 5).join(' ')}`);
     const me = await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+    if (!resolver(data, mats).some((x) => x.pecas.length)) throw new BadRequestException('Este projeto não tem nenhuma peça de chapa para cortar.');
     const raw = paraDinabox(data, mats, prods, { codigo: codigo3D(r.number), nome: r.name, cliente: r.client, autor: me?.name ?? '', versao: r.rev, visor: `${origin}/m3d`, designId: r.id });
     const s = await this.dinabox.saveProject(raw, '3d', userId);
     await this.prisma.design3D.update({ where: { id }, data: { projectId: s.projectId, sentRev: r.rev, sentAt: new Date() } });

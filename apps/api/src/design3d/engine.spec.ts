@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { areaDe, encaixa, ladoCerto, limpar, Mat3D, medirParede, novoModulo, paraDinabox, paredes, pecasDe, pegada, Projeto3D, reencaixar, resolver, vaoLivre, VAZIO } from './engine';
+import { areaDe, limparPadroes, PADROES0, REGRAS0, ROD0, vestir, encaixa, ladoCerto, limpar, Mat3D, medirParede, novoModulo, paraDinabox, paredes, pecasDe, pegada, Projeto3D, reencaixar, resolver, rodapes, SOLTO, vaoLivre, VAZIO } from './engine';
 
 /**
  * Balcões que a fábrica já cortou (projetados no Dinabox, CSV do Speedy). O nosso gerador tem que dar as mesmas peças:
@@ -57,9 +57,187 @@ describe('Projeto 3D: peças iguais às dos balcões já cortados', () => {
   });
 });
 
+/**
+ * Projeto ÁREA GOURMET que a fábrica mandou de exemplo (lote 60) e um armário fechado do lote 47: aéreo com fundo no rasgo,
+ * nicho com divisória, corrediça invisível, porta provençal, prateleira parafusada e porta que passa para baixo.
+ */
+const outros: Record<string, Real[]> = JSON.parse(readFileSync(join(__dirname, '../../test/fixtures/design3d/modulos-reais.json'), 'utf8'));
+const TROCA: [RegExp, string][] = [[/^Peca p\/ Provencal/, 'Tampa'], [/^(Porta (Esq|Dir)\.).*/, '$1']];
+const real2 = (k: string, so: RegExp, fita = true) => normal(outros[k]).map((p) => ({ ...p, nome: TROCA.reduce((n, [a, b]) => n.replace(a, b), p.nome) })).filter((p) => so.test(p.nome))
+  .map((p) => linha(nomeBase(p.nome), p.c, p.l, p.e, ['left', 'right', 'top', 'bottom'].map((q) => fita && !!p.fita[q as 'left']), [...p.A, ...p.B, ...p.C, ...p.D])).sort();
+const nosso2 = (m: ReturnType<typeof novoModulo>, so: RegExp, fita = true) => pecasDe(m, 15, 15).pecas.filter((p) => so.test(p.nome))
+  .map((p) => linha(p.nome, p.c, p.l, p.e, [p.fita.left, p.fita.right, p.fita.top, p.fita.bottom].map((x) => fita && x), [...p.A, ...p.B, ...p.C, ...p.D])).sort();
+const compara = (m: ReturnType<typeof novoModulo>, k: string, so: RegExp, fita = true) => { const r = real2(k, so, fita); expect(r.length).toBeGreaterThan(0); expect(nosso2(m, so, fita)).toEqual(r); };
+const gourmet = { travTras: false, p: 560, provencal: true, dobPonta: 80 };
+describe('Projeto 3D: peças iguais às do projeto ÁREA GOURMET', () => {
+  it('M105: balcão de duas portas provençais', () => {
+    const m = novoModulo('portas', 105, { l: 1000, a: 740, folgaTopo: 15, ...gourmet });
+    compara(m, 'lote60-M105', /^(Base|Lateral|Travessa|Prateleira|Porta)/);
+    const mold = pecasDe(m, 15, 15).pecas.filter((p) => p.grupo === 'moldura');
+    expect(mold).toHaveLength(2);
+    expect(mold[0]).toMatchObject({ c: 722, l: 495.5, e: 6, A: [{ t: 'C1', x: 4.3, y: 67.9, z: 0.62, d: 0.6, steps: [{ x: 4.3, y: 67.9 }, { x: 45.25, y: 67.9 }, { x: 45.25, y: 4.3 }, { x: 4.3, y: 4.3 }, { x: 4.3, y: 67.9 }] }] });
+  });
+  it('M118: aéreo com fundo no rasgo e prateleira parafusada', () => {
+    const m = novoModulo('aereo', 118, { l: 953.3, a: 570, p: 370, pratFixa: true, provencal: true, dobPonta: 80 });
+    compara(m, 'lote60-M118', /^(Base|Topo|Lateral|Fundo|Prateleira)/);
+    compara(m, 'lote60-M118', /^Porta/, false); // lá uma porta saiu com fita e a outra sem
+  });
+  it('M132: nicho com divisória fora do meio', () => {
+    compara(novoModulo('aereo', 132, { l: 1430, a: 405, p: 350, portas: 0, prateleiras: 0, divs: 1, aj: { div1: { anda: [322.5 - 715, 0, 0] } } }), 'lote60-M132', /./);
+  });
+  it('M107 e M31: gavetas com corrediça invisível', () => {
+    const m107 = novoModulo('gavetas', 107, { l: 435, a: 740, gavetas: 4, corr: 'invisivel', travFrente: 'pe', folgaTopo: 18, folgaGaveta: 57.5, ...gourmet, aj: { travF: { sem: true } } });
+    // A gaveta de cima (100 mm) foi escolhida à mão: compara as de 120 mm (a esquerda o Dinabox repete furo, ver normal()).
+    const alta = (l: string[]) => [...new Set(l.filter((x) => !/x(100|76)\.0x|Lateral esq/.test(x)))];
+    expect(alta(nosso2(m107, /^(Gaveta|Tampa|Base)/))).toEqual(alta(real2('lote60-M107', /^(Gaveta|Tampa|Base)/)));
+    const m31 = novoModulo('gavetas', 31, { l: 383, a: 745, p: 614, gavetas: 2, corr: 'invisivel', travTras: false, travFrente: 'pe', folgaTopo: 17, folgaGaveta: 96 });
+    compara(m31, 'lote60-M31', /^(Gaveta|Base|Travessa)/);
+    const f = (ps: string) => ps.match(/F1\/(37|261)\/-\/-\/28\/\S+/g);
+    expect(f(nosso2(m31, /^Lateral esq/)[0])).toHaveLength(2); // primeira corrediça: 28 mm do pé da lateral
+    expect(f(nosso2(m31, /^Lateral esq/)[0])).toEqual(f(real2('lote60-M31', /^Lateral esq/)[0]));
+  });
+  it('M28: gaveta embaixo e vão do micro-ondas em cima', () => {
+    const m = novoModulo('gavetas', 28, { l: 662, a: 745, p: 614, gavetas: 1, vaoTopo: 526, folgaTopo: 17, corr: 'invisivel', travTras: false, travFrente: 'pe' });
+    compara(m, 'lote60-M28', /^(Gaveta|Base|Lateral|Travessa)/);
+  });
+  it('lote 47 M16: armário fechado, porta passando 35 mm para baixo', () => {
+    const m = novoModulo('aereo', 16, { l: 920, a: 735, p: 624, folgaBaixo: -35, pratFixa: true, fundo: 'sobreposto' });
+    compara(m, 'lote47-M16', /^(?!Topo)/);
+    // No topo o Dinabox pôs o parafuso de trás a 20 mm da ponta; o nosso fica a 40, igual à base e aos outros topos.
+    expect(nosso2(m, /^Topo/)[0].replaceAll('/584/', '/604/').replaceAll('F2/584', 'F2/604')).toEqual(real2('lote47-M16', /^Topo/)[0]);
+  });
+});
+
+const mats: Mat3D[] = [
+  { id: 'b15', nome: 'Branco TX', esp: 15 }, { id: 'b6', nome: 'Branco TX', esp: 6 }, { id: 'f18', nome: 'Freijo', esp: 18, fabricante: 'Fab', linha: 'Lin' },
+];
+const proj = (p: Partial<Projeto3D> = {}): Projeto3D => ({ ...VAZIO, mats: { caixa: 'b15', frente: 'f18' }, ...p });
+
+describe('Projeto 3D: montagem editada à mão', () => {
+  const p = (m: ReturnType<typeof novoModulo>, k: string) => pecasDe(m, 15, 18).pecas.find((x) => x.k === k)!;
+  const m0 = novoModulo('portas', 1, { l: 800, a: 720, p: 560 });
+  it('peça tirada some com os furos e a ferragem dela', () => {
+    const m = { ...m0, aj: { travT: { sem: true }, porta1: { sem: true } } }, r = pecasDe(m, 15, 18);
+    expect(r.avisos).toEqual([]);
+    expect(r.pecas.map((x) => x.k)).toEqual(['base', 'latE', 'latD', 'travF', 'prat1', 'porta2']);
+    expect(p(m, 'latE').A).toHaveLength(2); // só a travessa da frente: sem dobradiça e sem a de trás
+    expect(p(m, 'latD').B).toHaveLength(6);
+    expect(r.ferr.filter((f) => f.k === 'dobradica')).toHaveLength(1);
+  });
+  it('lateral que cresce para trás e para baixo leva os furos no lugar certo', () => {
+    const a = p(m0, 'latE'), b = p({ ...m0, aj: { latE: { mais: { t: 40, c: 0, b: -10 } } } }, 'latE');
+    expect([b.c, b.l]).toEqual([a.c - 10, a.l + 40]);
+    const cal = (x: typeof a) => x.A.filter((f) => f.z === 0.2).map((f) => [f.x, Math.round((f.y + (x.box[1] - 15) / 10) * 100) / 100]);
+    expect(cal(b)).toEqual(cal(a)); // a dobradiça não anda
+  });
+  it('prateleira parafusada, chapa e fita trocadas numa peça só', () => {
+    const m = { ...m0, aj: { prat1: { preso: true, mat: 'frente15', fita: { f: true, e: true }, nome: 'Prateleira X' } } }, r = pecasDe(m, 15, 18, 6, { frente15: 15 });
+    const x = r.pecas.find((q) => q.k === 'prat1')!;
+    expect(x).toMatchObject({ nome: 'Prateleira X', matId: 'frente15', fita: { left: true } });
+    expect(x.fita.top || x.fita.bottom).toBe(true);
+    expect(r.pecas.find((q) => q.k === 'latE')!.A.filter((f) => f.x === 11 || f.x === 52)).toHaveLength(2);
+    expect(pecasDe(m, 15, 18, 6, { frente15: 25 }).avisos[0].nivel).toBe('erro');
+  });
+  it('peça a mais com conta, presa nas vizinhas', () => {
+    const extra = { id: 'q1', nome: 'Divisao', ori: 'lado' as const, mat: 'caixa', w: 'E', h: 'A-2*E', d: 'P-20', x: 'L/2-E/2', y: 'E', z: '0', fita: ['f' as const], preso: true };
+    const r = pecasDe({ ...m0, prateleiras: 0, extras: [extra] }, 15, 18), d = r.pecas.find((q) => q.k === 'x.q1')!;
+    expect(r.avisos).toEqual([]);
+    expect(d).toMatchObject({ nome: 'Divisao', c: 690, l: 540, e: 15, fita: { left: true, right: false } });
+    expect(r.pecas.find((q) => q.k === 'base')!.A.filter((f) => f.y === 40)).toHaveLength(3); // três parafusos por baixo
+    expect(r.pecas.find((q) => q.k === 'travT')!.B.concat(r.pecas.find((q) => q.k === 'travT')!.A)).toHaveLength(2);
+    expect(pecasDe({ ...m0, extras: [{ ...extra, h: 'A+' }] }, 15, 18).avisos[0].txt).toContain('Divisao');
+    expect(pecasDe({ ...m0, extras: [extra] }, 15, 18).avisos[0].txt).toContain('entrando');
+  });
+  it('sem lateral para a dobradiça não deixa passar', () => {
+    expect(pecasDe({ ...m0, aj: { latE: { sem: true } } }, 15, 18)).toMatchObject({ pecas: [], avisos: [{ nivel: 'erro' }] });
+    expect(pecasDe(novoModulo('aereo', 1, { l: 1600, portas: 4 }), 15, 18).avisos[0].txt).toContain('divisória');
+    const r = pecasDe(novoModulo('aereo', 1, { l: 1600, portas: 4, divs: 1 }), 15, 18);
+    expect(r.avisos).toEqual([]);
+    const d = r.pecas.find((q) => q.k === 'div1')!;
+    expect([d.A.length, d.B.length]).toEqual([4, 4]);
+  });
+  it('o que vem da tela é limpo sem perder a edição', () => {
+    const m = { ...m0, id: 'abc', aj: { latE: { mais: { t: 40 } }, prat1: { preso: true } }, extras: [{ id: 'q1', nome: 'X', ori: 'lado' as const, mat: 'caixa', w: 'E', h: 'A', d: 'P', x: '0', y: '0', z: '0', fita: ['f' as const], preso: true }] };
+    expect(limpar({ mods: [m] }).mods[0]).toEqual(m);
+    expect(limpar({ mods: [{ ...m, extras: [{ ...m.extras[0], w: 'alert(1)' }], aj: { '<x>': { sem: true } } }] }).mods[0]).toMatchObject({ extras: [{ w: 'ale(1)' }] });
+  });
+});
+
+describe('Projeto 3D: padrões da empresa', () => {
+  it('padrão salvo volta igual, e limites seguram valor errado', () => {
+    expect(limparPadroes(PADROES0)).toEqual(PADROES0);
+    expect(limparPadroes(null)).toEqual(PADROES0);
+    const r = limparPadroes({ regras: { folga: 500, corrs: [], dob: { faixas: [900, 100, 'x'] } }, mods: { aereo: { a: 700, l: 99, provencal: true } }, ocultos: ['p1', '<b>'] });
+    expect(r.regras).toMatchObject({ folga: 10, dob: { faixas: [900, 900, 2000] }, corrs: REGRAS0.corrs });
+    expect(r.mods.aereo).toMatchObject({ a: 700, provencal: true });
+    expect(r.mods.aereo).not.toHaveProperty('l');
+    expect(r.ocultos).toEqual(['p1']);
+  });
+  it('módulo novo nasce com o padrão, e a gaveta não bate na travessa', () => {
+    const p = limparPadroes({ ...PADROES0, mods: { ...PADROES0.mods, balcao: { ...PADROES0.mods.balcao, a: 745, travTras: false, provencal: true, corr: 'invisivel' } } });
+    expect(vestir(novoModulo('portas', 1, { l: 900 }), 'balcao', p)).toMatchObject({ l: 900, a: 745, travTras: false, provencal: true, travFrente: 'pe' });
+    const g = vestir(novoModulo('gavetas', 1), 'balcao', p);
+    expect(g).toMatchObject({ corr: 'invisivel', a: 745 });
+    expect(pecasDe(g, 15, 15, 6, {}, p.regras).avisos).toEqual([]);
+    expect(vestir(novoModulo('gavetas', 1), 'balcao', PADROES0)).toMatchObject({ travFrente: 'deitada' });
+  });
+  it('as regras mudam as peças: folga, dobradiças, parafuso e corrediça pelo tamanho', () => {
+    const R = { ...REGRAS0, folga: 4, dob: { ...REGRAS0.dob, ponta: 80, faixas: [600, 1500, 2000] as [number, number, number] }, fix: { ...REGRAS0.fix, ponta: 50 }, corrs: [{ ...REGRAS0.corrs[0], comps: [{ c: 350, tras: 289, prod: 'c350' }, { c: 450, tras: 389, prod: 'c450' }, { c: 500, tras: 439 }] }] };
+    const ps = pecasDe(novoModulo('portas', 1), 15, 15, 6, {}, R).pecas, porta = ps.find((x) => x.k === 'porta1')!;
+    expect(porta).toMatchObject({ c: 713, l: 394 });
+    expect(porta.B.filter((f) => f.d === 3.5).map((f) => f.y)).toEqual([8, 35.65, 63.3]);
+    expect(ps.find((x) => x.k === 'base')!.A.map((f) => f.x)).toContain(5);
+    const g = (p: number) => pecasDe(novoModulo('gavetas', 1, { p }), 15, 15, 6, {}, R);
+    expect([370, 460, 560].map((p) => g(p).pecas.find((x) => x.k === 'g1.latE')!.c)).toEqual([350, 450, 500]);
+    expect(g(460).ferr.find((f) => f.k === 'corredica')!.prod).toBe('c450');
+    expect(g(350).avisos[0].txt).toContain('360');
+    const raw = paraDinabox(proj({ regras: R, mods: [novoModulo('gavetas', 1, { p: 460 })] }), mats, [{ id: 'c450', code: 'C450', name: 'Corr', unit: 'par' }], { codigo: 'x', nome: '', cliente: '', autor: '', versao: 1, visor: '', designId: '' });
+    expect(raw.woodwork[0].inputs).toMatchObject([{ uref: 'C450', qt: 4, dimensions: 'Telescópica 450 mm' }]);
+  });
+});
+
+describe('Projeto 3D: rodapé de madeira e ilha', () => {
+  const sala = { alt: 2700, esp: 150, fechado: true, pts: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }, { x: 0, y: 4000 }] };
+  it('um quadro para os balcões encostados, com divisória no máximo a cada 800 mm', () => {
+    const d = proj({ sala, mods: [novoModulo('portas', 1, { l: 800, s: 0 }), novoModulo('gavetas', 2, { l: 1000, s: 800 }), novoModulo('portas', 3, { l: 800, s: 2500 })] });
+    const [a, b] = rodapes(d);
+    // 1800 mm: divisões de 600 mm; recuo de 50 da frente; fita na frente e na ponta livre (a outra está no canto)
+    expect(a).toMatchObject({ ns: [1, 2], c: 1800, p: 510, a: 100, divs: 2, metros: 5.48, fita: 2.31 });
+    expect(a.ripas).toEqual([{ nome: 'Frente e fundo', c: 1800, q: 2 }, { nome: 'Laterais', c: 470, q: 2 }, { nome: 'Divisórias', c: 470, q: 2 }]);
+    expect(b).toMatchObject({ ns: [3], c: 800, divs: 0 });
+    expect(rodapes({ ...d, regras: { ...REGRAS0, rod: { ...ROD0, recuo: 0, junto: false } } })).toHaveLength(3);
+    expect(rodapes({ ...d, regras: { ...REGRAS0, rod: { ...ROD0, max: 1500 } } })).toHaveLength(3);
+    const raw = paraDinabox({ ...d, ferr: { rodape: 'r' } }, mats, [{ id: 'r', code: 'ROD', name: 'Rodapé', unit: 'm' }], { codigo: 'x', nome: '', cliente: '', autor: '', versao: 1, visor: '', designId: '' });
+    expect(raw.woodwork.map((w) => w.inputs.map((i) => i.qt))).toEqual([[5.48], [], [2 * 0.8 + 2 * 0.47]]);
+    expect(raw.woodwork[0].inputs[0].dimensions).toBe('Quadro de madeira maciça 20 mm, 1800 x 510 x 100 mm: 2x 1800, 2x 470, 2x 470');
+  });
+  it('quadro avulso do tamanho que quiser e aéreo sem rodapé', () => {
+    const r = rodapes(proj({ sala, mods: [novoModulo('rodape', 1, { l: 2000, p: 900, a: 80, parede: SOLTO, x: 1000, y: 1500 }), novoModulo('aereo', 2)] }));
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ c: 2000, p: 900, a: 80, divs: 2, fita: 5.8 });
+  });
+  it('ilha solta no meio, aéreo por cima do balcão', () => {
+    const m = novoModulo('portas', 1, { l: 800, s: 0 }), il = novoModulo('portas', 2, { parede: SOLTO, x: 1500, y: 2500, r: 180 }), a = novoModulo('aereo', 3, { s: 0 });
+    const d = proj({ sala, mods: [m, il, a] });
+    expect(resolver(d, mats).flatMap((r) => r.avisos)).toEqual([]);
+    expect(pegada(il, sala)!.map((q) => [Math.round(q.x), Math.round(q.y)])).toEqual([[1500, 2500], [700, 2500], [700, 1922], [1500, 1922]]);
+    expect(resolver(proj({ sala, mods: [m, { ...il, x: 900, y: 600 }] }), mats)[1].avisos[0].txt).toContain('em cima do M1');
+    expect(resolver(proj({ sala, mods: [{ ...il, x: 100, y: 100 }] }), mats)[0].avisos[0].txt).toContain('parede');
+    expect(reencaixar(d).mods[1]).toEqual(il);
+    // Tamponamento por fora do módulo não pode entrar no vizinho.
+    const tamp = { id: 't', nome: 'Tamp', ori: 'lado' as const, mat: 'frente', w: 'E', h: 'A', d: 'P', x: 'L', y: '0', z: '0', fita: [], preso: false }, viz = novoModulo('portas', 4, { l: 800, s: 800 });
+    const av = (s: number) => resolver(proj({ sala, mods: [{ ...m, extras: [tamp] }, { ...viz, s }] }), mats).flatMap((r) => r.avisos.map((q) => q.txt)).join();
+    expect(av(800)).toContain('entra no lugar do M4');
+    expect(av(818)).toBe('');
+  });
+});
+
 describe('Projeto 3D: o 3D bate com as medidas de corte', () => {
   const casos = [
     ...[1, 2].flatMap((portas) => [15, 18].flatMap((T) => [15, 18].map((Tf) => ({ m: novoModulo('portas', 1, { portas: portas as 1 | 2, l: portas === 1 ? 400 : 800, fundo: 'sobreposto' }), T, Tf })))),
+    ...[1, 2, 3, 4].map((gavetas) => ({ m: novoModulo('gavetas', 1, { gavetas, corr: 'invisivel' }), T: 15, Tf: 18 })),
+    { m: novoModulo('aereo', 1, { l: 1800, portas: 4, divs: 1, provencal: true }), T: 18, Tf: 18 }, { m: novoModulo('aereo', 1, { a: 2200, rodape: 100, prateleiras: 4, portas: 1 }), T: 15, Tf: 15 },
+    { m: novoModulo('portas', 1, { l: 1800, portas: 4, divs: 1, fundo: 'encaixado', pratFixa: true }), T: 15, Tf: 18 },
     ...[1, 2, 3, 4].map((gavetas) => ({ m: novoModulo('gavetas', 1, { gavetas }), T: 15, Tf: 18 })),
   ];
   it.each(casos)('caso %#', ({ m, T, Tf }) => {
@@ -78,17 +256,12 @@ describe('Projeto 3D: o 3D bate com as medidas de corte', () => {
     // Nenhuma peça dentro da outra (o fundo da gaveta entra 7 mm no rasgo da lateral)
     for (let i = 0; i < pecas.length; i++) for (let j = i + 1; j < pecas.length; j++) {
       const a = pecas[i], b = pecas[j];
-      if (a.nome === 'Gaveta - Fundo' || b.nome === 'Gaveta - Fundo') continue;
+      if ([a, b].some((q) => q.nome === 'Gaveta - Fundo' || (q.nome === 'Fundo' && m.fundo === 'encaixado'))) continue;
       const dentro = [0, 1, 2].every((k) => a.box[k] < b.box[k] + b.box[k + 3] - 0.11 && b.box[k] < a.box[k] + a.box[k + 3] - 0.11);
       if (dentro) throw new Error(`${a.nome} cruza ${b.nome}`);
     }
   });
 });
-
-const mats: Mat3D[] = [
-  { id: 'b15', nome: 'Branco TX', esp: 15 }, { id: 'b6', nome: 'Branco TX', esp: 6 }, { id: 'f18', nome: 'Freijo', esp: 18, fabricante: 'Fab', linha: 'Lin' },
-];
-const proj = (p: Partial<Projeto3D> = {}): Projeto3D => ({ ...VAZIO, mats: { caixa: 'b15', frente: 'f18' }, ...p });
 
 describe('Projeto 3D: ambiente e saída', () => {
   it('encosta no vizinho e no canto, e avisa quando não cabe', () => {

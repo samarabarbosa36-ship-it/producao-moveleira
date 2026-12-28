@@ -1,0 +1,44 @@
+import { useMemo } from 'react';
+import { type Mat3D, matDa, type Projeto3D } from '../../../api/src/design3d/engine';
+import { api } from '../api';
+import { useLoad } from '../hooks';
+import { calcular, type CalcAmb, type CalcCfg, type Ferr, type Peca, type Precos, R, withCfg } from '../quotes/calc/calcModel';
+import { ErrorBox, Loading, Modal } from '../ui';
+import type { Calc } from './pecas';
+
+/** Quanto custa o projeto: as mesmas peças que vão para o corte, com os preços de Materiais e do Estoque. */
+export function Orcamento3D({ d, calc, mats, onClose }: { d: Projeto3D; calc: Calc; mats: Mat3D[]; onClose: () => void }) {
+  const { data, error, loading } = useLoad(() => Promise.all([api.get<Precos>('/orcamentos/precos'), api.get<{ options: { calc?: Partial<CalcCfg> } | null }>('/orcamentos/config')]), []);
+  const res = useMemo(() => {
+    if (!data) return null;
+    const p: Peca[] = [], f: Ferr[] = [];
+    for (const r of calc) {
+      for (const x of r.pecas) {
+        const m = matDa(x, r.mats, mats), fita = (x.fita.left ? x.c : 0) + (x.fita.right ? x.c : 0) + (x.fita.top ? x.l : 0) + (x.fita.bottom ? x.l : 0);
+        // A fita é sempre da cor dela: a da caixa que leva fita da frente é cobrada na chapa da frente.
+        const ft = x.matId ? m : r.mats[x.fitaDe];
+        const mat = x.grupo === 'fundo' ? 'fundo' : x.grupo === 'caixa' ? 'int' : 'ext';
+        p.push({ mod: r.m.id, nome: x.nome, mat, c: x.c, l: x.l, q: 1, fita: ft?.id === m?.id ? fita / 1000 : 0, esp: x.e, matId: m?.id, quem: { caixa: 'caixa', frente: 'frentes', fundo: 'fundo', moldura: 'molduras' }[x.grupo] });
+        if (fita && ft && ft.id !== m?.id) p.push({ mod: r.m.id, nome: x.nome, mat: 'ext', c: 0, l: 0, q: 1, fita: fita / 1000, matId: ft.id, quem: 'fita da caixa' });
+      }
+      for (const x of r.ferr) if (x.k !== 'puxador' || d.ferr.puxador) f.push({ k: x.k, q: x.q, ...(d.ferr[x.k] ? { prod: d.ferr[x.k] } : {}) });
+    }
+    const amb = { mods: [], extras: [], matInt: d.mats.caixa, matExt: d.mats.frente } as unknown as CalcAmb;
+    return calcular(amb, withCfg(data[1].options?.calc), data[0], { p, f });
+  }, [data, calc, d, mats]);
+  return (
+    <Modal wide title="Orçamento do projeto" onClose={onClose} actions={<button className="primary" onClick={onClose}>Fechar</button>}>
+      <ErrorBox error={error} />
+      <Loading show={loading && !data} />
+      {res && <>
+        <div className="p3-total"><span>Valor de venda</span><b>{R(res.venda)}</b></div>
+        {res.avisos.map((a) => <div key={a} className="alert warn small">{a}</div>)}
+        <div className="table-wrap"><table>
+          <thead><tr><th>Item</th><th className="num">Quantidade</th><th className="num">Venda</th></tr></thead>
+          <tbody>{res.linhas.map((l, i) => <tr key={i} className={l.falta ? 'p3-falta' : ''}><td>{l.nome}</td><td className="num">{l.q.toLocaleString('pt-BR')} {l.un}</td><td className="num">{l.falta ? 'sem preço' : R(l.venda ?? l.total)}</td></tr>)}</tbody>
+        </table></div>
+        <p className="muted small">Os preços e as margens vêm de Estoque › Materiais e Preços para orçamento. Não entram montagem, frete nem o que não está no desenho.</p>
+      </>}
+    </Modal>
+  );
+}

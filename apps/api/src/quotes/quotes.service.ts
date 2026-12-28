@@ -1,3 +1,4 @@
+import { limparPadroes } from '../design3d/engine';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, QuoteStatus } from '@prisma/client';
 import { PrismaService } from '../common/prisma.service';
@@ -107,8 +108,10 @@ export class QuotesService {
         take: 5000,
       }),
     ]);
-    const dbx = await this.precosDinabox();
+    const [dbx, pad] = await Promise.all([this.precosDinabox(), this.prisma.appSetting.findUnique({ where: { key: 'design3d.padroes' } })]);
     return {
+      // O rodapé do orçamento segue o mesmo padrão do Projeto 3D.
+      rod: limparPadroes((pad?.value as { p?: unknown } | null)?.p).regras.rod,
       dinabox: dbx.info,
       materials: [...mats.map((m) => {
         const f = m.sheetFormats[0];

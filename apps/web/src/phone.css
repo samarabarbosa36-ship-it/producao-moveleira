@@ -7,6 +7,8 @@
   :root, :root[data-fs="2"] { --fs: 1; }
   :root[data-fs="1"] { --fs: .92; }
   :root[data-fs="3"] { --fs: 1.15; }
+  :root[data-fs="p"] { --fs: .86; }
+  :root[data-fs="pp"] { --fs: .8; }
   /* A tela não balança: nada anda para os lados, o topo não desce ao puxar e a página de trás para quando há janela aberta. */
   html, body { overflow-x: clip; overscroll-behavior: none; }
   html:has(.modal-bg, .mob-drawer-back) { overflow: hidden; }

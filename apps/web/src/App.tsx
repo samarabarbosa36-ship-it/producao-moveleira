@@ -183,7 +183,7 @@ function FontSize() {
   const pick = (v: string) => { localStorage.setItem(FS_KEY, v); applyFs(v); setFs(v); };
   return (
     <div className="fs-pick" role="group" aria-label="Tamanho das letras" title="Tamanho das letras">
-      {[['1', 13, 'Letra normal'], ['2', 16, 'Letra grande'], ['3', 19, 'Letra muito grande']].map(([v, px, t]) => (
+      {[['pp', 10, 'Letra bem pequena (compacto)'], ['p', 11.5, 'Letra pequena'], ['1', 13, 'Letra normal'], ['2', 16, 'Letra grande'], ['3', 19, 'Letra muito grande']].map(([v, px, t]) => (
         <button key={v as string} className={fs === v ? 'on' : ''} style={{ fontSize: px as number }} title={t as string} onClick={() => pick(v as string)}>A</button>
       ))}
     </div>

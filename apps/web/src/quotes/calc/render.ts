@@ -92,6 +92,8 @@ export function renderGrupo(g: THREE.Object3D, from: THREE.PerspectiveCamera, ta
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    // Pedra, piso e tinta escolhidos no projeto ficam como estão.
+    if (mesh.userData.pintado) { mesh.castShadow = !!mesh.userData.bloco; return; }
     const isFloor = mesh.name === 'chao' || (mesh.userData.bg && (mesh.geometry as THREE.PlaneGeometry).type === 'PlaneGeometry' && Math.abs(mesh.rotation.x + Math.PI / 2) < 0.01);
     if (isFloor) {
       const t = floorT.clone();

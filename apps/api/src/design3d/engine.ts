@@ -7,6 +7,8 @@
  * e são conferidas peça por peça em engine.spec.ts. Tudo em mm; os furos saem em cm, como no JSON do Dinabox.
  */
 
+import { type Bloco3D, limparBlocos } from './formas';
+
 export type Ponto = { x: number; y: number };
 /** Paredes: linha que liga os pontos (planta vista de cima, y cresce para a frente). O lado de dentro fica à direita de quem anda na parede. */
 export type Sala = { alt: number; esp: number; pts: Ponto[]; fechado: boolean };
@@ -118,8 +120,11 @@ export type Projeto3D = {
   ferr: Partial<Record<FerrKey, string>>;
   mods: Modulo3D[];
   regras?: Regras3D;
-  /** Cor do tampo (pedra) em cima dos balcões: só no desenho e na imagem, não vira peça. */
-  tampo?: string;
+  /** Pedras e outras formas desenhadas: só no desenho e na imagem, não viram peça. */
+  blocos?: Bloco3D[];
+  /** Acabamento do piso, e a tinta de cada parede (pelo número dela). */
+  piso?: string;
+  tintas?: Record<string, string>;
 };
 export type Mat3D = {
   id: string;
@@ -965,9 +970,11 @@ export function limpar(v: any): Projeto3D {
   });
   const ferr: Projeto3D['ferr'] = {};
   for (const k of FERR_KEYS3) if (txt(v?.ferr?.[k], 60)) ferr[k] = txt(v.ferr[k], 60);
+  const blocos = limparBlocos(v?.blocos), tintas = Object.fromEntries(Object.entries(v?.tintas ?? {}).filter(([k, c]) => /^\d{1,2}$/.test(k) && txt(c, 40)).map(([k, c]) => [k, txt(c, 40)]));
   return {
     sala: { alt: num(s.alt, 1000, 6000, 2700), esp: num(s.esp, 20, 600, 150), pts: pts.length > 1 ? pts : SALA0.pts, fechado: !!s.fechado && pts.length > 2 },
     mats: { caixa: txt(v?.mats?.caixa, 60), frente: txt(v?.mats?.frente, 60), ...(txt(v?.mats?.fundo, 60) ? { fundo: txt(v.mats.fundo, 60) } : {}) },
-    ferr, mods, ...(v?.regras ? { regras: limparRegras(v.regras) } : {}), ...(/^#[0-9a-f]{6}$/i.test(v?.tampo ?? '') ? { tampo: v.tampo } : {}),
+    ferr, mods, ...(v?.regras ? { regras: limparRegras(v.regras) } : {}),
+    ...(blocos.length ? { blocos } : {}), ...(txt(v?.piso, 40) ? { piso: txt(v.piso, 40) } : {}), ...(Object.keys(tintas).length ? { tintas } : {}),
   };
 }

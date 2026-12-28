@@ -975,6 +975,21 @@ model Design3D {
   updatedAt   DateTime  @updatedAt
 }
 
+// Pedras, pisos e tintas da biblioteca do Projeto 3D (só visual: não têm estoque nem preço).
+model Finish3D {
+  id          String    @id @default(uuid())
+  // { nome, tipo, cor, desenho, w, h, brilho } (ver Acab3D em design3d/formas.ts)
+  data        Json
+  photoAt     DateTime?
+  photoMime   String?
+  photo       Bytes?
+  // Tirado da biblioteca: os projetos que já usam continuam mostrando.
+  active      Boolean   @default(true)
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
 enum StockMoveType {
   SALDO_INICIAL // saldo trazido do Speedy
   ENTRADA // compra / nota

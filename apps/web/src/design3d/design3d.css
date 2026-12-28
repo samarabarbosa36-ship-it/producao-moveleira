@@ -401,3 +401,32 @@
   .p3-libs { grid-template-columns: 1fr 1fr; }
 }
 .p3-libs > .p3-grade > .p3-linha { display: flex; flex-wrap: nowrap; }
+
+/* Pedras, pisos e tintas */
+.p3-acabs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.p3-cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }
+.p3-cores > div { position: relative; min-width: 0; }
+.p3ui .p3-cores button:not(.p3-x) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; align-content: start; gap: 5px; width: 100%; height: 100%; padding: 4px 4px 6px; border-color: transparent; background: none; font-size: calc(11px * var(--fs)); font-weight: 500; opacity: 1; }
+.p3ui .p3-cores button:not(.p3-x):hover:not(:disabled) { background: var(--campo); }
+.p3ui .p3-cores button.on { background: var(--accent-soft); color: var(--accent); }
+.p3-cores button.on .p3-cor { box-shadow: 0 0 0 2px var(--accent); }
+.p3-cor { display: block; aspect-ratio: 4 / 3; border-radius: 8px; background-size: cover; background-position: center; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); }
+:root[data-theme="dark"] .p3-cor { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); }
+.p3ui .p3-cores .p3-x { position: absolute; right: 7px; top: 7px; width: 26px; min-height: 26px; padding: 0; border-color: transparent; border-radius: 50%; background: var(--panel); opacity: 0; }
+.p3-cores > div:hover .p3-x, .p3ui .p3-cores .p3-x:focus-visible { opacity: 1; }
+@media (hover: none) { .p3ui .p3-cores .p3-x { opacity: 1; } }
+.p3-cores .p3-x .p3-ic { width: 14px; height: 14px; }
+.p3-acab-t { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: center; }
+.p3-acab-t > div { display: grid; gap: 10px; }
+.p3-acab-t .p3-cor { border-radius: 12px; }
+.p3-pad-f .p3-acabs { max-width: 900px; }
+.p3-pad-f .p3-acabs > .tabs { max-width: 420px; }
+.p3-pad-f .p3-acabs > button { justify-self: start; }
+.p3-pad-f .p3-cores { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 10px; }
+.p3-area { display: flex; gap: 8px; align-items: baseline; }
+.p3ui .p3-parar { position: absolute; z-index: 2; left: 50%; bottom: 64px; translate: -50% 0; border-radius: 999px; }
+@media screen and (max-width: 640px) {
+  .p3-acab-t { grid-template-columns: 96px minmax(0, 1fr); }
+  .p3-lib .p3-cores { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.p3ui .p3-lib .tabs button { flex: 1 1 auto; }

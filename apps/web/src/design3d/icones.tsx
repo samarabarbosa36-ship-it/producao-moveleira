@@ -8,6 +8,7 @@ const D = {
   paredes: 'M4 20V4h16v9h-8v7zM12 13V4', casa: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6', cima: 'M5 5h14v14H5zM5 12h7v7M12 5v3', perto: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M9 9h6v6H9z', cheia: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   porta: 'M6 21V4h12v17M3 21h18M14.5 12.5v1', separar: 'M9.5 9.5h5v5h-5zM12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4', foto: 'M4 7.5h4L9.5 5h5L16 7.5h4V19H4zM12 16.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z', cubo: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   girar: 'M19 5v5h-5M18.5 10A7.5 7.5 0 1019.5 14', lados: 'M8 8l-4 4 4 4M16 8l4 4-4 4M4 12h16', aviso: 'M12 4l9 15.5H3zM12 10v4.5M12 17v.1', painelE: 'M4 5h16v14H4zM9.5 5v14', painelD: 'M4 5h16v14H4zM14.5 5v14', ajustes: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.2a2.2 2.2 0 100-4.4 2.2 2.2 0 000 4.4zM9 19.2a2.2 2.2 0 100-4.4 2.2 2.2 0 000 4.4z',
+  pedra: 'M3 9l9-4 9 4-9 4zM3 9v3l9 4 9-4V9', balde: 'M5 11l7-7 8 8-7 7a2 2 0 01-2.800 0L5 13.800a2 2 0 010-2.800zM4.500 12.500h15M20.500 16.500s1.500 2 1.500 3a1.500 1.500 0 01-3 0c0-1 1.500-3 1.500-3z',
   quadro: 'M5 5h14v14H5z',
 } as const;
 export type Icone = keyof typeof D;

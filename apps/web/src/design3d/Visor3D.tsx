@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { type Mat3D, type Projeto3D } from '../../../api/src/design3d/engine';
+import type { Acab3D } from '../../../api/src/design3d/formas';
+import { registrar } from './texturas';
 import { api } from '../api';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
@@ -9,12 +11,12 @@ import { criarPalco, type Palco } from './scene';
 import { Ic } from './icones';
 import './estilo';
 
-type V = { code: string; name: string; client: string | null; data: Projeto3D; mats: Mat3D[] };
+type V = { code: string; name: string; client: string | null; data: Projeto3D; mats: Mat3D[]; acabs: Acab3D[] };
 /** O que abre no QR da peça (/m3d?qrcode=3D0001-M1-1P7-0): o módulo em 3D com a peça marcada em vermelho. */
 export default function Visor3D() {
   const [q] = useSearchParams();
   const [cod = '', mod = '', peca = ''] = (q.get('qrcode') ?? '').split('-');
-  const { data, error, loading } = useLoad(() => api.get<V>(`/projetos-3d/ver/${encodeURIComponent(cod)}`), [cod]);
+  const { data, error, loading } = useLoad(() => api.get<V>(`/projetos-3d/ver/${encodeURIComponent(cod)}`).then((v) => { registrar(v.acabs); return v; }), [cod]);
   return (
     <div className="p3ui p3v">
       <ErrorBox error={error} />
@@ -27,7 +29,7 @@ function Dentro({ v, n, peca }: { v: V; n: number; peca: string }) {
   const m = v.data.mods.find((x) => x.n === n);
   const [tudo, setTudo] = useState(!m), [explodir, setExplodir] = useState(false), [aberto, setAberto] = useState(false);
   // Só o módulo da peça, ou o ambiente todo.
-  const d = useMemo(() => (tudo || !m ? v.data : { ...v.data, mods: [m] }), [v, m, tudo]);
+  const d = useMemo(() => (tudo || !m ? v.data : { ...v.data, mods: [m], blocos: [] }), [v, m, tudo]);
   const calc = useCalc(v.data, v.mats);
   // A etiqueta traz o número da peça (P7); por dentro cada peça tem um nome fixo.
   const [ref, setRef] = useState(() => calc.find((r) => r.m === m)?.pecas.find((p) => `${n}${p.ref}` === peca)?.k ?? '');

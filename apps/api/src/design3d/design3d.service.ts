@@ -4,6 +4,11 @@ import { AuditService } from '../common/audit.service';
 import { PrismaService } from '../common/prisma.service';
 import { DinaboxService } from '../dinabox/dinabox.service';
 import { limpar, limparModulo, pegada, type Ponto, limparPadroes, Padroes3D, Mat3D, Modulo3D, paraDinabox, Prod3D, Projeto3D, resolver } from './engine';
+import { type Acab3D, limparAcab } from './formas';
+
+export const MAX_FOTO = 5 * 1024 * 1024;
+/** O tipo da imagem pelo começo do arquivo (não pelo que o navegador disse). */
+const tipoFoto = (b: Buffer) => (b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'image/jpeg' : b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'image/png' : b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? 'image/webp' : null);
 
 /** Código do projeto na produção. Sem traço: o QR da peça separa projeto, módulo e peça por traço. */
 export const codigo3D = (n: number) => `3D${String(n).padStart(4, '0')}`;
@@ -92,6 +97,39 @@ export class Design3DService {
     if (!x) throw new NotFoundException('Este módulo não está mais na biblioteca.');
     await this.audit.log({ userId, action: 'excluir-modulo-biblioteca-3d', entity: 'design3d', entityId: id, details: { nome: x.m.nome, grupo: x.grupo } });
     return this.modelos();
+  }
+
+  /** Pedras, pisos e tintas da empresa. Os que saíram da biblioteca vêm marcados, para os projetos antigos não perderem a cor. */
+  async acabamentos(): Promise<Acab3D[]> {
+    const l = await this.prisma.finish3D.findMany({ select: { id: true, data: true, photoAt: true, active: true }, orderBy: { createdAt: 'asc' } });
+    return l.map((x) => ({ ...limparAcab(x.data), id: x.id, ...(x.photoAt ? { foto: String(x.photoAt.getTime()) } : {}), ...(x.active ? {} : { fora: true }) }));
+  }
+  /** Com id muda o que existe; semFoto tira a foto. */
+  async saveAcabamento(b: any, file: { buffer: Buffer } | undefined, userId: string) {
+    const data = limparAcab(b), id = typeof b?.id === 'string' && b.id ? b.id : null;
+    if (!data.nome) throw new BadRequestException('Dê um nome.');
+    const mime = file ? tipoFoto(file.buffer) : null;
+    if (file && !mime) throw new BadRequestException('A foto precisa ser JPG, PNG ou WEBP.');
+    const todos = await this.acabamentos();
+    if (id && !todos.some((x) => x.id === id && !x.fora)) throw new NotFoundException('Este item não está mais na biblioteca.');
+    if (todos.some((x) => !x.fora && x.id !== id && x.tipo === data.tipo && x.nome.toLowerCase() === data.nome.toLowerCase())) throw new ConflictException(`Já existe "${data.nome}" na biblioteca.`);
+    if (!id && todos.filter((x) => !x.fora).length >= 1000) throw new BadRequestException('A biblioteca chegou no limite de 1000 itens. Tire os que não usa.');
+    const foto = file ? { photo: new Uint8Array(file.buffer), photoMime: mime, photoAt: new Date() } : b?.semFoto ? { photo: null, photoMime: null, photoAt: null } : {};
+    const r = id ? await this.prisma.finish3D.update({ where: { id }, data: { data, ...foto }, select: { id: true } }) : await this.prisma.finish3D.create({ data: { data, ...foto, createdById: userId }, select: { id: true } });
+    await this.audit.log({ userId, action: id ? 'mudar-acabamento-3d' : 'criar-acabamento-3d', entity: 'design3d', entityId: r.id, details: { nome: data.nome, tipo: data.tipo } });
+    return { id: r.id, lista: await this.acabamentos() };
+  }
+  async removeAcabamento(id: string, userId: string) {
+    const x = (await this.acabamentos()).find((o) => o.id === id && !o.fora);
+    if (!x) throw new NotFoundException('Este item não está mais na biblioteca.');
+    await this.prisma.finish3D.update({ where: { id }, data: { active: false } });
+    await this.audit.log({ userId, action: 'excluir-acabamento-3d', entity: 'design3d', entityId: id, details: { nome: x.nome, tipo: x.tipo } });
+    return this.acabamentos();
+  }
+  async fotoAcabamento(id: string) {
+    const x = await this.prisma.finish3D.findUnique({ where: { id }, select: { photo: true, photoMime: true } });
+    if (!x?.photo || !x.photoMime) throw new NotFoundException('Sem foto.');
+    return { mime: x.photoMime, foto: Buffer.from(x.photo) };
   }
 
   async list() {
@@ -189,6 +227,6 @@ export class Design3DService {
     const imp = await this.prisma.dinaboxImport.findFirst({ where: { dinaboxId: code, source: '3d' }, orderBy: { createdAt: 'desc' }, select: { raw: true } });
     if (!imp) throw new NotFoundException('Projeto 3D não encontrado.');
     const raw = imp.raw as any;
-    return { code, name: raw.project_description, client: raw.project_customer_name || null, data: limpar(raw.design), mats: (await this.base()).mats };
+    return { code, name: raw.project_description, client: raw.project_customer_name || null, data: limpar(raw.design), mats: (await this.base()).mats, acabs: await this.acabamentos() };
   }
 }

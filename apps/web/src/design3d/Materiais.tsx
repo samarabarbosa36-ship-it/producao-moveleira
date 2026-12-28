@@ -1,5 +1,7 @@
-import { type FerrKey, type Mat3D, type Prod3D, type Projeto3D, type Regras3D, REGRAS0, type RodCfg, rodapes } from '../../../api/src/design3d/engine';
+import { type FerrKey, type Mat3D, paredes, type Prod3D, type Projeto3D, type Regras3D, REGRAS0, type RodCfg, rodapes } from '../../../api/src/design3d/engine';
 import { Num } from './Num';
+import type { Acab3D } from '../../../api/src/design3d/formas';
+import { SelAcab } from './Pedra';
 import { SelMat } from './SelMat';
 import { Ic } from './icones';
 
@@ -14,19 +16,20 @@ export const FERR: { k: FerrKey; nome: string; serve: (n: string) => boolean; us
 /** Ferragens que o projeto usa e que ninguém escolheu. */
 export const faltaFerr = (d: Projeto3D) => FERR.filter((f) => f.usa(d) && !d.ferr[f.k]).map((f) => f.nome.split(' (')[0].toLowerCase());
 
-export function Materiais({ d, base, trava, setD, regras }: { /** Padrões de hoje da empresa. */ regras: Regras3D; d: Projeto3D; base: { mats: Mat3D[]; prods: Prod3D[] }; trava: boolean; setD: (d: Projeto3D) => void }) {
+export function Materiais({ d, base, empresa, trava, setD, regras }: { /** Pedras, pisos e tintas da empresa. */ empresa: Acab3D[]; /** Padrões de hoje da empresa. */ regras: Regras3D; d: Projeto3D; base: { mats: Mat3D[]; prods: Prod3D[] }; trava: boolean; setD: (d: Projeto3D) => void }) {
   const mat = (k: 'caixa' | 'frente' | 'fundo') => (v: string) => setD({ ...d, mats: { ...d.mats, [k]: v } });
   const R = d.regras ?? REGRAS0, rod = R.rod, mudaRod = (q: Partial<RodCfg>) => setD({ ...d, regras: { ...R, rod: { ...rod, ...q } } }), quadros = rodapes(d);
+  const ws = paredes(d.sala), cor0 = ws[0] && d.tintas?.[ws[0].i];
+  const pinta = (q: Record<number, string | undefined>) => { const { tintas, ...r } = d, n = Object.fromEntries(Object.entries({ ...tintas, ...q }).filter(([, c]) => c)) as Record<string, string>; setD(Object.keys(n).length ? { ...r, tintas: n } : r); };
   return (
     <div className="p3-form">
       <label className="f">Caixa (por dentro)<SelMat mats={base.mats} de={15} ate={18} value={d.mats.caixa} vazio="Escolha…" disabled={trava} onChange={mat('caixa')} /></label>
       <label className="f">Frentes (portas e gavetas)<SelMat mats={base.mats} de={15} ate={25} value={d.mats.frente} vazio="Escolha…" disabled={trava} onChange={mat('frente')} /></label>
       <label className="f">Fundo (6 mm)<SelMat mats={base.mats} de={6} ate={6} value={d.mats.fundo ?? ''} vazio="Igual à caixa" disabled={trava} onChange={mat('fundo')} /></label>
-      <div className="p3-linha">
-        <label className="p3-ck"><input type="checkbox" disabled={trava} checked={!!d.tampo} onChange={(e) => { const { tampo: _, ...r } = d; setD(e.target.checked ? { ...r, tampo: '#d9d6d0' } : r); }} />Mostrar tampo</label>
-        {d.tampo && <input type="color" value={d.tampo} disabled={trava} aria-label="Cor do tampo" onChange={(e) => setD({ ...d, tampo: e.target.value })} />}
-        <span className="muted small">só no desenho e na imagem, não vira peça</span>
-      </div>
+      <b>Ambiente</b>
+      <label className="f">Piso<SelAcab empresa={empresa} tipos={['piso', 'pedra']} value={d.piso} vazio="Sem piso" disabled={trava} onChange={(piso) => { const { piso: _, ...r } = d; setD(piso ? { ...r, piso } : r); }} /></label>
+      {ws.map((w) => <label key={w.i} className="f">Parede {w.i + 1}<SelAcab empresa={empresa} tipos={['tinta', 'piso', 'pedra']} value={d.tintas?.[w.i]} vazio="Sem tinta" disabled={trava} onChange={(c) => pinta({ [w.i]: c })} /></label>)}
+      {ws.length > 1 && !!cor0 && ws.some((w) => d.tintas?.[w.i] !== cor0) && <button type="button" disabled={trava} onClick={() => pinta(Object.fromEntries(ws.map((w) => [w.i, cor0])))}><Ic n="balde" />Todas iguais à parede 1</button>}
       <b>Ferragens e rodapé</b>
       {FERR.map((f) => {
         const xs = base.prods.filter((p) => f.serve(p.name) || p.id === d.ferr[f.k]);

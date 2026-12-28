@@ -78,7 +78,7 @@ describe('Projeto 3D próprio (banco real)', () => {
 
     const data: Projeto3D = {
       sala: SALA0, mats: { caixa, frente }, ferr: { dobradica: dob.id },
-      mods: [novoModulo('portas', 1, { s: 0 }), novoModulo('gavetas', 2, { s: 100 })], tampo: '#d9d6d0',
+      mods: [novoModulo('portas', 1, { s: 0 }), novoModulo('gavetas', 2, { s: 100 })],
     };
     const save = (rev: number, dt: Projeto3D) => api().put(`/api/projetos-3d/${id}`).set(as('proj')).send({ rev, name: 'Cozinha', client: 'Fulano', data: dt });
     await save(1, data).expect(200);
@@ -133,6 +133,39 @@ describe('Projeto 3D próprio (banco real)', () => {
     await api().delete(`/api/projetos-3d/${cp.id}`).set(as('proj')).expect(200);
     const rows = (await api().get('/api/projetos-3d').set(as('proj')).expect(200)).body;
     expect(rows).toEqual([expect.objectContaining({ code: '3D0001', modules: 2, project: { id: sent.projectId, code: '3D0001', approval: 'APROVADO', lots: 1 } })]);
+  });
+
+  it('pedras, pisos e tintas: só o administrador muda; o que sai da lista continua nos projetos prontos', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const manda = (dados: any, quem = 'adm', foto?: Buffer) => { const r = api().post('/api/projetos-3d/acabamentos').set(as(quem as any)).field('dados', JSON.stringify(dados)); return foto ? r.attach('file', foto, 'foto.png') : r; };
+    const pedra = { nome: 'Preto da obra', tipo: 'pedra', cor: '#111111', desenho: 'granito', w: 1200, h: 800, brilho: 'polido' };
+    await manda(pedra, 'proj').expect(403);
+    await manda({ ...pedra, nome: ' ' }).expect(400);
+    await manda(pedra, 'adm', Buffer.from('<svg onload="x"/>')).expect(400);
+    const { id, lista } = (await manda(pedra, 'adm', png).expect(201)).body;
+    expect(lista).toEqual([{ ...pedra, id, foto: expect.any(String) }]);
+    await manda({ ...pedra, nome: 'preto DA obra' }).expect(409);
+    const f = await api().get(`/api/projetos-3d/acabamentos/${id}/foto`).set(as('proj')).expect(200);
+    expect([f.headers['content-type'], f.headers['x-content-type-options'], Buffer.compare(f.body, png)]).toEqual(['image/png', 'nosniff', 0]);
+    // Muda o nome e a foto continua; tira a foto.
+    expect((await manda({ ...pedra, id, nome: 'Preto novo' }).expect(201)).body.lista[0]).toMatchObject({ nome: 'Preto novo', foto: lista[0].foto });
+    expect((await manda({ ...pedra, id, semFoto: true }).expect(201)).body.lista[0]).not.toHaveProperty('foto');
+    await api().get(`/api/projetos-3d/acabamentos/${id}/foto`).set(as('proj')).expect(404);
+
+    // No projeto: pedra desenhada, piso e parede pintados. Não viram peça.
+    const p = (await api().post('/api/projetos-3d').set(as('proj')).send({ name: 'Pedras' }).expect(201)).body;
+    const bloco = { id: 'b1', nome: 'Bancada', pts: [{ x: 0, y: 0 }, { x: 1200, y: 0 }, { x: 1200, y: 600 }, { x: 0, y: 600 }], y: 845, alt: 20, cor: id };
+    await api().put(`/api/projetos-3d/${p.id}`).set(as('proj')).send({ rev: 1, name: 'Pedras', client: null, data: { sala: SALA0, mats: { caixa: '', frente: '' }, ferr: {}, mods: [], blocos: [bloco], piso: id, tintas: { 1: 'sis-tgelo' } } }).expect(200);
+    expect((await api().get(`/api/projetos-3d/${p.id}`).set(as('proj')).expect(200)).body.data).toMatchObject({ blocos: [bloco], piso: id, tintas: { 1: 'sis-tgelo' } });
+    await api().post(`/api/projetos-3d/${p.id}/produzir`).set(as('proj')).send({ rev: 2 }).expect(400);
+
+    await api().delete(`/api/projetos-3d/acabamentos/${id}`).set(as('proj')).expect(403);
+    expect((await api().delete(`/api/projetos-3d/acabamentos/${id}`).set(as('adm')).expect(200)).body).toEqual([expect.objectContaining({ id, fora: true })]);
+    await manda({ ...pedra, id }).expect(404);
+    await manda(pedra).expect(201); // o nome ficou livre
+    await api().get('/api/projetos-3d/acabamentos').set(as('op')).expect(403);
+    expect((await api().get('/api/projetos-3d/ver/3D0001').set(as('op')).expect(200)).body.acabs).toHaveLength(2);
+    await api().delete(`/api/projetos-3d/${p.id}`).set(as('proj')).expect(200);
   });
 
   it('biblioteca da empresa: salva a montagem editada, troca e tira; módulo editado, provençal e rodapé vão para o lote', async () => {

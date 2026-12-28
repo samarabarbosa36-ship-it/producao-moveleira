@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ehBalcao, encaixa, fundoMin, type Mat3D, type Modulo3D, type Padroes3D, paredes, type Ponto, type Prod3D, type Projeto3D, quadroDe, REGRAS0, type Regras3D, SOLTO, vaoLivre } from '../../../api/src/design3d/engine';
+import { type Acab3D, andar, type Bloco3D, type TipoAcab } from '../../../api/src/design3d/formas';
+import { Acabamentos } from './Acabamentos';
+import { acab, registrar } from './texturas';
+import { bancada, criarDesenho, nomeNovo } from './desenhar';
+import { Pedra } from './Pedra';
 import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { usePhone } from '../hooks';
@@ -25,7 +30,7 @@ import './estilo';
  * As contas são do mesmo arquivo que o servidor usa (engine.ts).
  */
 type Proj = { id: string; code: string; name: string; client: string | null; rev: number; data: Projeto3D; locked: string | null; projectId: string | null; sentRev: number | null };
-type Base = { mats: Mat3D[]; prods: Prod3D[]; modelos: Modelo[]; pad: Padroes3D };
+type Base = { mats: Mat3D[]; prods: Prod3D[]; modelos: Modelo[]; pad: Padroes3D; acabs: Acab3D[] };
 const ULTIMOS = 'p3d.ultimos'; // materiais e ferragens do último projeto, para o próximo já vir preenchido
 
 export default function Editor3D() {
@@ -36,8 +41,8 @@ export default function Editor3D() {
   useEffect(() => {
     let vivo = true;
     setP(null);
-    Promise.all([api.get<Proj>(`/projetos-3d/${id}`), api.get<Omit<Base, 'modelos' | 'pad'>>('/projetos-3d/base'), api.get<Modelo[]>('/projetos-3d/biblioteca'), api.get<{ p: Padroes3D }>('/projetos-3d/padroes')])
-      .then(([a, b, modelos, { p: pad }]) => { if (vivo) { setP(a); setBase({ ...b, modelos, pad }); } }).catch((e) => vivo && setErr((e as Error).message));
+    Promise.all([api.get<Proj>(`/projetos-3d/${id}`), api.get<Omit<Base, 'modelos' | 'pad' | 'acabs'>>('/projetos-3d/base'), api.get<Modelo[]>('/projetos-3d/biblioteca'), api.get<{ p: Padroes3D }>('/projetos-3d/padroes'), api.get<Acab3D[]>('/projetos-3d/acabamentos')])
+      .then(([a, b, modelos, { p: pad }, acabs]) => { if (vivo) { registrar(acabs); setP(a); setBase({ ...b, modelos, pad, acabs }); } }).catch((e) => vivo && setErr((e as Error).message));
     return () => { vivo = false; };
   }, [id]);
   if (err) return <div className="p3ui p3"><div className="p3-topo"><Link to="/projetos-3d" className="btn"><Ic n="voltar" />Projetos 3D</Link></div><ErrorBox error={err} /></div>;
@@ -48,7 +53,7 @@ export default function Editor3D() {
 /** Projeto novo: o que os padrões da empresa não trazem vem do último projeto feito neste computador. */
 function comPadrao(d0: Projeto3D, base: Base, novo: boolean): Projeto3D {
   if (!novo || d0.mods.length) return d0;
-  const d = { ...d0, tampo: '#d9d6d0' };
+  const d = d0;
   try {
     const u = JSON.parse(localStorage.getItem(ULTIMOS) ?? 'null');
     const tem = (i?: string) => (i && base.mats.some((m) => m.id === i) ? i : '');
@@ -82,7 +87,10 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   const [d, setD0] = useState(inicial);
   const [nome, setNome] = useState(p0.name), [cliente, setCliente] = useState(p0.client ?? '');
   const [salvo, setSalvo] = useState(() => JSON.stringify([p0.data, p0.name, p0.client ?? '']));
-  const [sel, setSel] = useState<Sel>(null);
+  const [sel, setSel0] = useState<Sel>(null), [pedra, setPedra0] = useState<string | null>(null); // módulos ou uma pedra, nunca os dois
+  const setSel = (s: Sel) => { setSel0(s); if (s) setPedra0(null); };
+  const setPedra = (id: string | null) => { setPedra0(id); if (id) { setSel0(null); setAba('modulo'); } };
+  const [acabs, setAcabs] = useState(base.acabs), [tipoAc, setTipoAc] = useState<TipoAcab>('pedra'), [balde, setBalde] = useState<string>(), [lado, setLado] = useState<'mods' | 'acabs'>('mods');
   const [aba, setAba] = useState<Aba>('modulo');
   const [todos, setTodos] = useState(false), [abertos, setAbertos] = useState<string[]>([]), [explodir, setExplodir] = useState(false);
   const [janela, setJanela] = useState<'paredes' | 'imagem' | 'produzir' | 'guardar' | 'orcamento' | null>(p0.rev === 1 && !p0.data.mods.length && !p0.locked ? 'paredes' : null);
@@ -134,8 +142,10 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     void s.mostrar(dr.current, base.mats).then(() => palco.current === s && s.ver(dr.current.sala)); // com tudo na tela, enquadra justo
     return () => { s.fim(); palco.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const vista = { aberto: todos, abertos, explodir: explodir ? 0.35 : 0, puxador: !!d.ferr.puxador, tampo: d.tampo, so: explodir ? sel?.mod : undefined };
-  useEffect(() => { palco.current?.mostrar(d, base.mats, vista); }, [d, todos, abertos, explodir, explodir && sel?.mod]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vista = { aberto: todos, abertos, explodir: explodir ? 0.35 : 0, puxador: !!d.ferr.puxador, so: explodir ? sel?.mod : undefined };
+  useEffect(() => { palco.current?.mostrar(d, base.mats, vista); }, [d, acabs, todos, abertos, explodir, explodir && sel?.mod]);
+  useEffect(() => { palco.current?.destacarBloco(pedra); }, [pedra]);
+  useEffect(() => { if (pedra && !d.blocos?.some((b) => b.id === pedra)) setPedra0(null); }, [d, pedra]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { palco.current?.destacar(sel?.ref ? [sel] : idsDe(sel).map((mod) => ({ mod }))); }, [sel]);
   useEffect(() => { if (!dica) return; const t = setTimeout(() => setDica(null), 6000); return () => clearTimeout(t); }, [dica]);
   useEffect(() => { const i = idsDe(sel), n = i.filter((x) => d.mods.some((m) => m.id === x)); if (n.length < i.length) setSel(selDe(n)); }, [d, sel]);
@@ -171,8 +181,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     drag.current = { id: '', pega: { u: 0, v: 0 }, x: e.clientX, y: e.clientY, mexeu: false, l: null };
     if (!h) return;
     const m = dr.current.mods.find((x) => x.id === h.mod), c = palco.current.chao(e.clientX, e.clientY), pega = m && c && pegaDe(m, c, dr.current);
-    const anda = m && pega && !trava && sel?.mod === m.id;
-    drag.current = { ...drag.current, id: h.mod, ref: h.ref, pega: pega ?? { u: 0, v: 0 }, mexeu: !anda };
+    const anda = ferr !== 'pintar' && m && pega && !trava && sel?.mod === m.id;
+    drag.current = { ...drag.current, id: h.mod, ref: h.ref, pega: pega ?? { u: 0, v: 0 }, mexeu: ferr !== 'pintar' && !anda };
     if (anda) { palco.current.ctl.enabled = false; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }
   };
   const arrasta = (e: React.PointerEvent) => {
@@ -190,7 +200,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     drag.current = null;
     if (palco.current) palco.current.ctl.enabled = true;
     if (!g || g.id === '-') return;
-    if (!g.id) { setSel(null); return; }
+    if (g.mexeu === false && ferr === 'pintar' && !trava) { des.pintar(g.x, g.y, false); return; }
+    if (!g.id) { setSel(null); setPedra(palco.current?.mira(g.x, g.y)?.bloco ?? null); return; }
     if (g.l) { setD({ ...dr.current, mods: dr.current.mods.map((m) => (m.id === g.id ? { ...m, ...g.l! } : m)) }); setSel({ mod: g.id }); setAba((a) => (a === 'materiais' ? 'modulo' : a)); return; }
     // Clique: escolhe o módulo; na aba Peças, escolhe a peça.
     setSel(aba === 'pecas' ? { mod: g.id, ref: g.ref } : { mod: g.id });
@@ -211,7 +222,16 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   const emMm = (v: number) => `${(Math.round(v * 10) / 10).toLocaleString('pt-BR')} mm`;
   const V3 = (p: { x: number; y: number; z: number }) => palco.current!.cam.position.clone().set(p.x, p.y, p.z);
 
+  // Formas livres e balde de tinta (desenhar.ts). O controlador é um só; os valores de agora chegam por aqui.
+  const vivo = useRef({ balde, setPedra, setD, pega: (_: string) => {} });
+  vivo.current = { balde, setPedra, setD, pega: (c) => { const x = acab(c); setBalde(c); if (x) { setTipoAc(x.tipo); setLado('acabs'); } } };
+  const [des] = useState(() => criarDesenho({
+    palco: () => palco.current, d: () => dr.current, cor: () => vivo.current.balde, conta: (c) => vivo.current.pega(c), escolhe: (b) => vivo.current.setPedra(b), dica: setDica,
+    mostra: (t) => { if (medida.current) medida.current.value = t; },
+    grava: (n, antes) => { if (antes) { hist.current.antes = hist.current.antes.slice(0, -1); dr.current = antes; } vivo.current.setD(n); },
+  }));
   const cancela = () => {
+    des.cancela();
     const g = mov.current, s = palco.current;
     if (g && s) { s.copiar([]); g.de.forEach((m) => s.mover(m.id, m, g.D0.sala)); s.parou(); }
     mov.current = null; caixa.current = null; trena.current = null; digitado.current = '';
@@ -304,12 +324,13 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     const s = palco.current;
     if (e.button !== 0 || !s || s.mexendo) return;
     (document.activeElement as HTMLElement | null)?.blur?.();
+    if (!trava && !mov.current && des.desce(e, ferr, pedra)) { if (des.ativo) (e.target as HTMLElement).setPointerCapture?.(e.pointerId); return; }
     const h = s.pegar(e.clientX, e.clientY);
     if (ferr === 'selecionar') {
       const modo = e.ctrlKey && !e.shiftKey ? 'soma' : e.shiftKey ? 'troca' : 'novo';
       caixa.current = { x: e.clientX, y: e.clientY, ids: modo === 'novo' ? [] : ids, modo };
       (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    } else if (ferr === 'apagar') { if (h) apagar([h.mod]); }
+    } else if (ferr === 'apagar') { if (h) apagar([h.mod]); else { const b = s.mira(e.clientX, e.clientY)?.bloco; if (b) apagarPedra(b); } }
     else if (ferr === 'medir') {
       const p = s.ponto(e.clientX, e.clientY)?.p;
       if (!p) return;
@@ -330,7 +351,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   };
   const move = (e: React.PointerEvent) => {
     const s = palco.current;
-    if (!s || s.mexendo) return;
+    if (!s || s.mexendo || des.move(e)) return;
     const k = caixa.current;
     if (k && laco.current) {
       const b = host.current!.getBoundingClientRect(), longe = Math.hypot(e.clientX - k.x, e.clientY - k.y) > 5;
@@ -342,6 +363,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   };
   const solta = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    if (e.type === 'pointerup' && !palco.current?.mexendo && des.solta(e)) return;
     const k = caixa.current, g = mov.current;
     if (g && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 6 && e.type === 'pointerup' && !palco.current?.mexendo) { terminaMov(); return; } // arrastou segurando: solta e fica
     if (!k || !palco.current) return;
@@ -349,6 +371,9 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     if (laco.current) laco.current.hidden = true;
     const arrastou = Math.hypot(e.clientX - k.x, e.clientY - k.y) > 5, h = arrastou ? null : palco.current.pegar(k.x, k.y);
     const quais = arrastou ? palco.current.naCaixa(k.x, k.y, e.clientX, e.clientY, e.clientX >= k.x) : h ? [h.mod] : [];
+    const b = arrastou || h ? undefined : palco.current.mira(k.x, k.y)?.bloco;
+    if (b) { setPedra(b); return; }
+    if (k.modo === 'novo') setPedra0(null);
     // Peça a peça na aba Peças, igual a abrir o grupo.
     if (h && k.modo === 'novo' && aba === 'pecas') { setSel({ mod: h.mod, ref: h.ref }); return; }
     setSel(selDe(k.modo === 'novo' ? quais : k.modo === 'soma' ? [...new Set([...k.ids, ...quais])] : [...k.ids.filter((x) => !quais.includes(x)), ...quais.filter((x) => !k.ids.includes(x))]));
@@ -373,6 +398,18 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     setD({ ...d, mods: d.mods.map((x) => (x.id === cur.id ? m : x)) }, k && cur.id + k);
   };
   const apagar = (quais = ids) => { if (quais.length && !trava) { setD({ ...dr.current, mods: dr.current.mods.filter((m) => !quais.includes(m.id)) }); setSel(null); } };
+  const apagarPedra = (id: string) => { if (trava) return; setD({ ...dr.current, blocos: (dr.current.blocos ?? []).filter((b) => b.id !== id) }); setPedra0(null); };
+  const mudaPedra = (b: Bloco3D, k?: string) => setD({ ...dr.current, blocos: (dr.current.blocos ?? []).map((x) => (x.id === b.id ? b : x)) }, k && b.id + k);
+  const somaPedra = (b: Bloco3D) => { if (trava) return; const D = dr.current; if ((D.blocos?.length ?? 0) >= 400) { setDica('O projeto chegou no limite de 400 formas.'); return; } setD({ ...D, blocos: [...(D.blocos ?? []), b] }); setPedra(b.id); };
+  const copiaPedra = (b: Bloco3D) => somaPedra({ ...andar(b, { x: 100, y: 0, z: 100 }), id: novoId(), nome: nomeNovo(dr.current, b.nome.replace(/ \d+$/, '')) });
+  /** Pedra para usar em peças novas: a escolhida na lista, senão a última do projeto. */
+  const corPedra = () => { const c = acab(balde); return c?.tipo === 'pedra' ? c.id : dr.current.blocos?.at(-1)?.cor ?? 'sis-preto'; };
+  const porBancada = (m: Modulo3D) => { const b = bancada(m, dr.current, corPedra()); if (b) { somaPedra(b); setDica('Bancada de 20 mm colocada. Mude a pedra e as medidas aqui ao lado.'); } else setDica('Este balcão já tem pedra em cima.'); };
+  const pedraNova = () => {
+    const p = dr.current.sala.pts, x = Math.round((Math.min(...p.map((q) => q.x)) + Math.max(...p.map((q) => q.x))) / 2 - 600), y = Math.round((Math.min(...p.map((q) => q.y)) + Math.max(...p.map((q) => q.y))) / 2 - 300);
+    somaPedra({ id: novoId(), nome: nomeNovo(dr.current), pts: [{ x, y }, { x: x + 1200, y }, { x: x + 1200, y: y + 600 }, { x, y: y + 600 }], y: 860, alt: 20, cor: corPedra() });
+  };
+  const usarAcab = (x: Acab3D) => { if (balde === x.id && ferr === 'pintar') { setBalde(undefined); usar('selecionar'); return; } setBalde(x.id); if (ferr !== 'retangulo' && ferr !== 'linha') usar('pintar'); };
   /** Cópia do balcão, no primeiro lugar livre depois dele. */
   const copiarPara = (ms: Modulo3D[]) => { for (const m of ms) {
     por({ ...m, id: novoId(), n: Math.max(0, ...dr.current.mods.map((x) => x.n)) + 1 }, null, undefined, aoLado(m, dr.current));
@@ -384,8 +421,9 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     if (!confirm(`Tirar "${x.nome}" da biblioteca de todos? Os projetos já feitos não mudam.`)) return;
     try { setModelos(await api.del<Modelo[]>(`/projetos-3d/biblioteca/${x.id}`)); } catch (e) { setErr((e as Error).message); }
   };
-  const duplicar = () => copiarPara(d.mods.filter((m) => ids.includes(m.id)));
-  const guardados = useRef<Modulo3D[]>([]);
+  const pd = pedra ? d.blocos?.find((b) => b.id === pedra) ?? null : null;
+  const duplicar = () => (pd ? copiaPedra(pd) : copiarPara(d.mods.filter((m) => ids.includes(m.id))));
+  const guardados = useRef<Modulo3D[]>([]), pedraG = useRef<Bloco3D | null>(null);
   // Salva sozinho pouco depois da última mudança (e ao sair da tela). Um de cada vez, sempre por cima da própria versão.
   const revR = useRef(p0.rev), salvoR = useRef(salvo), fila = useRef<Promise<unknown>>(Promise.resolve());
   const [conflito, setConflito] = useState(false);
@@ -457,13 +495,16 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
       if (c && t === 's') { e.preventDefault(); void salvar(); return; }
       if (janela || ajuda || (e.target as HTMLElement)?.closest?.('input,select,textarea')) return;
       const faz = (f: () => void) => { e.preventDefault(); f(); };
+      if (!trava && !g && (!c || e.key === 'Control') && des.tecla(e, ferr)) { e.preventDefault(); return; }
+      if (des.ativo && c && e.key !== 'Control') { if (t === 'z') faz(cancela); return; }
       if (c && 'zycvad'.includes(t) && t.length === 1) {
         if (g && t !== 'z') return;
         if (t === 'z') faz(() => { if (g) cancela(); else { feito.current = null; voltar(e.shiftKey ? 'depois' : 'antes'); } });
         else if (t === 'y') faz(() => { feito.current = null; voltar('depois'); });
         else if (t === 'd') faz(duplicar);
         else if (t === 'a') faz(() => setSel(selDe(d.mods.map((m) => m.id))));
-        else if (t === 'c') guardados.current = d.mods.filter((m) => ids.includes(m.id));
+        else if (t === 'c') { guardados.current = d.mods.filter((m) => ids.includes(m.id)); pedraG.current = pd; }
+        else if (t === 'v' && pedraG.current) faz(() => copiaPedra(pedraG.current!));
         else if (t === 'v' && guardados.current.length) faz(() => copiarPara(guardados.current));
         return;
       }
@@ -484,8 +525,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
         if (e.key === 'Enter' && q) { faz(aplicaDigitado); return; }
       }
       if (e.shiftKey && t === 'z') { faz(() => palco.current?.enquadrar()); return; }
-      if (e.key === 'Delete') { if (!g) apagar(); }
-      else if (e.key === 'Escape') { if (g || trena.current || caixa.current) cancela(); else { feito.current = null; mostra(''); setSel(null); } }
+      if (e.key === 'Delete') { if (pedra) apagarPedra(pedra); else if (!g) apagar(); }
+      else if (e.key === 'Escape') { if (g || trena.current || caixa.current) cancela(); else { feito.current = null; mostra(''); setSel(null); setPedra0(null); } }
       else if (!e.repeat && !e.shiftKey && TECLA[t]) faz(() => usar(TECLA[t]));
     };
     window.addEventListener('keydown', k);
@@ -512,7 +553,14 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
       <div className="p3-corpo">
         <aside className="p3-lib">
           <button disabled={!!trava} onClick={() => setJanela('paredes')}><Ic n="paredes" />Paredes do ambiente</button>
-          <label className="p3-acha"><Ic n="busca" /><input type="search" value={acha} placeholder="Buscar módulo" aria-label="Buscar módulo" onChange={(e) => setAcha(e.target.value)} /></label>
+          <div className="tabs">{([['mods', 'Módulos'], ['acabs', 'Pedras e tintas']] as const).map(([k, t]) => <button key={k} className={lado === k ? 'on' : ''} onClick={() => setLado(k)}>{t}</button>)}</div>
+          {lado === 'acabs' && <>
+            <Acabamentos empresa={acabs} setEmpresa={setAcabs} pode={podeLib} escolhido={balde} onEscolher={trava ? undefined : usarAcab} tipo={tipoAc} setTipo={setTipoAc} />
+            {!trava && tipoAc === 'pedra' && <button onClick={pedraNova} title="Uma pedra de 1200 × 600 no meio do ambiente"><Ic n="pedra" />Pôr uma pedra pronta</button>}
+            <p className="muted small">{fone ? 'Escolha e toque na pedra, no piso ou na parede.' : 'Escolha e clique na pedra, no piso ou na parede para pintar. Para desenhar uma pedra: R (retângulo) ou L (linha), depois P para dar a espessura.'}</p>
+            {(d.blocos?.length ?? 0) > 0 && <><b className="p3-t">Pedras no projeto</b><div className="p3-mods">{d.blocos!.map((b) => <button key={b.id} className={pedra === b.id ? 'on' : ''} onClick={() => setPedra(b.id)}><Ic n="pedra" /><span>{b.nome}</span><small>{b.alt}</small></button>)}</div></>}
+          </>}
+          {lado === 'mods' && <><label className="p3-acha"><Ic n="busca" /><input type="search" value={acha} placeholder="Buscar módulo" aria-label="Buscar módulo" onChange={(e) => setAcha(e.target.value)} /></label>
           {!achados.length && <p className="muted small">Nenhum módulo com esse nome.</p>}
           {[...new Set(achados.map((x) => x.grupo))].map((gr) => <details key={gr + !!acha} className="p3-grupo" open={acha ? true : fone ? undefined : gr !== 'Outros'}><summary>{gr}</summary><div className="p3-grade">
             {achados.filter((x) => x.grupo === gr).map((x) => (
@@ -527,6 +575,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
               {calc.map(({ m, avisos: av }) => <button key={m.id} className={ids.includes(m.id) ? 'on' : ''} onClick={(e) => { setSel(e.ctrlKey || e.shiftKey ? selDe(ids.includes(m.id) ? ids.filter((x) => x !== m.id) : [...ids, m.id]) : { mod: m.id }); setAba((a) => (a === 'materiais' ? 'modulo' : a)); }}>
                 <b>M{m.n}</b><span>{m.nome}</span><small>{m.l}</small>{av.length > 0 && <i className={av.some((a) => a.nivel === 'erro') ? 'erro' : ''} title={av.map((a) => a.txt).join('\n')}>!</i>}</button>)}
             </div></>}
+          </>}
         </aside>
 
         <div className="p3-palco" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
@@ -548,20 +597,22 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
           <div className="p3-modo">
             <button className={todos ? 'on' : ''} onClick={() => { setTodos(!todos); setAbertos([]); setExplodir(false); }}><Ic n="porta" />{todos ? 'Fechar' : 'Abrir'} portas</button>
             <button className={explodir ? 'on' : ''} onClick={() => { setExplodir(!explodir); setTodos(false); setAbertos([]); }}><Ic n="separar" />Separar peças</button>
-            <button disabled={!d.mods.length} onClick={() => setJanela('imagem')}><Ic n="foto" />Imagem</button>
-            <button disabled={!d.mods.length || !!busy} onClick={blender} title="Arquivo 3D (.glb) para abrir no Blender"><Ic n="cubo" />Blender</button>
+            <button disabled={!d.mods.length && !d.blocos?.length} onClick={() => setJanela('imagem')}><Ic n="foto" />Imagem</button>
+            <button disabled={(!d.mods.length && !d.blocos?.length) || !!busy} onClick={blender} title="Arquivo 3D (.glb) para abrir no Blender"><Ic n="cubo" />Blender</button>
           </div>
+          {fone && ferr === 'pintar' && <button className="p3-parar primary" onClick={() => { setBalde(undefined); usar('selecionar'); }}><Ic n="certo" />Parar de pintar</button>}
           {(busy || dica) && <div className="p3-dica" onClick={() => setDica(null)}>{busy ?? dica}</div>}
         </div>
 
         <aside className="p3-lado">
           <div className="tabs">
-            {([['modulo', 'Módulo'], ['pecas', `Peças (${cur ? calc.find((r) => r.m.id === cur.id)?.pecas.length ?? 0 : nPecas})`], ['materiais', 'Materiais']] as [Aba, string][]).map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => { setAba(k); if (k !== 'pecas' && sel?.ref) setSel({ mod: sel.mod }); }}>{t}</button>)}
+            {([['modulo', pd ? 'Pedra' : 'Módulo'], ['pecas', `Peças (${cur ? calc.find((r) => r.m.id === cur.id)?.pecas.length ?? 0 : nPecas})`], ['materiais', 'Materiais']] as [Aba, string][]).map(([k, t]) => <button key={k} className={aba === k ? 'on' : ''} onClick={() => { setAba(k); if (k !== 'pecas' && sel?.ref) setSel({ mod: sel.mod }); }}>{t}</button>)}
           </div>
-          {aba === 'modulo' && (cur
+          {aba === 'modulo' && pd && <Pedra key={pd.id} b={pd} empresa={acabs} trava={!!trava} muda={mudaPedra} onDup={() => copiaPedra(pd)} onApagar={() => apagarPedra(pd.id)} erro={setDica} />}
+          {aba === 'modulo' && !pd && (cur
             ? <Props m={cur} d={d} mats={base.mats} onGuardar={podeLib ? () => setJanela('guardar') : undefined} onPecas={() => { setAba('pecas'); setSel({ mod: cur.id }); }} trava={!!trava} avisos={avisos.filter((a) => a.mod === cur.id)} muda={muda} aberto={todos || abertos.includes(cur.id)}
                 onAbrir={() => { setExplodir(false); if (todos) { setTodos(false); setAbertos(d.mods.filter((m) => m.id !== cur.id).map((m) => m.id)); } else setAbertos(abertos.includes(cur.id) ? abertos.filter((x) => x !== cur.id) : [...abertos, cur.id]); }}
-                onDup={duplicar} onApagar={() => apagar()} onIgualar={() => setD({ ...d, mods: d.mods.map((m) => (m.id !== cur.id && ((ehBalcao(m) && ehBalcao(cur)) || (m.tipo === 'aereo' && cur.tipo === 'aereo')) ? igualar(m, cur, d.regras ?? REGRAS0) : m)) })} />
+                onPedra={ehBalcao(cur) ? () => porBancada(cur) : undefined} onDup={duplicar} onApagar={() => apagar()} onIgualar={() => setD({ ...d, mods: d.mods.map((m) => (m.id !== cur.id && ((ehBalcao(m) && ehBalcao(cur)) || (m.tipo === 'aereo' && cur.tipo === 'aereo')) ? igualar(m, cur, d.regras ?? REGRAS0) : m)) })} />
             : ids.length > 1 ? <div className="p3-form"><b>{ids.length} módulos escolhidos</b><p className="muted">Aperte M para mover todos juntos.</p><div className="p3-linha"><button onClick={duplicar} disabled={!!trava}><Ic n="copiar" />Duplicar</button><button className="danger" onClick={() => apagar()} disabled={!!trava}><Ic n="lixo" />Apagar</button></div></div>
             : <p className="muted">{fone ? 'Toque num módulo do desenho para ver as medidas. Com ele escolhido, arraste para mudar de lugar.' : 'Clique num módulo do desenho para mudar as medidas. O mouse funciona como no SketchUp: aperte a roda para girar, com Shift para arrastar a vista, e role para dar zoom.'}</p>)}
           {aba === 'pecas' && <>
@@ -579,7 +630,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
             <ListaPecas calc={calc} mats={base.mats} mod={sel?.mod ?? null} peca={sel?.ref} onPeca={(mod, ref) => setSel({ mod, ref })} />
             {!nPecas && <p className="muted">Nenhuma peça ainda. Coloque um módulo{erros.length ? ' e corrija os avisos' : ''}.</p>}
           </>}
-          {aba === 'materiais' && <Materiais d={d} base={base} trava={!!trava} setD={setD} regras={base.pad.regras} />}
+          {aba === 'materiais' && <Materiais d={d} base={base} empresa={acabs} trava={!!trava} setD={setD} regras={base.pad.regras} />}
         </aside>
       </div>
       <div className="p3-status">

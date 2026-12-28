@@ -173,7 +173,10 @@ function applyFs(v: string) { document.documentElement.dataset.fs = v; }
 applyFs(localStorage.getItem(FS_KEY) ?? '2');
 
 const THEME_KEY = 'ui.theme';
-function applyTheme(v: string) { document.documentElement.dataset.theme = v; }
+function applyTheme(v: string) {
+  document.documentElement.dataset.theme = v;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', v === 'dark' ? '#19191b' : '#2b3340'); // barra do celular
+}
 applyTheme(localStorage.getItem(THEME_KEY) ?? 'light');
 
 function ThemeToggle() {

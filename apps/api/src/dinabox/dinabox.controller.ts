@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
@@ -60,6 +61,16 @@ export class DinaboxController {
   @RequirePermissions('dinabox.import')
   items(@Param('id') id: string) {
     return this.svc.projectItems(id);
+  }
+
+  /** O JSON do Dinabox como foi buscado (o mesmo pedido.json do plugin do Speedy), para conferir o que veio. */
+  @Get('projects/:id/json')
+  @RequirePermissions('dinabox.import')
+  async json(@Param('id') id: string, @Res() res: Response) {
+    const r = await this.svc.rawJson(id);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(r.name)}"`);
+    res.send(JSON.stringify(r.raw, null, 2));
   }
 
   @Get('next-lot-code')

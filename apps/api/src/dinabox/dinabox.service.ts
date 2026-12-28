@@ -126,6 +126,11 @@ export class DinaboxService {
   }
 
   /** Itens do projeto (com regras e roteiro do cadastro atual) e o resumo por etapa. */
+  async rawJson(projectId: string) {
+    const imp = await this.latest(projectId);
+    return { name: `pedido-${imp.project.code}-v${imp.version ?? 0}.json`, raw: imp.raw };
+  }
+
   async projectItems(projectId: string) {
     const imp = await this.latest(projectId);
     const cat = await this.catalog.forExplode();

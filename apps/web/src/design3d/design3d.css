@@ -15,8 +15,6 @@
   --ok: #86d9a0; --ok-soft: #16301f; --warn: #ecc27a; --warn-soft: #35290f; --err: #ff9d9d; --err-soft: #3c1a1a;
   --flutua: 0 0 0 1px rgb(255 255 255 / .08), 0 4px 16px rgb(0 0 0 / .4);
 }
-/* A lista fica dentro do menu do sistema: no escuro usa o azul dele. */
-:root[data-theme="dark"] .p3l { --panel: #1e293b; --border: #334158; --campo: #172135; --campo-2: #2b3a52; --muted: #b9c3d1; }
 .p3ui :is(h1, h2, h3) { letter-spacing: -.012em; font-weight: 600; }
 .p3-ic { width: 17px; height: 17px; flex: none; display: block; }
 

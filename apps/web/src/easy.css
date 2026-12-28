@@ -207,5 +207,6 @@ input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; accent-
 }
 /* Modo noturno: as cores fortes somem no fundo escuro quando viram contorno ou desenho. */
 :root[data-theme="dark"] .ez-stage:not(.on):not(:hover) .ez-ico, :root[data-theme="dark"] .ez-scanbox > .ez-ico { color: var(--t-soft); }
-:root[data-theme="dark"] .ez-back { background: #475569; }
+:root[data-theme="dark"] .ez-back { background: #303035; }
 :root[data-theme="dark"] .ez-pick button.on, :root[data-theme="dark"] .ez-pick button.on:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
+:root[data-theme="dark"] .t-chumbo { --t: #52525b; --t-soft: #e4e4e7; }

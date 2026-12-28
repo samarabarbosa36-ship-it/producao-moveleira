@@ -43,7 +43,7 @@ describe('Projeto 3D: peças iguais às dos balcões já cortados', () => {
   it('lote 54 M17: quatro gavetas', () => {
     expect(doNosso(novoModulo('gavetas', 17, { l: 307.3, a: 644, p: 580, ...deitada }))).toEqual(doReal(reais['lote54-M17']));
   });
-  it('lote 33 M2: três gavetas altas (dois parafusos por canto), menos a travessa em pé, que trava a gaveta', () => {
+  it('lote 33 M2: três gavetas altas (dois parafusos por canto), menos a travessa em pé', () => {
     const semTrav = (l: string[]) => l.filter((x) => !/^(Travessa|Lateral (esq|dir))/.test(x));
     const m = novoModulo('gavetas', 2, { l: 900, a: 690, p: 600, gavetas: 3, folgaGaveta: 54, travTras: false });
     expect(semTrav(doNosso(m))).toEqual(semTrav(doReal(reais['lote33-M2'])));
@@ -53,7 +53,14 @@ describe('Projeto 3D: peças iguais às dos balcões já cortados', () => {
     const latR = (n: string) => reais['lote33-M2'].find((p) => p.nome === n)!;
     expect(rasos(lat('Lateral esquerda').A)).toEqual(rasos(latR('Lateral esquerda').A));
     expect(rasos(lat('Lateral direita').B)).toEqual(rasos(latR('Lateral direita').B));
-    expect(pecasDe({ ...m, travFrente: 'pe' }, 15, 15)).toMatchObject({ pecas: [], avisos: [{ nivel: 'erro' }] });
+    // Com a travessa em pé, só a gaveta de cima fica mais baixa e passa por baixo dela.
+    const pe = pecasDe({ ...m, travFrente: 'pe' }, 15, 15), alt = (k: string) => pe.pecas.find((p) => p.k === k)!;
+    expect(pe.avisos.filter((a) => a.nivel === 'erro')).toEqual([]);
+    expect([1, 2, 3].map((i) => alt(`g${i}.latE`).l)).toEqual([172, 172, 129]);
+    expect(alt('g3.latE').box[1] + alt('g3.latE').box[4]).toBeLessThan(alt('travF').box[1]);
+    // O furo da corrediça acompanha o meio da gaveta mais baixa.
+    expect(alt('latE').A.filter((f) => f.z === 0.2).map((f) => f.y)).toContain((alt('g3.latE').box[1] + 129 / 2 - 15) / 10);
+    expect(pecasDe(novoModulo('gavetas', 2, { a: 660, travFrente: 'pe' }), 15, 15).avisos[0].txt).toContain('travessa em pé');
   });
 });
 
@@ -90,6 +97,9 @@ describe('Projeto 3D: peças iguais às do projeto ÁREA GOURMET', () => {
     // A gaveta de cima (100 mm) foi escolhida à mão: compara as de 120 mm (a esquerda o Dinabox repete furo, ver normal()).
     const alta = (l: string[]) => [...new Set(l.filter((x) => !/x(100|76)\.0x|Lateral esq/.test(x)))];
     expect(alta(nosso2(m107, /^(Gaveta|Tampa|Base)/))).toEqual(alta(real2('lote60-M107', /^(Gaveta|Tampa|Base)/)));
+    // Com a travessa no lugar, a gaveta de cima sai com 100 mm, igual à que foi cortada.
+    const tr = pecasDe({ ...m107, aj: undefined }, 15, 15).pecas;
+    expect([1, 2, 3, 4].map((i) => tr.find((p) => p.k === `g${i}.latD`)!.l)).toEqual([120, 120, 120, 100]);
     const m31 = novoModulo('gavetas', 31, { l: 383, a: 745, p: 614, gavetas: 2, corr: 'invisivel', travTras: false, travFrente: 'pe', folgaTopo: 17, folgaGaveta: 96 });
     compara(m31, 'lote60-M31', /^(Gaveta|Base|Travessa)/);
     const f = (ps: string) => ps.match(/F1\/(37|261)\/-\/-\/28\/\S+/g);
@@ -179,7 +189,8 @@ describe('Projeto 3D: padrões da empresa', () => {
     const g = vestir(novoModulo('gavetas', 1), 'balcao', p);
     expect(g).toMatchObject({ corr: 'invisivel', a: 745 });
     expect(pecasDe(g, 15, 15, 6, {}, p.regras).avisos).toEqual([]);
-    expect(vestir(novoModulo('gavetas', 1), 'balcao', PADROES0)).toMatchObject({ travFrente: 'deitada' });
+    expect(vestir(novoModulo('gavetas', 1), 'balcao', PADROES0)).toMatchObject({ travFrente: 'pe' });
+    expect(vestir(novoModulo('gavetas', 1), 'balcao', { ...PADROES0, mods: { ...PADROES0.mods, balcao: { ...PADROES0.mods.balcao, a: 660 } } })).toMatchObject({ travFrente: 'deitada' });
   });
   it('as regras mudam as peças: folga, dobradiças, parafuso e corrediça pelo tamanho', () => {
     const R = { ...REGRAS0, folga: 4, dob: { ...REGRAS0.dob, ponta: 80, faixas: [600, 1500, 2000] as [number, number, number] }, fix: { ...REGRAS0.fix, ponta: 50 }, corrs: [{ ...REGRAS0.corrs[0], comps: [{ c: 350, tras: 289, prod: 'c350' }, { c: 450, tras: 389, prod: 'c450' }, { c: 500, tras: 439 }] }] };

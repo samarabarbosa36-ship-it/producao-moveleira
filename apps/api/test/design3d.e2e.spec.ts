@@ -1,4 +1,5 @@
 /** Projeto 3D feito no próprio sistema: do desenho até o lote, o plano de corte e o G-code. */
+import { type Permission, ROLE_PERMISSIONS } from '../src/common/permissions';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { execSync } from 'child_process';
@@ -33,7 +34,7 @@ describe('Projeto 3D próprio (banco real)', () => {
     prisma = new PrismaClient({ datasources: { db: { url: TEST_DB } } });
     const hash = await bcrypt.hash('senha-forte-1', 4);
     for (const [k, role] of [['adm', 'ADMIN'], ['proj', 'PROJETISTA'], ['op', 'OPERADOR_CNC']] as const) {
-      await prisma.user.create({ data: { email: `${k}@teste`, name: k, role, passwordHash: hash } });
+      await prisma.user.create({ data: { email: `${k}@teste`, name: k, role, passwordHash: hash, extraPermissions: k === 'proj' ? ['design3d.view'] : [] } });
     }
     const { AppModule } = await import('../src/app.module');
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -57,6 +58,10 @@ describe('Projeto 3D próprio (banco real)', () => {
 
   const mat = async (name: string, t: number) => (await prisma.material.create({ data: { code: name, name, thicknessMm: t, kerfMm: 6, marginMm: 10, sheetFormats: { create: [{ lengthMm: 2750, widthMm: 1840 }] } } })).id;
 
+  it('por enquanto só o administrador vê o Projeto 3D', () => {
+    const quem = (p: Permission) => Object.entries(ROLE_PERMISSIONS).filter(([, l]) => l.includes(p)).map(([r]) => r);
+    expect([quem('design3d.view'), quem('design3d.setup')]).toEqual([['ADMIN'], ['ADMIN']]);
+  });
   it('do desenho ao plano de corte e G-code, sem Dinabox', async () => {
     const caixa = await mat('Branco TX 15mm', 15);
     await mat('Branco TX 6mm', 6);

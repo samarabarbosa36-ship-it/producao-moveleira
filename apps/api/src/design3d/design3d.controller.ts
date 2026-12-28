@@ -19,19 +19,19 @@ export class Design3DController {
   constructor(private readonly svc: Design3DService) {}
 
   @Get()
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   list() { return this.svc.list(); }
 
   @Get('base')
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   base() { return this.svc.base(); }
 
   @Get('biblioteca')
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   modelos() { return this.svc.modelos(); }
 
   @Get('padroes')
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   padroes() { return this.svc.padroes(); }
 
   @Put('padroes')
@@ -53,26 +53,26 @@ export class Design3DController {
   viewer(@Param('code') code: string) { return this.svc.viewer(code); }
 
   @Get(':id')
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   get(@Param('id') id: string) { return this.svc.get(id); }
 
   @Post()
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   create(@Body() b: any, @CurrentUser() me: AuthUser) {
     return this.svc.create(str(b, 'name', { required: true, max: 120 })!, str(b, 'client', { max: 120 }), str(b, 'copyOf', { max: 60 }), me.id);
   }
 
   @Put(':id')
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   save(@Param('id') id: string, @Body() b: any, @CurrentUser() me: AuthUser) {
     return this.svc.save(id, { rev: rev(b), name: str(b, 'name', { required: true, max: 120 })!, client: str(b, 'client', { max: 120 }), data: b?.data }, me.id);
   }
 
   @Delete(':id')
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   remove(@Param('id') id: string, @CurrentUser() me: AuthUser) { return this.svc.remove(id, me.id); }
 
   @Post(':id/produzir')
-  @RequirePermissions('dinabox.import')
+  @RequirePermissions('design3d.view')
   send(@Param('id') id: string, @Body() b: any, @Req() req: Request, @CurrentUser() me: AuthUser) { return this.svc.send(id, rev(b), origem(req), me.id); }
 }

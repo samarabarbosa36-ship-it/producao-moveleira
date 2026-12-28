@@ -446,14 +446,16 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
 
   // Gavetas
   const hg = g ? (hFrentes - FOLGA * (g - 1)) / g : 0; // altura de cada frente
-  const hl = hg - folgaGav(m, R); // altura da lateral da gaveta
+  // Altura da lateral de cada gaveta. Com a travessa em pé, a de cima fica mais baixa para passar por baixo dela.
+  const hl0 = hg - folgaGav(m, R), sobTrav = m.travFrente === 'pe' && !some.has('travF') ? H - m.travLarg - 3 : Infinity;
+  const hls = Array.from({ length: g }, (_, i) => { const cabe = Math.floor(sobTrav - fBaixo - i * (hg + FOLGA) - corr.base); return cabe < hl0 ? cabe : hl0; });
   if (g) {
-    if (hl < 80) erro(`Com ${g} gavetas cada uma fica baixa demais (lateral de ${Math.round(hl)} mm). Use menos gavetas.`);
+    if (hl0 < 80) erro(`Com ${g} gavetas cada uma fica baixa demais (lateral de ${Math.round(hl0)} mm). Use menos gavetas.`);
+    else if (hls[g - 1] < 70) erro(`Embaixo da travessa em pé a gaveta de cima fica baixa demais (lateral de ${Math.max(0, hls[g - 1])} mm). Use menos gavetas, uma travessa mais estreita ou deitada.`);
     if (vao - corr.folga - 2 * T < 100) erro('O balcão é estreito demais para gaveta.');
-    if (m.travFrente === 'pe' && !some.has('travF') && fBaixo + (g - 1) * (hg + FOLGA) + corr.base + hl > H - m.travLarg + 0.5) erro('A gaveta de cima bate na travessa em pé: use a travessa deitada ou aumente quanto a lateral da gaveta é mais baixa que a frente.');
   }
   for (let i = 0; i < g; i++) {
-    const y0 = fBaixo + i * (hg + FOLGA), yb = y0 + corr.base, kg = `g${i + 1}`;
+    const y0 = fBaixo + i * (hg + FOLGA), yb = y0 + corr.base, kg = `g${i + 1}`, hl = hls[i];
     const L = corr.comp, wg = vao - corr.folga, xg = T + corr.folga / 2, zg = P - L;
     for (const [k, sg] of [['latE', 1], ['latD', -1]] as const) for (const x of [corr.frente, corr.tras]) marcas.push({ k, sg, y: yb + (corr.furo ?? hl / 2), z: P - x, de: 'corrediça' });
     ferr.push({ k: 'corredica', q: 1, de: kg, ...(comp?.prod ? { prod: comp.prod } : {}), txt: `${tipoCorr.nome} ${corr.comp} mm` }, { k: 'puxador', q: 1, de: `${kg}.tampa` });
@@ -916,7 +918,7 @@ export const PADROES0: Padroes3D = {
   },
 };
 export const catDe = (m: Modulo3D): Cat3D | null => (ehBalcao(m) ? 'balcao' : m.tipo !== 'aereo' ? null : m.rodape <= 400 ? 'torre' : m.portas ? 'aereo' : 'nicho');
-/** Módulo do sistema com o padrão da empresa. A gaveta usa sempre travessa deitada quando o padrão em pé bateria nela. */
+/** Módulo do sistema com o padrão da empresa. A travessa só deita se, em pé, não sobrar altura para a gaveta de cima. */
 export function vestir(m: Modulo3D, cat: Cat3D | null, p: Padroes3D): Modulo3D {
   if (!cat) return m;
   const v = p.mods[cat], x: Modulo3D = { ...m, ...v };

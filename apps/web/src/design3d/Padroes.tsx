@@ -113,7 +113,7 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
       {cat === 'balcao' && ck('Travessa atrás', !!x.travTras, (travTras) => setM({ travTras }))}
       {ck('Prateleira parafusada', !!x.pratFixa, (b) => setM({ pratFixa: b || undefined }))}
       {chao && ck('Rodapé de madeira embaixo', !x.semQuadro, (b) => setM({ semQuadro: b ? undefined : true }))}
-      {cat === 'balcao' && <p className="muted small">Nas gavetas, a travessa da frente deita sozinha quando em pé ela bateria na gaveta.</p>}
+      {cat === 'balcao' && <p className="muted small">Com a travessa em pé, a gaveta de cima fica mais baixa para passar por baixo dela.</p>}
     </>;
   } else if (aba === 'portas') {
     des = 'porta';

@@ -311,7 +311,7 @@ export default function App() {
   // QR da peça do Projeto 3D: só o desenho, sem o menu.
   if (loc.pathname === '/m3d') return <Suspense fallback={<PageLoading />}><Visor3D /></Suspense>;
   // Projeto 3D: numa guia só dele, usando a tela toda, sem o menu.
-  if (me.role !== 'MONTADOR' && loc.pathname.startsWith('/projetos-3d/') && can('dinabox.import')) return <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}><Routes>{can('design3d.setup') && <Route path="/projetos-3d/padroes" element={<Padroes3D />} />}<Route path="/projetos-3d/:id" element={<Editor3D />} /></Routes></Suspense></PageBoundary>;
+  if (me.role !== 'MONTADOR' && loc.pathname.startsWith('/projetos-3d/') && can('design3d.view')) return <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}><Routes>{can('design3d.setup') && <Route path="/projetos-3d/padroes" element={<Padroes3D />} />}<Route path="/projetos-3d/:id" element={<Editor3D />} /></Routes></Suspense></PageBoundary>;
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.
   if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <Suspense fallback={<PageLoading />}><MobileApp /><DailyRating /></Suspense>;
 
@@ -366,7 +366,7 @@ export default function App() {
       ['/cadastro', 'Cadastro de produtos', can('catalog.view')],
     ] },
     { key: 'projetos', label: 'Projetos', icon: 'projetos', tab: true, items: [
-      ['/projetos-3d', 'Projeto 3D', can('dinabox.import')],
+      ['/projetos-3d', 'Projeto 3D', can('design3d.view')],
       ['/dinabox', 'Projetos Dinabox', can('dinabox.import')],
       ['/aprovacoes', 'Aprovação de projetos', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
       ['/acompanhamento', 'Acompanhamento', can('projects.view')],
@@ -543,8 +543,7 @@ export default function App() {
           <Route path="/etiquetas" element={<LabelTemplates />} />
           <Route path="/etiquetas/:id" element={<LabelEditor />} />
           <Route path="/materiais" element={<Materials />} />
-          <Route path="/projetos-3d" element={<Projetos3D />} />
-          <Route path="/projetos-3d/:id" element={<Editor3D />} />
+          {can('design3d.view') && <Route path="/projetos-3d" element={<Projetos3D />} />}
           <Route path="/dinabox" element={<DinaboxProjects />} />
           <Route path="/dinabox/pedir" element={<DinaboxNeeds />} />
           <Route path="/dinabox/:id" element={<DinaboxProject />} />

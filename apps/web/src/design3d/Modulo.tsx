@@ -58,6 +58,7 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup,
           {balcao && <label className="f">Travessa da frente<select value={m.travFrente} onChange={(e) => muda({ travFrente: e.target.value as 'pe' | 'deitada' })}><option value="pe">Em pé</option><option value="deitada">Deitada</option></select></label>}
           {balcao && num('Largura da travessa', 'travLarg', 500)}
         </div>
+        {m.tipo === 'gavetas' && m.travFrente === 'pe' && <p className="muted small">A gaveta de cima fica mais baixa para passar por baixo da travessa.</p>}
         {balcao && <label className="p3-ck"><input type="checkbox" checked={m.travTras} onChange={(e) => muda({ travTras: e.target.checked })} />Travessa atrás</label>}
         {portas && <label className="p3-ck"><input type="checkbox" checked={!!m.pratFixa} onChange={(e) => muda({ pratFixa: e.target.checked || undefined })} />Prateleira parafusada</label>}
         {(balcao || m.rodape <= 400) && <label className="p3-ck"><input type="checkbox" checked={!m.semQuadro} onChange={(e) => muda({ semQuadro: e.target.checked ? undefined : true })} />Rodapé de madeira embaixo</label>}

@@ -80,6 +80,9 @@ model User {
   timePunches        TimePunch[]
   dayReports         DayReport[]
   systemRatings      SystemRating[]
+
+  designs3dCreated Design3D[] @relation("Design3DCreatedBy")
+  designs3dUpdated Design3D[] @relation("Design3DUpdatedBy")
 }
 
 model AuditLog {
@@ -191,6 +194,7 @@ model Project {
   lots           Lot[]
   lotLinks       LotProject[]
   dinaboxImports DinaboxImport[]
+  design3d       Design3D?
   approvals      ProjectApproval[]
   cancelRequests ProjectCancelRequest[]
   volumes        PackVolume[]
@@ -939,7 +943,7 @@ model DinaboxImport {
   project     Project           @relation(fields: [projectId], references: [id])
   dinaboxId   String
   version     Int?
-  source      String // "api" ou "arquivo"
+  source      String // "api", "arquivo" ou "3d" (projeto feito no próprio sistema)
   raw         Json
   createdById String
   createdBy   User              @relation(fields: [createdById], references: [id])
@@ -947,6 +951,28 @@ model DinaboxImport {
   approvals   ProjectApproval[]
 
   @@index([projectId, createdAt])
+}
+
+// Projeto 3D feito no próprio sistema (paredes + balcões). "data" é o desenho (Projeto3D em design3d/engine.ts);
+// ao mandar para a produção vira um DinaboxImport com source "3d", no mesmo formato do Dinabox.
+model Design3D {
+  id          String    @id @default(uuid())
+  number      Int       @unique @default(autoincrement())
+  name        String
+  client      String?
+  data        Json
+  // Sobe a cada gravação: evita que duas pessoas apaguem o trabalho uma da outra.
+  rev         Int       @default(1)
+  projectId   String?   @unique
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  sentRev     Int?
+  sentAt      DateTime?
+  createdById String
+  createdBy   User      @relation("Design3DCreatedBy", fields: [createdById], references: [id])
+  updatedById String
+  updatedBy   User      @relation("Design3DUpdatedBy", fields: [updatedById], references: [id])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 enum StockMoveType {

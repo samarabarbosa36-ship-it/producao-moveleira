@@ -895,7 +895,7 @@ export class BoardService {
         materials: [...new Set(parts.map((x: any) => s(x.material_name)).filter(Boolean))],
         thumbnail: thumb(s(m.thumbnail)),
         viewerUrl: first && s(raw.project_id) && s(m.mid)
-          ? `https://www.dinabox.app/apps/3d/module-viewer/?qrcode=${s(raw.project_id)}-${s(m.mid)}-${s(first.id)}-${s(raw.project_author)}`
+          ? `${raw.origem === '3d' ? '/m3d' : 'https://www.dinabox.app/apps/3d/module-viewer/'}?qrcode=${s(raw.project_id)}-${s(m.mid)}-${s(first.id)}-${s(raw.project_author)}`
           : null,
       };
     });

@@ -1,0 +1,132 @@
+/** Projeto 3D feito no próprio sistema: do desenho até o lote, o plano de corte e o G-code. */
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { execSync } from 'child_process';
+import { join } from 'path';
+import request from 'supertest';
+import * as bcrypt from 'bcryptjs';
+import { PrismaClient } from '@prisma/client';
+
+const SERVER = process.env.TEST_PG_SERVER ?? 'postgresql://postgres@localhost:5432';
+const DB_NAME = `producao_e2e_3d_${process.pid}_${Date.now()}`;
+const dbUrl = (name: string) => {
+  const u = new URL(SERVER);
+  u.pathname = `/${name}`;
+  return u.toString();
+};
+const TEST_DB = dbUrl(DB_NAME);
+process.env.DATABASE_URL = TEST_DB;
+process.env.JWT_SECRET = 'segredo-de-teste';
+
+import { novoModulo, Projeto3D, SALA0 } from '../src/design3d/engine';
+
+describe('Projeto 3D próprio (banco real)', () => {
+  let app: INestApplication;
+  let prisma: PrismaClient;
+  let adminDb: PrismaClient;
+  const tok: Record<string, string> = {};
+
+  beforeAll(async () => {
+    adminDb = new PrismaClient({ datasources: { db: { url: dbUrl('postgres') } } });
+    await adminDb.$executeRawUnsafe(`CREATE DATABASE "${DB_NAME}"`);
+    execSync('npx prisma migrate deploy', { cwd: join(__dirname, '..'), env: { ...process.env, DATABASE_URL: TEST_DB }, stdio: 'ignore' });
+    prisma = new PrismaClient({ datasources: { db: { url: TEST_DB } } });
+    const hash = await bcrypt.hash('senha-forte-1', 4);
+    for (const [k, role] of [['adm', 'ADMIN'], ['proj', 'PROJETISTA'], ['op', 'OPERADOR_CNC']] as const) {
+      await prisma.user.create({ data: { email: `${k}@teste`, name: k, role, passwordHash: hash } });
+    }
+    const { AppModule } = await import('../src/app.module');
+    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = mod.createNestApplication();
+    app.setGlobalPrefix('api');
+    await app.init();
+    for (const k of ['adm', 'proj', 'op']) {
+      tok[k] = (await request(app.getHttpServer()).post('/api/auth/login').send({ email: `${k}@teste`, password: 'senha-forte-1' }).expect(200)).body.token;
+    }
+  }, 120_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await prisma?.$disconnect();
+    await adminDb?.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${DB_NAME}" WITH (FORCE)`);
+    await adminDb?.$disconnect();
+  });
+
+  const api = () => request(app.getHttpServer());
+  const as = (k: string) => ({ Authorization: `Bearer ${tok[k]}` });
+
+  const mat = async (name: string, t: number) => (await prisma.material.create({ data: { code: name, name, thicknessMm: t, kerfMm: 6, marginMm: 10, sheetFormats: { create: [{ lengthMm: 2750, widthMm: 1840 }] } } })).id;
+
+  it('do desenho ao plano de corte e G-code, sem Dinabox', async () => {
+    const caixa = await mat('Branco TX 15mm', 15);
+    await mat('Branco TX 6mm', 6);
+    const frente = await mat('Freijo 18mm', 18);
+    const dob = await prisma.product.create({ data: { code: 'DOB35', name: 'Dobradiça 35', kind: 'COMPRADO', stock: 50 } });
+
+    await api().post('/api/projetos-3d').set(as('op')).send({ name: 'x' }).expect(403);
+    const { id } = (await api().post('/api/projetos-3d').set(as('proj')).send({ name: 'Cozinha', client: 'Fulano' }).expect(201)).body;
+    const d0 = (await api().get(`/api/projetos-3d/${id}`).set(as('proj')).expect(200)).body;
+    expect(d0).toMatchObject({ code: '3D0001', rev: 1, locked: null, data: { mods: [] } });
+    const base = (await api().get('/api/projetos-3d/base').set(as('proj')).expect(200)).body;
+    expect(base.mats.find((m: any) => m.id === caixa)).toMatchObject({ nome: 'Branco TX', esp: 15 });
+    await api().post(`/api/projetos-3d/${id}/produzir`).set(as('proj')).send({ rev: 1 }).expect(400); // vazio
+
+    const data: Projeto3D = {
+      sala: SALA0, mats: { caixa, frente }, ferr: { dobradica: dob.id },
+      mods: [novoModulo('portas', 1, { s: 0 }), novoModulo('gavetas', 2, { s: 100 })], tampo: '#d9d6d0',
+    };
+    const save = (rev: number, dt: Projeto3D) => api().put(`/api/projetos-3d/${id}`).set(as('proj')).send({ rev, name: 'Cozinha', client: 'Fulano', data: dt });
+    await save(1, data).expect(200);
+    await save(1, data).expect(409); // outra pessoa abriu a versão velha
+    // Um em cima do outro: não vai para a produção.
+    const bate = (await api().post(`/api/projetos-3d/${id}/produzir`).set(as('proj')).send({ rev: 2 }).expect(400)).body;
+    expect(bate.message).toContain('em cima do');
+    data.mods[1].s = 800;
+    await save(2, data).expect(200);
+    await api().post(`/api/projetos-3d/${id}/produzir`).set(as('proj')).send({ rev: 2 }).expect(409);
+    const sent = (await api().post(`/api/projetos-3d/${id}/produzir`).set(as('proj')).set('Origin', 'https://fabrica.exemplo').send({ rev: 3 }).expect(201)).body;
+    expect(sent).toMatchObject({ code: '3D0001', pieces: 8 + 5 + 24 });
+
+    // Daqui para a frente é o caminho de sempre: aprovação, lote, plano.
+    const proj = (await api().get(`/api/dinabox/projects/${sent.projectId}`).set(as('proj')).expect(200)).body;
+    expect(proj.project).toMatchObject({ code: '3D0001', designId: id, modules: 2, client: 'Fulano' });
+    expect(proj.lines.find((l: any) => l.reference === 'DOB35')).toMatchObject({ quantity: 4, productId: dob.id });
+    const ap = (await api().post('/api/approvals').set(as('proj')).send({ projectId: sent.projectId }).expect(201)).body;
+    expect((await api().post(`/api/projetos-3d/${id}/produzir`).set(as('proj')).send({ rev: 3 }).expect(400)).body.message).toContain('aprovação');
+    await api().post(`/api/approvals/${ap.id}/approve`).set(as('adm')).send({}).expect(201);
+    const r = (await api().post('/api/dinabox/lot').set(as('proj')).send({ projectIds: [sent.projectId], lotCode: '77' }).expect(201)).body;
+    const prev = (await api().get(`/api/imports/${r.importId}`).set(as('proj')).expect(200)).body;
+    expect(prev.summary).toMatchObject({ activeRows: sent.pieces, unknownMaterials: [], canConfirm: true });
+    const { lotId } = (await api().post(`/api/imports/${r.importId}/confirm`).set(as('proj')).send({ projectId: sent.projectId }).expect(201)).body;
+    const pieces = await prisma.piece.findMany({ where: { lotId } });
+    const porta = pieces.find((p) => p.name === 'Porta Esq.')!;
+    expect(porta).toMatchObject({ moduleCode: 'M1', materialRaw: 'Freijo 18mm', edgeLeft: '0.45 Freijo' });
+    expect(porta.qrcode).toMatch(/^https:\/\/fabrica\.exemplo\/m3d\?qrcode=3D0001-M1-1P\d+-0$/);
+    expect((porta.machining as any).B).toHaveLength(6);
+    expect((await api().post(`/api/projetos-3d/${id}/produzir`).set(as('proj')).send({ rev: 3 }).expect(400)).body.message).toContain('lote 77');
+
+    await api().get('/api/machines/default').set(as('adm')).expect(200); // cria a máquina padrão com as ferramentas
+    const plan = (await api().post(`/api/lots/${lotId}/cut-plans`).set(as('proj')).send({})).body;
+    const full = (await api().get(`/api/cut-plans/${plan.id}`).set(as('proj')).expect(200)).body;
+    expect(full.unplaced).toHaveLength(0);
+    expect(full.sheets.length).toBeGreaterThanOrEqual(3); // Branco 15, Branco 6 e Freijo 18
+    for (const sh of full.sheets) {
+      const g = (await api().get(`/api/cut-plans/${plan.id}/sheets/${sh.index}/gcode`).set(as('proj')).expect(200)).body;
+      const txt = JSON.stringify(g);
+      expect(txt).toMatch(/G1/);
+    }
+
+    // QR da peça: mostra o que foi para a produção, para qualquer um da fábrica.
+    const ver = (await api().get('/api/projetos-3d/ver/3D0001').set(as('op')).expect(200)).body;
+    expect(ver.data.mods).toHaveLength(2);
+    await api().get('/api/projetos-3d/ver/3D9999').set(as('op')).expect(404);
+
+    // Já está na produção: não apaga; mas dá para duplicar e seguir de outro jeito.
+    await api().delete(`/api/projetos-3d/${id}`).set(as('proj')).expect(400);
+    const cp = (await api().post('/api/projetos-3d').set(as('proj')).send({ name: 'Cozinha 2', copyOf: id }).expect(201)).body;
+    expect((await api().get(`/api/projetos-3d/${cp.id}`).set(as('proj')).expect(200)).body).toMatchObject({ code: '3D0002', projectId: null, data: { mods: [{ n: 1 }, { n: 2 }] } });
+    await api().delete(`/api/projetos-3d/${cp.id}`).set(as('proj')).expect(200);
+    const rows = (await api().get('/api/projetos-3d').set(as('proj')).expect(200)).body;
+    expect(rows).toEqual([expect.objectContaining({ code: '3D0001', modules: 2, project: { id: sent.projectId, code: '3D0001', approval: 'APROVADO', lots: 1 } })]);
+  });
+});

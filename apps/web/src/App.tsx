@@ -79,6 +79,9 @@ const Documents = lazyPage(() => import('./documents/Documents'));
 const Measure = lazyPage(() => import('./measure/Measure'));
 const DinaboxProjects = lazyPage(() => import('./dinabox/DinaboxProjects'));
 const DinaboxProject = lazyPage(() => import('./dinabox/DinaboxProject'));
+const Projetos3D = lazyPage(() => import('./design3d/Projetos3D'));
+const Editor3D = lazyPage(() => import('./design3d/Editor3D'));
+const Visor3D = lazyPage(() => import('./design3d/Visor3D'));
 const DinaboxNeeds = lazyPage(() => import('./dinabox/DinaboxNeeds'));
 const DinaboxSettings = lazyPage(() => import('./dinabox/DinaboxSettings'));
 const Catalog = lazyPage(() => import('./dinabox/Catalog'));
@@ -151,7 +154,7 @@ const NAV_ICON: Record<string, string> = {
   '/agenda': '🚚', '/agenda/minha': '📅', '/quadro/concluidos': '✅', '/quadro/arquivados': '🗄️', '/quadro/configurar': '⚙️',
   '/crm': '🤝', '/crm/retornos': '📞', '/crm/clientes': '👥', '/crm/conversas': '💬', '/ponto': '⏰', '/ponto/equipe': '🕒', '/medicao': '📏', '/orcamentos': '🧾', '/assistencia': '🛠️', '/assistencia/pos-venda': '⭐',
   '/estoque': '📦', '/ferramentas': '🧰', '/compras': '🛒', '/fornecedores': '🏭', '/retalhos': '🧩', '/materiais': '🪵', '/cadastro': '📚',
-  '/dinabox': '📐', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
+  '/dinabox': '📐', '/projetos-3d': '🧊', '/aprovacoes': '👍', '/acompanhamento': '🔎', '/projetos': '📁', '/cancelamentos': '⛔', '/chamados': '💬', '/documentos': '📎',
   '/fabrica': '🏠', '/producao': '🏭', '/lotes/novo': '➕', '/lotes': '🗂️', '/lotes/manual': '✍️', '/apontamento': '📷', '/embalagem': '📦', '/outro-lado': '🔄',
   '/avarias': '⚠️', '/produtividade': '⏱️', '/manutencao': '🛠️', '/usinagens-padrao': '🔩', '/modelos-desenho': '✏️', '/importar': '⬆️', '/importacoes': '🕘',
   '/configuracoes': '🛠️', '/etiquetas': '🏷️', '/configuracoes/dinabox': '🔗', '/configuracoes/tv': '📺', '/configuracoes/backup': '💾', '/configuracoes/empresas': '🏢',
@@ -304,6 +307,8 @@ export default function App() {
   if (me.mustChangePassword) return <CreatePassword />;
   // Impressão de etiquetas abre sem o menu, só com as etiquetas.
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
+  // QR da peça do Projeto 3D: só o desenho, sem o menu.
+  if (loc.pathname === '/m3d') return <Suspense fallback={<PageLoading />}><Visor3D /></Suspense>;
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.
   if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <Suspense fallback={<PageLoading />}><MobileApp /><DailyRating /></Suspense>;
 
@@ -358,6 +363,7 @@ export default function App() {
       ['/cadastro', 'Cadastro de produtos', can('catalog.view')],
     ] },
     { key: 'projetos', label: 'Projetos', icon: 'projetos', tab: true, items: [
+      ['/projetos-3d', 'Projeto 3D', can('dinabox.import')],
       ['/dinabox', 'Projetos Dinabox', can('dinabox.import')],
       ['/aprovacoes', 'Aprovação de projetos', can('projects.view') && (can('projects.approve') || can('dinabox.import'))],
       ['/acompanhamento', 'Acompanhamento', can('projects.view')],
@@ -534,6 +540,8 @@ export default function App() {
           <Route path="/etiquetas" element={<LabelTemplates />} />
           <Route path="/etiquetas/:id" element={<LabelEditor />} />
           <Route path="/materiais" element={<Materials />} />
+          <Route path="/projetos-3d" element={<Projetos3D />} />
+          <Route path="/projetos-3d/:id" element={<Editor3D />} />
           <Route path="/dinabox" element={<DinaboxProjects />} />
           <Route path="/dinabox/pedir" element={<DinaboxNeeds />} />
           <Route path="/dinabox/:id" element={<DinaboxProject />} />

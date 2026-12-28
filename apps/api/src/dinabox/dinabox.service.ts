@@ -95,7 +95,7 @@ export class DinaboxService {
     return this.saveProject(body, 'api', userId);
   }
 
-  async saveProject(raw: any, source: 'api' | 'arquivo', userId: string) {
+  async saveProject(raw: any, source: 'api' | 'arquivo' | '3d', userId: string) {
     if (!raw?.project_id || !Array.isArray(raw.woodwork)) {
       throw new BadRequestException('Este arquivo não é um projeto do Dinabox (falta project_id ou woodwork). Envie o pedido.json.');
     }
@@ -140,6 +140,7 @@ export class DinaboxService {
       import: { id: imp.id, version: imp.version, source: imp.source, createdAt: imp.createdAt, createdBy: imp.createdBy.name },
       project: {
         id: imp.project.id, code: imp.project.code, name: imp.project.name, client: imp.project.client,
+        designId: imp.source === '3d' ? raw.design_id ?? null : null,
         author: raw.project_author_name ?? null, status: raw.project_status ?? null, lastModified: raw.project_last_modified ?? null,
         modules: (raw.woodwork ?? []).length,
       },

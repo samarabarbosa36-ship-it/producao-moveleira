@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type Mat3D, type Modulo3D, type Padroes3D, type Projeto3D, SOLTO } from '../../../api/src/design3d/engine';
 import { type Calc, ListaPecas } from './pecas';
 import { criarPalco, type Palco } from './scene';
+import { Ic } from './icones';
 
 /** Projeto de um módulo só, encostado numa parede, para ver o padrão ou o modelo em 3D. Sem chapa padrão, usa a primeira de 15 mm. */
 export function projetoAmostra(m: Modulo3D, p: Padroes3D, mats: Mat3D[]): Projeto3D {
@@ -29,8 +30,8 @@ export function Amostra({ d, calc, mats, peca, onPeca, aberto: abre = false, lis
         <div ref={host} className="p3-tela" onPointerDown={(e) => { clique.current = { x: e.clientX, y: e.clientY }; }}
           onPointerUp={(e) => { const c = clique.current; if (onPeca && c && Math.hypot(e.clientX - c.x, e.clientY - c.y) < 6) onPeca(palco.current?.pegar(e.clientX, e.clientY)?.ref); }} />
         <div className="p3-modo">
-          <button type="button" className={aberto ? 'on' : ''} onClick={() => { setAberto(!aberto); setExplodir(false); }}>🚪 {aberto ? 'Fechar' : 'Abrir'}</button>
-          <button type="button" className={explodir ? 'on' : ''} onClick={() => { setExplodir(!explodir); setAberto(false); }}>💥 Separar peças</button>
+          <button type="button" className={aberto ? 'on' : ''} onClick={() => { setAberto(!aberto); setExplodir(false); }}><Ic n="porta" />{aberto ? 'Fechar' : 'Abrir'}</button>
+          <button type="button" className={explodir ? 'on' : ''} onClick={() => { setExplodir(!explodir); setAberto(false); }}><Ic n="separar" />Separar peças</button>
         </div>
       </div>
       {avisos.map((a, i) => <div key={i} className={`alert small ${a.nivel === 'erro' ? 'err' : 'warn'}`}>{a.txt}</div>)}

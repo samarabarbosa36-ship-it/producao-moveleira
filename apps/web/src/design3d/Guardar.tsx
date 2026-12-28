@@ -15,7 +15,7 @@ export function Guardar({ m, id, modelos, onClose, onSave }: { /** Mudando um qu
     catch (e) { setErr(e instanceof ApiError || e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   return (
-    <Modal title="Salvar na biblioteca" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className={igual ? 'danger' : 'primary'} disabled={busy || !nome.trim() || !!(id && igual)} onClick={() => void salvar()}>{igual && !id ? 'Trocar o que já existe' : '★ Salvar'}</button></>}>
+    <Modal title="Salvar na biblioteca" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className={igual ? 'danger' : 'primary'} disabled={busy || !nome.trim() || !!(id && igual)} onClick={() => void salvar()}>{igual && !id ? 'Trocar o que já existe' : 'Salvar'}</button></>}>
       <div className="p3-form">
         <label className="f">Nome do módulo<input autoFocus value={nome} maxLength={60} onChange={(e) => setNome(e.target.value)} /></label>
         <label className="f">Grupo<input value={grupo} maxLength={40} list="p3-grupos" onChange={(e) => setGrupo(e.target.value)} /></label>

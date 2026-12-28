@@ -276,7 +276,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
   r.outputColorSpace = THREE.SRGBColorSpace;
   el.appendChild(r.domElement);
   const cena = new THREE.Scene();
-  cena.background = new THREE.Color('#eef0f7');
+  cena.background = new THREE.Color(getComputedStyle(el).getPropertyValue('--p3-cena').trim() || '#f1f1ef');
   cena.add(new THREE.HemisphereLight('#ffffff', '#b9b2a6', 1.35));
   const sol = new THREE.DirectionalLight('#ffffff', 1.7);
   sol.castShadow = true;

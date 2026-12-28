@@ -3,6 +3,7 @@ import { inverter, ladoCerto, medirParede, paredes, type Ponto, type Projeto3D, 
 import { Modal } from '../ui';
 import { lerMm, Num } from './Num';
 import { porFora } from './scene';
+import { Ic } from './icones';
 
 /**
  * Telinha das paredes: escolhe altura e espessura, desenha a planta digitando as medidas e o ambiente inteiro
@@ -108,7 +109,7 @@ export function Paredes({ d, novo, onClose, onSave }: { d: Projeto3D; novo: bool
 
   const salvar = () => onSave(reencaixar({ ...d, ...pronto }));
   return (
-    <Modal wide title="Paredes do ambiente" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={ws.length < 1} onClick={salvar}>✓ Criar o ambiente</button></>}>
+    <Modal wide title="Paredes do ambiente" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={ws.length < 1} onClick={salvar}>Criar o ambiente</button></>}>
       <div className="p3w">
         <div className="p3w-form">
           <div className="p3w-duas">
@@ -123,7 +124,7 @@ export function Paredes({ d, novo, onClose, onSave }: { d: Projeto3D; novo: bool
               <span className="small muted">Depois toque na direção (ou use as setas do teclado):</span>
               <div className="p3w-setas">{SETAS.map((s) => <button key={s.k} type="button" title={`Parede ${s.nome}`} aria-label={`Parede ${s.nome}`} onClick={() => por(s.v, digitada)}>{s.t}</button>)}</div>
               <label className="p3-ck"><input type="checkbox" checked={livre} onChange={(e) => setLivre(e.target.checked)} />Parede inclinada (de 15 em 15 graus, com o mouse)</label>
-              <button type="button" disabled={pts.length < 3} onClick={fecha}>⬜ Fechar o ambiente</button>
+              <button type="button" disabled={pts.length < 3} onClick={fecha}><Ic n="quadro" />Fechar o ambiente</button>
             </div>
           )}
           {msg && <div className="alert warn small">{msg}</div>}
@@ -134,9 +135,9 @@ export function Paredes({ d, novo, onClose, onSave }: { d: Projeto3D; novo: bool
             </div>
           )}
           <div className="p3-linha">
-            <button type="button" disabled={hist.length < 2} onClick={() => { setHist(hist.slice(0, -1)); setMsg(null); }}>↶ Desfazer</button>
-            <button type="button" disabled={!pts.length} onClick={() => { muda({ pts: [], fechado: false }); setRumo({ x: 1, y: 0 }); setInv(false); }}>🗑 Começar de novo</button>
-            {!fechado && ws.length > 0 && <button type="button" onClick={() => setInv(!inv)} title="Os móveis ficam do lado de dentro">⇄ Trocar o lado de dentro</button>}
+            <button type="button" disabled={hist.length < 2} onClick={() => { setHist(hist.slice(0, -1)); setMsg(null); }}><Ic n="desfazer" />Desfazer</button>
+            <button type="button" disabled={!pts.length} onClick={() => { muda({ pts: [], fechado: false }); setRumo({ x: 1, y: 0 }); setInv(false); }}><Ic n="lixo" />Começar de novo</button>
+            {!fechado && ws.length > 0 && <button type="button" onClick={() => setInv(!inv)} title="Os móveis ficam do lado de dentro"><Ic n="lados" />Trocar o lado de dentro</button>}
           </div>
         </div>
         <div className="p3w-des">

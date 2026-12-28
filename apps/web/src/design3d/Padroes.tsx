@@ -14,14 +14,15 @@ import { Num } from './Num';
 import { MaisPecas, PecaEdit } from './PecaEdit';
 import { DetalhePeca, useCalc } from './pecas';
 import { SelMat } from './SelMat';
-import './design3d.css';
+import { Ic } from './icones';
+import './estilo';
 
 type Sala = { rev: number; p: Padroes3D };
 type Base = { mats: Mat3D[]; prods: Prod3D[] };
 /** Tela dos administradores: como os módulos novos nascem, as medidas de fabricação e os módulos da empresa. */
 export default function Padroes() {
   const { data, error } = useLoad(() => Promise.all([api.get<Sala>('/projetos-3d/padroes'), api.get<Base>('/projetos-3d/base'), api.get<Modelo[]>('/projetos-3d/biblioteca')]), []);
-  if (!data) return error ? <div className="p3"><ErrorBox error={error} /></div> : <Loading show />;
+  if (!data) return error ? <div className="p3ui p3"><ErrorBox error={error} /></div> : <Loading show />;
   return <Tela v={data[0]} base={data[1]} modelos0={data[2]} />;
 }
 
@@ -143,7 +144,7 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
       <Tit t="Gavetas e corrediças" s="A gaveta usa sempre a corrediça mais comprida que cabe no fundo do móvel." />
       <div className="p3-chips">
         {R.corrs.map((c) => <button key={c.id} type="button" className={c.id === cs.id ? 'on' : ''} onClick={() => setCorr(c.id)}>{c.nome}</button>)}
-        <button type="button" onClick={() => { const id = `c${Date.now().toString(36)}`; setR({ corrs: [...R.corrs, { ...structuredClone(cs), id, nome: `${cs.nome} (cópia)`.slice(0, 40) }] }); setCorr(id); }}>+ Novo tipo</button>
+        <button type="button" onClick={() => { const id = `c${Date.now().toString(36)}`; setR({ corrs: [...R.corrs, { ...structuredClone(cs), id, nome: `${cs.nome} (cópia)`.slice(0, 40) }] }); setCorr(id); }}><Ic n="mais" />Novo tipo</button>
       </div>
       <label className="f">Nome<input value={cs.nome} maxLength={40} onChange={(e) => setC({ nome: e.target.value })} /></label>
       <div className="p3-meds">
@@ -162,12 +163,12 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
           <Num key={`a${i}`} value={c.c} min={200} max={800} onChange={(q) => comp(i, { c: q, tras: Math.min(c.tras, q - 10) })} />,
           <Num key={`b${i}`} value={c.tras} min={60} max={c.c - 10} onChange={(tras) => comp(i, { tras })} />,
           <select key={`c${i}`} value={c.prod ?? ''} aria-label={`Produto da corrediça de ${c.c} mm`} onChange={(e) => comp(i, { prod: e.target.value || undefined })}><option value="">O escolhido no projeto</option>{base.prods.filter((q) => FERR[1].serve(q.name) || q.id === c.prod).map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</select>,
-          <button key={`d${i}`} type="button" className="danger" disabled={cs.comps.length < 2} aria-label={`Tirar a de ${c.c} mm`} onClick={() => setC({ comps: cs.comps.filter((_, j) => j !== i) })}>✕</button>,
+          <button key={`d${i}`} type="button" className="p3-so danger" disabled={cs.comps.length < 2} aria-label={`Tirar a de ${c.c} mm`} onClick={() => setC({ comps: cs.comps.filter((_, j) => j !== i) })}><Ic n="x" /></button>,
         ])}
       </div>
       <div className="p3-linha">
-        <button type="button" onClick={() => { const u = cs.comps.at(-1)!, c = Math.min(800, u.c + 50); setC({ comps: [...cs.comps, { c, tras: u.tras + c - u.c }] }); }}>+ Comprimento</button>
-        {cs.id !== 'tele' && <button type="button" className="danger" onClick={() => { if (!confirm(`Tirar "${cs.nome}" dos padrões? Os projetos já feitos não mudam.`)) return; const b = p.mods.balcao; setP({ ...p, regras: { ...R, corrs: R.corrs.filter((c) => c.id !== cs.id) }, mods: b.corr === cs.id ? { ...p.mods, balcao: { ...b, corr: undefined } } : p.mods }); setCorr(R.corrs[0].id); }}>🗑 Tirar este tipo</button>}
+        <button type="button" onClick={() => { const u = cs.comps.at(-1)!, c = Math.min(800, u.c + 50); setC({ comps: [...cs.comps, { c, tras: u.tras + c - u.c }] }); }}><Ic n="mais" />Comprimento</button>
+        {cs.id !== 'tele' && <button type="button" className="danger" onClick={() => { if (!confirm(`Tirar "${cs.nome}" dos padrões? Os projetos já feitos não mudam.`)) return; const b = p.mods.balcao; setP({ ...p, regras: { ...R, corrs: R.corrs.filter((c) => c.id !== cs.id) }, mods: b.corr === cs.id ? { ...p.mods, balcao: { ...b, corr: undefined } } : p.mods }); setCorr(R.corrs[0].id); }}><Ic n="lixo" />Tirar este tipo</button>}
       </div>
       <p className="muted small">Confira os furos no manual da corrediça ou numa gaveta pronta antes de cortar para um cliente. A corrediça que o balcão novo usa se escolhe em Balcões.</p>
     </>;
@@ -220,14 +221,14 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
       <Tit t="Biblioteca da empresa" s="Módulos prontos do jeito da fábrica, com as medidas, a montagem e as peças que você definir. Aparecem para toda a equipe." />
       {modelos.length > 0 ? <div className="p3-libs">{modelos.map((o) => { const q = deModelo(o), m = criar(q, 1, p); return (
         <div key={o.id} className="p3-grade"><Mini m={m} /><b>{q.nome}</b><small className="muted">{o.grupo} · {m.l} × {m.a} × {m.p}</small>
-          <div className="p3-linha"><button type="button" className="primary" onClick={() => abrir(q, o.id)}>✎ Mudar</button><button type="button" className="danger" aria-label={`Tirar ${q.nome}`} onClick={() => void tirar(o.id, q.nome)}>🗑</button></div></div>); })}</div>
+          <div className="p3-linha"><button type="button" onClick={() => abrir(q, o.id)}><Ic n="lapis" />Mudar</button><button type="button" className="p3-so danger" aria-label={`Tirar ${q.nome}`} onClick={() => void tirar(o.id, q.nome)}><Ic n="lixo" /></button></div></div>); })}</div>
         : <p className="panel muted">Ainda não há módulo da empresa. Comece por um dos módulos do sistema aqui embaixo.</p>}
       <h3>Módulos do sistema</h3>
       <p className="muted small">Criar a partir deste abre uma cópia para você mudar e salvar. Desmarque os que a fábrica não usa: eles somem da lista dos projetistas.</p>
       <div className="p3-libs">{PRONTOS.map((q) => { const m = criar(q, 1, p), some = p.ocultos.includes(q.k); return (
         <div key={q.k} className={`p3-grade${some ? ' some' : ''}`}><Mini m={m} /><b>{q.nome}</b>
           {ck('Aparece', !some, (b) => setP({ ...p, ocultos: b ? p.ocultos.filter((k) => k !== q.k) : [...p.ocultos, q.k] }))}
-          {q.k !== 'ro' && <button type="button" onClick={() => abrir({ ...q, id: undefined })}>+ Criar a partir deste</button>}</div>); })}</div>
+          {q.k !== 'ro' && <button type="button" onClick={() => abrir({ ...q, id: undefined })}>Criar a partir deste</button>}</div>); })}</div>
     </>;
   }
   const padraoDaTela = () => {
@@ -241,13 +242,13 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
   };
   const semVolta = aba === 'lib' || aba === 'mats' || (aba === 'gavetas' && !PADROES0.regras.corrs.some((c) => c.id === cs.id));
   return (
-    <div className="p3 p3-pad">
+    <div className="p3ui p3 p3-pad">
       <div className="p3-topo">
-        <Link to="/projetos-3d" className="btn" onClick={(e) => { if ((sujo || ed) && !confirm('Sair sem salvar as mudanças?')) e.preventDefault(); }}>✕ Fechar</Link>
+        <Link to="/projetos-3d" className="btn p3-so p3-q" title="Voltar para os projetos" aria-label="Voltar para os projetos" onClick={(e) => { if ((sujo || ed) && !confirm('Sair sem salvar as mudanças?')) e.preventDefault(); }}><Ic n="voltar" /></Link>
         <b className="p3-nome">Padrões do Projeto 3D</b>
         <span className="p3-esp" />
         {!ed && <>{sujo && <button onClick={() => setP(JSON.parse(salvo) as Padroes3D)}>Desfazer mudanças</button>}
-          <button className={sujo ? 'ok-solid' : ''} disabled={!sujo || busy} onClick={() => void salvar()}>{sujo ? '💾 Salvar padrões' : '✓ Salvo'}</button></>}
+          <button className={sujo ? 'primary' : 'p3-q'} disabled={!sujo || busy} onClick={() => void salvar()}>{sujo ? 'Salvar padrões' : <><Ic n="certo" />Salvo</>}</button></>}
       </div>
       <ErrorBox error={err} />
       {ok && <div className="alert ok">{ok}</div>}
@@ -257,7 +258,7 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
           : <>
             <div className="p3-pad-f">
               {corpo}
-              {!semVolta && <button type="button" className="link small" onClick={padraoDaTela}>↺ Voltar aos valores do sistema</button>}
+              {!semVolta && <button type="button" className="link small" onClick={padraoDaTela}><Ic n="normal" />Voltar aos valores do sistema</button>}
             </div>
             {aba !== 'lib' && <aside className="p3-pad-v">
               {des && <Desenho qual={des} foco={foco} />}
@@ -279,14 +280,14 @@ function EditorModulo({ m0, id, p, mats, modelos, onClose, onSave }: { m0: Modul
   return (
     <>
       <div className="p3-pad-f">
-        <div className="p3-linha"><button type="button" onClick={() => { if (hist.length < 2 || confirm('Sair sem salvar este módulo?')) onClose(); }}>← Biblioteca</button>
-          <button type="button" disabled={hist.length < 2} onClick={() => setHist(hist.slice(0, -1))}>↶ Desfazer</button>
-          <button type="button" className="ok-solid" disabled={erro} onClick={() => setGuardar(true)}>★ Salvar na biblioteca</button></div>
+        <div className="p3-linha"><button type="button" onClick={() => { if (hist.length < 2 || confirm('Sair sem salvar este módulo?')) onClose(); }}><Ic n="voltar" />Biblioteca</button>
+          <button type="button" disabled={hist.length < 2} onClick={() => setHist(hist.slice(0, -1))}><Ic n="desfazer" />Desfazer</button>
+          <button type="button" className="primary" disabled={erro} onClick={() => setGuardar(true)}><Ic n="estrela" />Salvar na biblioteca</button></div>
         <div className="tabs">{([['modulo', 'Medidas e montagem'], ['pecas', `Peças (${r.pecas.length})`]] as const).map(([q, t]) => <button key={q} type="button" className={aba === q ? 'on' : ''} onClick={() => setAba(q)}>{t}</button>)}</div>
         {aba === 'modulo' ? <Props so m={m} d={d} mats={mats} trava={false} avisos={[]} muda={muda} aberto={aberto} onAbrir={() => setAberto(!aberto)} onPecas={() => setAba('pecas')} />
           : <>
             {peca && <><DetalhePeca calc={calc} mats={mats} mod={m.id} peca={peca.k} /><PecaEdit key={peca.k} m={m} r={r} mats={mats} muda={muda} trava={false} p={peca} escolher={(q) => setK(q ?? undefined)} /></>}
-            {!r.pecas.length && Object.keys(m.aj ?? {}).map((q) => <button key={q} type="button" onClick={() => muda(ajustar(m, q, null))}>↺ {nomeChave(q)}: voltar ao normal</button>)}
+            {!r.pecas.length && Object.keys(m.aj ?? {}).map((q) => <button key={q} type="button" onClick={() => muda(ajustar(m, q, null))}><Ic n="normal" />{nomeChave(q)}: voltar ao normal</button>)}
             {!peca && <p className="muted small">Clique numa peça, no desenho ou na lista, para mudar chapa, fita, medida e lugar.</p>}
             <MaisPecas m={m} muda={muda} trava={false} escolher={setK} />
           </>}

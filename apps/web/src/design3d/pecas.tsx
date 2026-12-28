@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { type Mat3D, matDa, type Peca3D, type Projeto3D, resolver } from '../../../api/src/design3d/engine';
 import MachiningView from '../MachiningView';
+import { Ic } from './icones';
 
 export type Calc = ReturnType<typeof resolver>;
 export const useCalc = (d: Projeto3D, mats: Mat3D[]) => useMemo(() => resolver(d, mats), [d, mats]);
@@ -23,7 +24,7 @@ export function ListaPecas({ calc, mats, mod, peca, onPeca }: { calc: Calc; mats
           <b className="p3-pecas-t">M{r.m.n} · {r.m.nome} <span className="muted small">{r.pecas.length} peças</span></b>
           {r.pecas.map((p) => (
             <button key={p.k} type="button" className={peca === p.k && mod === r.m.id ? 'on' : ''} onClick={() => onPeca(r.m.id, p.k)}>
-              <span>{p.nome}{(r.m.aj?.[p.k] || p.k.startsWith('x.')) && <i title={p.k.startsWith('x.') ? 'Peça acrescentada' : 'Peça mudada à mão'}> ✎</i>}</span><b>{mm(p.c)} × {mm(p.l)} × {p.e}</b>
+              <span>{p.nome}{(r.m.aj?.[p.k] || p.k.startsWith('x.')) && <i title={p.k.startsWith('x.') ? 'Peça acrescentada' : 'Peça mudada à mão'}><Ic n="lapis" /></i>}</span><b>{mm(p.c)} × {mm(p.l)} × {p.e}</b>
               <small>{(matDa(p, r.mats, mats)?.nome ?? 'sem material')} · {fitaTxt(p)}{furosDe(p) ? ` · ${furosDe(p)} furos` : ''}</small>
             </button>
           ))}

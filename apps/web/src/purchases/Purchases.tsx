@@ -33,7 +33,7 @@ export default function Purchases() {
   const [form, setForm] = useState<{ supplierId?: string; lines: Line[] } | null>(null);
   const [picked, setPicked] = useState<Record<string, string>>({}); // productId -> quantidade escolhida
   const [onlySupplier, setOnlySupplier] = useState('');
-  const [kind, setKind] = useState<'' | 'projetos' | 'minimo'>('');
+  const [kind, setKind] = useState<'' | 'projetos' | 'minimo'>(() => (params.get('tipo') === 'projetos' ? 'projetos' : ''));
 
   const open = (orders.data ?? []).filter((o) => o.status === 'ENVIADO' || o.status === 'PARCIAL');
   const late = open.filter((o) => o.late);

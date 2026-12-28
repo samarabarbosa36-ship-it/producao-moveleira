@@ -64,6 +64,8 @@ model User {
   packItems          PackItem[]
   approvalsRequested ProjectApproval[]      @relation("ApprovalRequestedBy")
   approvalsDecided   ProjectApproval[]      @relation("ApprovalDecidedBy")
+  picks              PickEntry[]
+  pickDeliveries     PickDelivery[]
   cutSheets          CutPlanSheet[]         @relation("CutSheetBy")
   checkedSheets      CutPlanSheet[]         @relation("CutSheetCheckedBy")
   cancelRequested    ProjectCancelRequest[] @relation("CancelRequestedBy")
@@ -489,39 +491,39 @@ enum OffcutStatus {
 
 // Retalho físico em estoque. Entra ao aprovar um plano (sobras acima do mínimo) ou cadastrado à mão.
 model Offcut {
-  id            String         @id @default(uuid())
-  code          String         @unique // R-000001
-  materialId    String
-  material      Material       @relation(fields: [materialId], references: [id])
-  lengthMm      Decimal        @db.Decimal(10, 3)
-  widthMm       Decimal        @db.Decimal(10, 3)
-  status        OffcutStatus   @default(DISPONIVEL)
-  location      String? // colmeia / prateleira
-  notes         String?
+  id             String         @id @default(uuid())
+  code           String         @unique // R-000001
+  materialId     String
+  material       Material       @relation(fields: [materialId], references: [id])
+  lengthMm       Decimal        @db.Decimal(10, 3)
+  widthMm        Decimal        @db.Decimal(10, 3)
+  status         OffcutStatus   @default(DISPONIVEL)
+  location       String? // colmeia / prateleira
+  notes          String?
   // Origem (quando veio de um plano de corte).
-  sourcePlanId  String?
-  sourcePlan    CutPlan?       @relation(fields: [sourcePlanId], references: [id])
-  sourceSheet   Int?
-  sourceLotCode String?
-  usedNote      String?
+  sourcePlanId   String?
+  sourcePlan     CutPlan?       @relation(fields: [sourcePlanId], references: [id])
+  sourceSheet    Int?
+  sourceLotCode  String?
+  usedNote       String?
   // Reservado para um lote (escolhido ao criar o lote ou ao gerar o plano). Outros lotes não usam sozinhos.
-  reservedLotId String?
-  reservedLot   Lot?           @relation("OffcutReservedLot", fields: [reservedLotId], references: [id], onDelete: SetNull)
+  reservedLotId  String?
+  reservedLot    Lot?           @relation("OffcutReservedLot", fields: [reservedLotId], references: [id], onDelete: SetNull)
   // true = o plano de corte escolheu sozinho; false = alguém marcou este retalho para o lote.
-  reservedAuto  Boolean        @default(false)
-  reservedAt    DateTime?
+  reservedAuto   Boolean        @default(false)
+  reservedAt     DateTime?
   // Reserva feita à mão, sem lote: para quem ou para quê.
-  reservedFor   String?
-  usedBy        String? // nome de quem pegou (usedNote = para quê)
-  usedAt        DateTime?
+  reservedFor    String?
+  usedBy         String? // nome de quem pegou (usedNote = para quê)
+  usedAt         DateTime?
   // Lote que ia usar este retalho e ficou sem ele (alguém usou ou liberou). Some quando o plano é refeito.
   takenFromLotId String?
-  events        OffcutEvent[]
-  usedInSheets  CutPlanSheet[] @relation("OffcutCutFrom")
-  createdById   String
-  createdBy     User           @relation("OffcutCreatedBy", fields: [createdById], references: [id])
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  events         OffcutEvent[]
+  usedInSheets   CutPlanSheet[] @relation("OffcutCutFrom")
+  createdById    String
+  createdBy      User           @relation("OffcutCreatedBy", fields: [createdById], references: [id])
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   @@index([materialId, status])
   @@index([reservedLotId])
@@ -1007,9 +1009,45 @@ model ProjectApproval {
   decidedBy       User?          @relation("ApprovalDecidedBy", fields: [decidedById], references: [id])
   decidedAt       DateTime?
   decisionNote    String?
+  picks           PickEntry[]
+  pickDeliveries  PickDelivery[]
 
   @@index([status, requestedAt])
   @@index([projectId])
+}
+
+// Almoxarifado: separação dos itens de um projeto aprovado (o que saiu da prateleira para a caixa do projeto).
+// A baixa no estoque continua na aprovação; aqui fica o físico. Quantidade negativa = desfez.
+model PickEntry {
+  id         String          @id @default(uuid())
+  approvalId String
+  approval   ProjectApproval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  productId  String
+  quantity   Decimal         @db.Decimal(14, 4)
+  userId     String
+  user       User            @relation(fields: [userId], references: [id])
+  note       String?
+  createdAt  DateTime        @default(now())
+
+  @@index([approvalId])
+}
+
+// Entrega do que foi separado: quem recebeu (montador, produção...), com os itens.
+model PickDelivery {
+  id         String          @id @default(uuid())
+  number     Int             @unique @default(autoincrement())
+  approvalId String
+  approval   ProjectApproval @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+  receivedBy String
+  memberId   String?
+  // [{productId, reference, description, unit, quantity}]
+  items      Json
+  note       String?
+  userId     String
+  user       User            @relation(fields: [userId], references: [id])
+  createdAt  DateTime        @default(now())
+
+  @@index([approvalId])
 }
 
 // Apontamento (bipagem): a peça passou pela etapa (Corte, Duplagem, Fitagem...). Uma vez por peça e etapa.
@@ -1122,41 +1160,41 @@ model BoardLabel {
 }
 
 model BoardColumn {
-  id         String   @id @default(uuid())
-  name       String
-  position   Float
+  id                String   @id @default(uuid())
+  name              String
+  position          Float
   // Pessoas responsáveis pela etapa (ids de TeamMember).
-  ownerIds   String[] @default([])
-  color      String?
+  ownerIds          String[] @default([])
+  color             String?
   // Coluna de concluídos: o cartão que entra nela ganha a data de conclusão.
-  done       Boolean  @default(false)
+  done              Boolean  @default(false)
   // Eventos da produção que trazem o cartão para esta coluna sozinho (APROVACAO, APROVADO, RECUSADO, LOTE, CORTE, EMBALAGEM, CARREGADO).
-  autoStages String[] @default([])
+  autoStages        String[] @default([])
   // Campos que o cartão precisa ter para entrar nesta coluna (clientName, sellerId, designerId, saleValue, dueDate, dinaboxCode...).
-  required   String[] @default([])
+  required          String[] @default([])
   // Dias que o cartão pode ficar nesta coluna antes de aparecer "parado há X dias" (vazio = sem limite).
-  maxDays    Int?
+  maxDays           Int?
   // Prazos das etapas: quantos dias antes da entrega o projeto precisa sair desta coluna (vazio = sem prazo).
-  daysBefore Int?
+  daysBefore        Int?
   // Sair desta coluna para a direita exige o botão APROVAR (senha do quadro). Do GCODE em diante: livre.
-  approval   Boolean  @default(false)
+  approval          Boolean  @default(false)
   // Fase do quadro (ETAPA DE VENDA, ETAPA DE EXECUTIVO...): colunas seguidas com a mesma fase ficam juntas, com título e cor.
-  phase      String?
+  phase             String?
   // Fila separada: cria a cópia quando o cartão do projeto ENTRA nesta coluna (ex.: Caderno de montagem <- Fila de corte).
   queueFromColumnId String?
   // Fila separada: quem aprova o que ficou pronto (ids de TeamMember; ex.: Samara). Vazio = "Pronto" direto.
-  reviewerIds String[] @default([])
+  reviewerIds       String[] @default([])
   // Entrar nesta coluna (ou em qualquer uma depois dela) = venda fechada: o cartão ganha a data da venda.
-  sale       Boolean  @default(false)
+  sale              Boolean  @default(false)
   // Coluna de perdidos/declinados: não conta como negociação nem venda.
-  lost       Boolean  @default(false)
+  lost              Boolean  @default(false)
   // Fila separada (ex.: Caderno de montagem): recebe uma CÓPIA do cartão nos eventos marcados em autoStages;
   // o cartão original segue o fluxo. A cópia não anda para os lados: quando fica pronta vai para os "Prontos" da fila.
-  queue      Boolean  @default(false)
-  archived   Boolean  @default(false)
-  trelloId   String?  @unique
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  queue             Boolean  @default(false)
+  archived          Boolean  @default(false)
+  trelloId          String?  @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   cards BoardCard[]
 }
@@ -1169,81 +1207,81 @@ enum CardPriority {
 }
 
 model BoardCard {
-  id            String       @id @default(uuid())
-  number        Int          @unique @default(autoincrement())
-  columnId      String
-  column        BoardColumn  @relation(fields: [columnId], references: [id])
-  position      Float
-  title         String
-  clientName    String?
-  phone         String?
-  city          String?
-  environments  String[]     @default([])
-  sellerId      String?
-  seller        TeamMember?  @relation("CardSeller", fields: [sellerId], references: [id])
-  designerId    String?
-  designer      TeamMember?  @relation("CardDesigner", fields: [designerId], references: [id])
+  id                    String       @id @default(uuid())
+  number                Int          @unique @default(autoincrement())
+  columnId              String
+  column                BoardColumn  @relation(fields: [columnId], references: [id])
+  position              Float
+  title                 String
+  clientName            String?
+  phone                 String?
+  city                  String?
+  environments          String[]     @default([])
+  sellerId              String?
+  seller                TeamMember?  @relation("CardSeller", fields: [sellerId], references: [id])
+  designerId            String?
+  designer              TeamMember?  @relation("CardDesigner", fields: [designerId], references: [id])
   // Outras pessoas no cartão (ids de TeamMember).
-  memberIds     String[]     @default([])
-  materials     String?
-  handles       String?
-  hardware      String?
-  description   String?
-  dinaboxCode   String?
+  memberIds             String[]     @default([])
+  materials             String?
+  handles               String?
+  hardware              String?
+  description           String?
+  dinaboxCode           String?
   // Valor e pagamento: só chefes e vendedores veem (permissão board.values).
-  saleValue     Decimal?     @db.Decimal(14, 2)
+  saleValue             Decimal?     @db.Decimal(14, 2)
   // Quanto do valor do contrato já foi recebido (o resto aparece em "a receber" no painel de vendas).
-  paidValue     Decimal?     @db.Decimal(14, 2)
+  paidValue             Decimal?     @db.Decimal(14, 2)
   // Quanto o cliente disse que quer investir (informado na medição; guia o projetista).
-  budgetValue   Decimal?     @db.Decimal(14, 2)
+  budgetValue           Decimal?     @db.Decimal(14, 2)
   // Data em que a venda fechou (entrou na coluna de venda ou foi informada no cartão).
-  soldAt        DateTime?
-  paymentTerms  String?
-  dueDate       DateTime?    @db.Date
-  priority      CardPriority @default(NORMAL)
-  labels        String[]     @default([])
-  completedAt   DateTime?
+  soldAt                DateTime?
+  paymentTerms          String?
+  dueDate               DateTime?    @db.Date
+  priority              CardPriority @default(NORMAL)
+  labels                String[]     @default([])
+  completedAt           DateTime?
   // Quando entrou na coluna atual (para "parado há X dias").
-  enteredAt     DateTime     @default(now())
+  enteredAt             DateTime     @default(now())
   // Cópia numa fila separada: cartão do projeto de onde veio, e quando a tarefa da fila ficou pronta.
-  sourceCardId  String?
-  sourceCard    BoardCard?   @relation("CardQueueCopy", fields: [sourceCardId], references: [id], onDelete: Cascade)
-  queueCopies   BoardCard[]  @relation("CardQueueCopy")
-  queueDoneAt   DateTime?
-  archived      Boolean      @default(false)
+  sourceCardId          String?
+  sourceCard            BoardCard?   @relation("CardQueueCopy", fields: [sourceCardId], references: [id], onDelete: Cascade)
+  queueCopies           BoardCard[]  @relation("CardQueueCopy")
+  queueDoneAt           DateTime?
+  archived              Boolean      @default(false)
   // Arquivado sozinho depois de 30 dias nos concluídos (ou à mão): continua no banco, na tela "Projetos arquivados".
-  archivedAt    DateTime?
-  trelloId      String?      @unique
-  trelloUrl     String?
+  archivedAt            DateTime?
+  trelloId              String?      @unique
+  trelloUrl             String?
   // Lista do Trello e campos do cartão na última sincronização: só o que mudar no Trello depois disso é trazido.
-  trelloListId  String?
-  trelloSnap    Json?
+  trelloListId          String?
+  trelloSnap            Json?
   // Cliente do CRM e atendimento que virou este projeto.
-  clientId      String?
-  client        Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  dealId        String?      @unique
-  deal          Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  clientId              String?
+  client                Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  dealId                String?      @unique
+  deal                  Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
   // Projeto cancelado pelo cliente (vai para a coluna de perdidos).
-  cancelledAt   DateTime?
-  cancelReason  String?
+  cancelledAt           DateTime?
+  cancelReason          String?
   // % de comissão só deste projeto (vazio = o % do vendedor).
-  commissionPct Decimal?     @db.Decimal(5, 2)
+  commissionPct         Decimal?     @db.Decimal(5, 2)
   // Portal do cliente: link sem login (/portal/<token>) e o que o cliente vê ({ fotos, pagamentos }).
-  portalToken   String?      @unique
-  portalAt      DateTime?
-  portalOpts    Json?
+  portalToken           String?      @unique
+  portalAt              DateTime?
+  portalOpts            Json?
   // Última vez que o cliente abriu o portal.
-  portalSeenAt  DateTime?
+  portalSeenAt          DateTime?
   // Botão APROVAR (com a senha do quadro): libera o cartão para andar para frente a partir desta coluna.
   // Ao mudar de coluna a liberação acaba (a próxima etapa precisa ser aprovada de novo).
   stageApprovedColumnId String?
   stageApprovedAt       DateTime?
   stageApprovedBy       String?
   // Cópia de fila com aprovação: concluída por quem fez e aguardando quem aprova (queueDoneAt só depois de aprovado).
-  queueSubmittedAt DateTime?
-  queueSubmittedBy String?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  queueSubmittedAt      DateTime?
+  queueSubmittedBy      String?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
 
   checklists     BoardChecklist[]
   comments       BoardComment[]

@@ -1,0 +1,31 @@
+/* Estoque › Separação por projeto */
+.pk-queue { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.pk-card { display: block; background: var(--dk-bg-fff, #fff); border: 1px solid var(--dk-bd-e5e7eb, #e5e7eb); border-radius: var(--radius); padding: 12px; color: var(--text); }
+.pk-card:hover { text-decoration: none; border-color: var(--accent); }
+.pk-card.done { opacity: .7; }
+.pk-code { font-size: 1.1em; }
+.pk-name { font-weight: 600; margin: 4px 0 2px; }
+.pk-bar { height: 10px; background: var(--dk-bg-f3f4f6, #f3f4f6); border-radius: 5px; overflow: hidden; margin: 8px 0 4px; }
+.pk-bar i { display: block; height: 100%; background: #16a34a; }
+.pk-late { color: var(--err); font-weight: 700; }
+.pk-miss { color: var(--err); font-weight: 600; }
+.kpi-btn { text-align: left; cursor: pointer; font: inherit; }
+.kpi-btn.on { outline: 2px solid var(--accent); }
+.pk-scan input { font-size: 1.3em; padding: 10px; }
+.pk-table .pk-loc { font-size: 1.15em; }
+.pk-table tr.pk-done td { background: #f0fdf4; color: #166534; }
+:root[data-theme="dark"] .pk-table tr.pk-done td { background: #14532d55; color: #bbf7d0; }
+.pk-act { white-space: nowrap; }
+.pk-act input { width: 64px; margin: 0 4px; }
+.pk-print { display: none; }
+@media print {
+  .pk-print { display: block; color: #000; font-size: 11pt; }
+  .pk-phead { display: flex; gap: 12px; align-items: center; border-bottom: 2px solid #000; padding-bottom: 6px; margin-bottom: 8px; }
+  .pk-phead img { height: 48px; }
+  .pk-phead h1 { margin: 0; font-size: 16pt; }
+  .pk-print table { width: 100%; border-collapse: collapse; }
+  .pk-print th, .pk-print td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
+  .pk-print .num { text-align: right; }
+  .pk-print .pk-box { width: 22px; text-align: center; }
+  .pk-sign { display: flex; justify-content: space-between; margin-top: 18mm; gap: 20px; }
+}

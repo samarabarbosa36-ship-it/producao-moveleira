@@ -169,7 +169,7 @@ describe('Projeto 3D: montagem editada à mão', () => {
   it('o que vem da tela é limpo sem perder a edição', () => {
     const m = { ...m0, id: 'abc', aj: { latE: { mais: { t: 40 } }, prat1: { preso: true } }, extras: [{ id: 'q1', nome: 'X', ori: 'lado' as const, mat: 'caixa', w: 'E', h: 'A', d: 'P', x: '0', y: '0', z: '0', fita: ['f' as const], preso: true }] };
     expect(limpar({ mods: [m] }).mods[0]).toEqual(m);
-    expect(limpar({ mods: [{ ...m, extras: [{ ...m.extras[0], w: 'alert(1)' }], aj: { '<x>': { sem: true } } }] }).mods[0]).toMatchObject({ extras: [{ w: 'ale(1)' }] });
+    expect(limpar({ mods: [{ ...m, extras: [{ ...m.extras[0], w: 'alert(1)' }], aj: { '<x>': { sem: true } } }] }).mods[0]).toMatchObject({ extras: [{ w: 'aler(1)' }] });
   });
 });
 

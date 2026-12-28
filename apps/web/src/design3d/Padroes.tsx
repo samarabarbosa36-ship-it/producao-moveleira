@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { type Cat3D, type Corr3D, limparPadroes, type Mat3D, type Modulo3D, novoModulo, PADROES0, type Padroes3D, type PadraoMod, type Prod3D, RECUO_PRAT, type Regras3D, vestir } from '../../../api/src/design3d/engine';
+import { comTamp, type Cat3D, type Corr3D, limparPadroes, type Mat3D, type Modulo3D, novoModulo, PADROES0, type Padroes3D, type PadraoMod, type Prod3D, RECUO_PRAT, type Regras3D, vestir } from '../../../api/src/design3d/engine';
 import type { Acab3D, TipoAcab } from '../../../api/src/design3d/formas';
 import { Acabamentos } from './Acabamentos';
 import { api } from '../api';
@@ -293,7 +293,7 @@ function EditorModulo({ m0, id, p, mats, modelos, onClose, onSave }: { m0: Modul
           <button type="button" disabled={hist.length < 2} onClick={() => setHist(hist.slice(0, -1))}><Ic n="desfazer" />Desfazer</button>
           <button type="button" className="primary" disabled={erro} onClick={() => setGuardar(true)}><Ic n="estrela" />Salvar na biblioteca</button></div>
         <div className="tabs">{([['modulo', 'Medidas e montagem'], ['pecas', `Peças (${r.pecas.length})`]] as const).map(([q, t]) => <button key={q} type="button" className={aba === q ? 'on' : ''} onClick={() => setAba(q)}>{t}</button>)}</div>
-        {aba === 'modulo' ? <Props so m={m} d={d} mats={mats} trava={false} avisos={[]} muda={muda} aberto={aberto} onAbrir={() => setAberto(!aberto)} onPecas={() => setAba('pecas')} />
+        {aba === 'modulo' ? <Props so m={m} d={d} mats={mats} trava={false} avisos={[]} muda={muda} aberto={aberto} onAbrir={() => setAberto(!aberto)} onPecas={() => setAba('pecas')} onTamp={(l, chao) => muda({ extras: comTamp(m, l, chao, mats.find((x) => x.id === d.mats.frente)?.esp ?? 15).extras })} />
           : <>
             {peca && <><DetalhePeca calc={calc} mats={mats} mod={m.id} peca={peca.k} /><PecaEdit key={peca.k} m={m} r={r} mats={mats} muda={muda} trava={false} p={peca} escolher={(q) => setK(q ?? undefined)} /></>}
             {!r.pecas.length && Object.keys(m.aj ?? {}).map((q) => <button key={q} type="button" onClick={() => muda(ajustar(m, q, null))}><Ic n="normal" />{nomeChave(q)}: voltar ao normal</button>)}

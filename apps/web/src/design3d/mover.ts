@@ -1,4 +1,4 @@
-import { cruza, encaixa, mesmaAltura, type Modulo3D, paredes, pegada, type Ponto, type Projeto3D, quadroDe, type Sala, SOLTO } from '../../../api/src/design3d/engine';
+import { antesDoCanto, cruza, encaixa, mesmaAltura, type Modulo3D, paredes, pegada, type Ponto, type Projeto3D, quadroDe, type Sala, sobras, SOLTO } from '../../../api/src/design3d/engine';
 
 /** Contas da ferramenta Mover (sem desenho): onde os módulos podem parar, encostados na parede ou soltos no ambiente (ilha). */
 export type Lugar = Pick<Modulo3D, 'parede' | 's' | 'x' | 'y' | 'r'>;
@@ -9,7 +9,7 @@ const LONGE = 400; // a mais de 40 cm da parede, solta dela
 export function cabem(ms: Modulo3D[], d: Projeto3D, fixos = d.mods.filter((o) => !ms.some((m) => m.id === o.id))): boolean {
   const ws = paredes(d.sala), eu = ms.map((m) => {
     const w = ws.find((x) => x.i === m.parede);
-    return m.parede === SOLTO || (w && m.s >= -0.5 && m.s + m.l <= w.comp + 0.5) ? pegada(m, d.sala) : null;
+    return m.parede === SOLTO || (w && m.s - (m.canto === 'L' ? 0 : sobras(m).e) >= -0.5 && m.s + m.l + sobras(m).d <= w.comp + 0.5) ? pegada(m, d.sala) : null;
   });
   if (eu.some((p) => !p)) return false;
   const outros = fixos.map((o) => ({ o, p: pegada(o, d.sala) }));
@@ -34,7 +34,7 @@ export function encaixaJuntos(ms: Modulo3D[], v: Ponto, d: Projeto3D, fixos?: Mo
     if (u) pontas.push(Math.min(...u), Math.max(...u));
   }
   const ok = (u: number) => cabem(levar(ms, na(u), d.sala), d, parados);
-  const cand = ms.flatMap((m) => pontas.flatMap((u) => [r1(u - m.s), r1(u - m.s - m.l)])).filter(ok).sort((a, b) => Math.abs(a - q) - Math.abs(b - q));
+  const cand = ms.flatMap((m) => pontas.flatMap((u) => [r1(u - m.s + sobras(m).e), r1(u - m.s - m.l - sobras(m).d)])).filter(ok).sort((a, b) => Math.abs(a - q) - Math.abs(b - q));
   if (cand.length && Math.abs(cand[0] - q) < 60) return na(cand[0]);
   const solto = Math.round(q);
   return ok(solto) ? na(solto) : cand[0] != null ? na(cand[0]) : null;
@@ -57,6 +57,12 @@ function grudaSolto(ms: Modulo3D[], v: Ponto, d: Projeto3D, parados: Modulo3D[])
  * pega = onde o mouse segurou o módulo (na largura e na profundidade dele); so = só nesta parede (ou só solto).
  */
 export function lugarPerto(m: Modulo3D, q: Ponto, pega: { u: number; v: number } | null, d: Projeto3D, so?: number): Lugar | null {
+  // Canto em L: vai de canto em canto, sempre o mais perto do mouse.
+  if (m.canto === 'L' && so !== SOLTO) {
+    const l = paredes(d.sala).filter((w) => antesDoCanto(d.sala, w.i)).sort((a, b) => Math.hypot(a.a.x - q.x, a.a.y - q.y) - Math.hypot(b.a.x - q.x, b.a.y - q.y));
+    for (const w of l) { const s = encaixa(m, w.i, 0, d); if (s != null) return { parede: w.i, s }; }
+    return null;
+  }
   const pv = pega?.v ?? m.p / 2;
   const ws = so === SOLTO ? [] : paredes(d.sala).filter((w) => so == null || w.i === so).map((w) => {
     const u = (q.x - w.a.x) * w.dir.x + (q.y - w.a.y) * w.dir.y, v = (q.x - w.a.x) * w.dentro.x + (q.y - w.a.y) * w.dentro.y;

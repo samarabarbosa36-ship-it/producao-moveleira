@@ -14,14 +14,14 @@ export function Orcamento3D({ d, calc, mats, onClose }: { d: Projeto3D; calc: Ca
     const p: Peca[] = [], f: Ferr[] = [];
     for (const r of calc) {
       for (const x of r.pecas) {
-        const m = matDa(x, r.mats, mats), fita = (x.fita.left ? x.c : 0) + (x.fita.right ? x.c : 0) + (x.fita.top ? x.l : 0) + (x.fita.bottom ? x.l : 0);
+        const m = matDa(x, r.mats, mats), fita = (x.fita.left ? x.c : 0) + (x.fita.right ? x.c : 0) + (x.fita.top ? x.l : 0) + (x.fita.bottom ? x.l : 0) + (x.fitaMao ?? 0);
         // A fita é sempre da cor dela: a da caixa que leva fita da frente é cobrada na chapa da frente.
         const ft = x.matId ? m : r.mats[x.fitaDe];
         const mat = x.grupo === 'fundo' ? 'fundo' : x.grupo === 'caixa' ? 'int' : 'ext';
         p.push({ mod: r.m.id, nome: x.nome, mat, c: x.c, l: x.l, q: 1, fita: ft?.id === m?.id ? fita / 1000 : 0, esp: x.e, matId: m?.id, quem: { caixa: 'caixa', frente: 'frentes', fundo: 'fundo', moldura: 'molduras' }[x.grupo] });
         if (fita && ft && ft.id !== m?.id) p.push({ mod: r.m.id, nome: x.nome, mat: 'ext', c: 0, l: 0, q: 1, fita: fita / 1000, matId: ft.id, quem: 'fita da caixa' });
       }
-      for (const x of r.ferr) if (x.k !== 'puxador' || d.ferr.puxador) f.push({ k: x.k, q: x.q, ...(d.ferr[x.k] ? { prod: d.ferr[x.k] } : {}) });
+      for (const x of r.ferr) if (x.k !== 'puxador' || d.ferr.puxador) f.push({ k: x.k === 'dobCanto' ? 'dobradica' : x.k, q: x.q, ...(d.ferr[x.k] ? { prod: d.ferr[x.k] } : {}) });
     }
     const amb = { mods: [], extras: [], matInt: d.mats.caixa, matExt: d.mats.frente } as unknown as CalcAmb;
     return calcular(amb, withCfg(data[1].options?.calc), data[0], { p, f });

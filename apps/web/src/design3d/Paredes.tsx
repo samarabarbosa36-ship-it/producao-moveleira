@@ -1,3 +1,4 @@
+import { tintasNasParedes } from '../../../api/src/design3d/formas';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { inverter, ladoCerto, medirParede, paredes, type Ponto, type Projeto3D, reencaixar, type Sala } from '../../../api/src/design3d/engine';
 import { Modal } from '../ui';
@@ -107,7 +108,7 @@ export function Paredes({ d, novo, onClose, onSave }: { d: Projeto3D; novo: bool
   const sugere = !alvo && !!digitada && !fechado ? { a: ult ?? { x: 0, y: 0 }, b: { x: (ult?.x ?? 0) + rumo.x * digitada, y: (ult?.y ?? 0) + rumo.y * digitada } } : null;
   const area = fechado ? Math.abs(pts.reduce((s, a, i) => { const b = pts[(i + 1) % pts.length]; return s + (a.x * b.y - b.x * a.y) / 2; }, 0)) / 1e6 : 0;
 
-  const salvar = () => onSave(reencaixar({ ...d, ...pronto }));
+  const salvar = () => onSave(reencaixar({ ...d, ...pronto, ...(d.tintas ? { tintas: tintasNasParedes(d.sala, pronto.sala, d.tintas) } : {}) }));
   return (
     <Modal wide title="Paredes do ambiente" onClose={onClose} actions={<><button onClick={onClose}>Cancelar</button><button className="primary" disabled={ws.length < 1} onClick={salvar}>Criar o ambiente</button></>}>
       <div className="p3w">

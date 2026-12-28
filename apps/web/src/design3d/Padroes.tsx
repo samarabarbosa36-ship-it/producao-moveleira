@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { type Cat3D, type Corr3D, limparPadroes, type Mat3D, type Modulo3D, novoModulo, PADROES0, type Padroes3D, type PadraoMod, type Prod3D, RECUO_PRAT, type Regras3D, vestir } from '../../../api/src/design3d/engine';
+import type { Acab3D, TipoAcab } from '../../../api/src/design3d/formas';
+import { Acabamentos } from './Acabamentos';
 import { api } from '../api';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
@@ -21,14 +23,15 @@ type Sala = { rev: number; p: Padroes3D };
 type Base = { mats: Mat3D[]; prods: Prod3D[] };
 /** Tela dos administradores: como os módulos novos nascem, as medidas de fabricação e os módulos da empresa. */
 export default function Padroes() {
-  const { data, error } = useLoad(() => Promise.all([api.get<Sala>('/projetos-3d/padroes'), api.get<Base>('/projetos-3d/base'), api.get<Modelo[]>('/projetos-3d/biblioteca')]), []);
+  const { data, error } = useLoad(() => Promise.all([api.get<Sala>('/projetos-3d/padroes'), api.get<Base>('/projetos-3d/base'), api.get<Modelo[]>('/projetos-3d/biblioteca'), api.get<Acab3D[]>('/projetos-3d/acabamentos')]), []);
   if (!data) return error ? <div className="p3ui p3"><ErrorBox error={error} /></div> : <Loading show />;
-  return <Tela v={data[0]} base={data[1]} modelos0={data[2]} />;
+  return <Tela v={data[0]} base={data[1]} modelos0={data[2]} acabs0={data[3]} />;
 }
 
 const MENU = [
   ['Módulos', [['balcao', 'Balcões'], ['aereo', 'Aéreos'], ['torre', 'Torres'], ['nicho', 'Nichos'], ['lib', 'Biblioteca da empresa']]],
   ['Fabricação', [['portas', 'Portas e dobradiças'], ['gavetas', 'Gavetas e corrediças'], ['rodape', 'Rodapé'], ['furos', 'Furos e fundo']]],
+  ['Ambiente', [['acab', 'Pedras, pisos e tintas']]],
   ['Projeto novo', [['mats', 'Chapas e ferragens']]],
 ] as const;
 type Aba = (typeof MENU)[number][1][number][0];
@@ -43,7 +46,8 @@ function M({ l, t, v, set, min = 0, max = 1000, foco, un = 'mm', nota }: { l?: s
   return <label className="p3-med-c" onFocus={() => foco(l ?? '')} onMouseEnter={() => foco(l ?? '')}><i className={l ? '' : 'vz'}>{l}</i><span>{t}{nota && <small className="muted">{nota}</small>}</span><Num value={v} min={min} max={max} onChange={set} /><small>{un}</small></label>;
 }
 
-function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }) {
+function Tela({ v, base, modelos0, acabs0 }: { v: Sala; base: Base; modelos0: Modelo[]; acabs0: Acab3D[] }) {
+  const [acabs, setAcabs] = useState(acabs0), [tipoAc, setTipoAc] = useState<TipoAcab>('pedra');
   const [rev, setRev] = useState(v.rev), [p, setP] = useState(v.p), [salvo, setSalvo] = useState(() => JSON.stringify(v.p));
   const [aba, setAba] = useState<Aba>('balcao'), [foco, setFoco] = useState(''), [corr, setCorr] = useState(p.regras.corrs[0].id);
   const [modelos, setModelos] = useState(modelos0), [ed, setEd] = useState<{ id?: string; m: Modulo3D } | null>(null);
@@ -114,6 +118,11 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
       {ck('Prateleira parafusada', !!x.pratFixa, (b) => setM({ pratFixa: b || undefined }))}
       {chao && ck('Rodapé de madeira embaixo', !x.semQuadro, (b) => setM({ semQuadro: b ? undefined : true }))}
       {cat === 'balcao' && <p className="muted small">Com a travessa em pé, a gaveta de cima fica mais baixa para passar por baixo dela.</p>}
+    </>;
+  } else if (aba === 'acab') {
+    corpo = <>
+      <Tit t="Pedras, pisos e tintas" s="O que você salvar aqui aparece em todos os projetos. Clique num item seu para mudar; os que já vêm no sistema ficam fixos." />
+      <Acabamentos empresa={acabs} setEmpresa={setAcabs} pode tipo={tipoAc} setTipo={setTipoAc} />
     </>;
   } else if (aba === 'portas') {
     des = 'porta';
@@ -240,7 +249,7 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
     else if (aba === 'rodape') setR({ rod: z.rod });
     else if (aba === 'furos') setR({ fix: z.fix, fundo: z.fundo });
   };
-  const semVolta = aba === 'lib' || aba === 'mats' || (aba === 'gavetas' && !PADROES0.regras.corrs.some((c) => c.id === cs.id));
+  const semVolta = aba === 'lib' || aba === 'acab' || aba === 'mats' || (aba === 'gavetas' && !PADROES0.regras.corrs.some((c) => c.id === cs.id));
   return (
     <div className="p3ui p3 p3-pad">
       <div className="p3-topo">
@@ -252,7 +261,7 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
       </div>
       <ErrorBox error={err} />
       {ok && <div className="alert ok">{ok}</div>}
-      <div className={`p3-pad-c${aba === 'lib' && !ed ? ' larga' : ''}`}>
+      <div className={`p3-pad-c${(aba === 'lib' || aba === 'acab') && !ed ? ' larga' : ''}`}>
         <nav className="p3-pad-n">{MENU.map(([g, xs]) => <div key={g}><b>{g}</b>{xs.map(([k, t]) => <button key={k} type="button" className={aba === k ? 'on' : ''} onClick={() => vai(k)}>{t}</button>)}</div>)}</nav>
         {ed ? <EditorModulo key={ed.m.id} m0={ed.m} id={ed.id} p={p} mats={base.mats} modelos={modelos} onClose={() => setEd(null)} onSave={(l, n) => { setModelos(l); setEd(null); setOk(`"${n}" salvo na biblioteca.`); }} />
           : <>
@@ -260,7 +269,7 @@ function Tela({ v, base, modelos0 }: { v: Sala; base: Base; modelos0: Modelo[] }
               {corpo}
               {!semVolta && <button type="button" className="link small" onClick={padraoDaTela}><Ic n="normal" />Voltar aos valores do sistema</button>}
             </div>
-            {aba !== 'lib' && <aside className="p3-pad-v">
+            {aba !== 'lib' && aba !== 'acab' && <aside className="p3-pad-v">
               {des && <Desenho qual={des} foco={foco} />}
               <Amostra d={d} calc={calc} mats={base.mats} aberto={aba === 'gavetas' || aba === 'furos'} />
             </aside>}

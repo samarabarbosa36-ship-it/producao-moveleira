@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Put, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Put, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Request, Response } from 'express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
 import { str } from '../common/http';
-import { Design3DService } from './design3d.service';
+import { Design3DService, MAX_FOTO } from './design3d.service';
 
 const rev = (b: any) => {
   if (!Number.isInteger(b?.rev)) throw new BadRequestException('Falta a versão do projeto.');
@@ -47,6 +48,35 @@ export class Design3DController {
   @Delete('biblioteca/:id')
   @RequirePermissions('design3d.setup')
   removeModelo(@Param('id') id: string, @CurrentUser() me: AuthUser) { return this.svc.removeModelo(id, me.id); }
+
+  @Get('acabamentos')
+  @RequirePermissions('design3d.view')
+  acabamentos() { return this.svc.acabamentos(); }
+
+  /** Cria ou muda uma pedra, um piso ou uma tinta: "dados" em JSON e a foto, se tiver. */
+  @Post('acabamentos')
+  @RequirePermissions('design3d.setup')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FOTO } }))
+  saveAcabamento(@Body() b: any, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() me: AuthUser) {
+    let d: any;
+    try { d = JSON.parse(String(b?.dados ?? '')); } catch { throw new BadRequestException('Dados inválidos.'); }
+    return this.svc.saveAcabamento(d, file, me.id);
+  }
+
+  @Delete('acabamentos/:id')
+  @RequirePermissions('design3d.setup')
+  removeAcabamento(@Param('id') id: string, @CurrentUser() me: AuthUser) { return this.svc.removeAcabamento(id, me.id); }
+
+  /** O desenho aberto pelo QR também mostra as fotos: por isso basta ver projetos. */
+  @Get('acabamentos/:id/foto')
+  @RequirePermissions('projects.view')
+  async foto(@Param('id') id: string, @Res() res: Response) {
+    const f = await this.svc.fotoAcabamento(id);
+    res.setHeader('Content-Type', f.mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=604800'); // foto nova = endereço novo (?v=)
+    res.send(f.foto);
+  }
 
   @Get('ver/:code')
   @RequirePermissions('projects.view')

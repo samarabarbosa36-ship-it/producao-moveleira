@@ -6,10 +6,10 @@ import { Ic } from './icones';
 
 type NumK = 'l' | 'a' | 'p' | 's' | 'x' | 'y' | 'r' | 'rodape' | 'travLarg' | 'gavetas' | 'prateleiras' | 'portas' | 'divs' | 'folgaTopo' | 'folgaBaixo' | 'vaoTopo' | 'recuoPrat' | 'dobPonta' | 'folgaGaveta';
 /** Medidas, lugar e montagem do módulo escolhido. */
-export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup, onApagar, onIgualar, onGuardar, onPecas, so }: {
+export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup, onApagar, onIgualar, onGuardar, onPecas, onPedra, so }: {
   /** Só o módulo, fora de um projeto (tela de padrões). */ so?: boolean;
   m: Modulo3D; d: Projeto3D; mats: Mat3D[]; trava: boolean; avisos: { nivel: string; txt: string }[]; muda: (q: Partial<Modulo3D>, k?: string) => void; aberto: boolean;
-  onAbrir: () => void; onDup?: () => void; onApagar?: () => void; onIgualar?: () => void; /** Só para quem pode mudar a biblioteca. */ onGuardar?: () => void; onPecas: () => void;
+  onAbrir: () => void; /** Bancada em cima deste e dos encostados. */ onPedra?: () => void; onDup?: () => void; onApagar?: () => void; onIgualar?: () => void; /** Só para quem pode mudar a biblioteca. */ onGuardar?: () => void; onPecas: () => void;
 }) {
   const ws = paredes(d.sala), w = ws.find((x) => x.i === m.parede), v = vaoLivre(m, d), solto = m.parede === SOLTO;
   const R = d.regras ?? REGRAS0, balcao = ehBalcao(m), caixa = balcao || m.tipo === 'aereo', portas = m.tipo === 'portas' || m.tipo === 'aereo';
@@ -71,6 +71,7 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup,
       </div>
       <div className="p3-linha">
         {caixa && <button type="button" onClick={onAbrir}><Ic n="porta" />{aberto ? 'Fechar' : 'Abrir'}</button>}
+        {onPedra && <button type="button" onClick={onPedra} title="Bancada de 20 mm em cima deste e dos balcões encostados"><Ic n="pedra" />Pôr pedra em cima</button>}
         {onDup && <button type="button" onClick={onDup} title="Ctrl+D"><Ic n="copiar" />Duplicar</button>}
         {onApagar && <button type="button" className="danger" onClick={onApagar} title="Tecla Delete"><Ic n="lixo" />Tirar</button>}
       </div>

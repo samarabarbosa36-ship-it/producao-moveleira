@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { getToken } from '../api';
+import { criarVista, type FerramentaVista } from './camera';
 import { type Mat3D, type Modulo3D, modulo, paredes, type Peca3D, type Ponto, type Projeto3D, type Sala } from '../../../api/src/design3d/engine';
 
 /** O desenho em 3D do projeto (metros). Planta x = X, planta y = Z, altura = Y. Cada peça é a mesma que vai para o corte. */
@@ -238,7 +239,8 @@ export async function arquivoGlb(d: Projeto3D, mats: Mat3D[], v: Vista = {}): Pr
 // ---------- Palco (câmera, luz, clique) ----------
 
 export type Palco = ReturnType<typeof criarPalco>;
-export function criarPalco(el: HTMLElement) {
+/** sketchup = mouse igual ao do SketchUp (editor); sem ele, a vista gira arrastando com qualquer botão (visor do QR). No celular é sempre com os dedos. */
+export function criarPalco(el: HTMLElement, sketchup = false) {
   const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   r.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
   r.shadowMap.enabled = true;
@@ -254,18 +256,25 @@ export function criarPalco(el: HTMLElement) {
   sol.shadow.normalBias = 0.02;
   cena.add(sol, sol.target);
   const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
+  const alvo = new THREE.Vector3();
+  // Registrada antes do OrbitControls: com mouse quem manda é a vista do SketchUp; com o dedo, o OrbitControls.
+  const quem = (e: PointerEvent) => { ctl.enabled = e.pointerType === 'touch'; };
+  if (sketchup) r.domElement.addEventListener('pointerdown', quem);
+  const vista = sketchup ? criarVista(r.domElement, cam, alvo, { ponto: (x, y) => bater(x, y)?.point ?? null, meio: () => meio(), mexeu: () => { sujo = true; } }) : null;
   const ctl = new OrbitControls(cam, r.domElement);
-  ctl.enableDamping = true;
+  ctl.target = alvo; // um alvo só para os dois jeitos
+  if (sketchup) ctl.enabled = false; else ctl.enableDamping = true;
   ctl.maxPolarAngle = Math.PI / 2 - 0.02;
 
   const mods = new Map<string, THREE.Group>(), chaves = new Map<string, string>();
   let sala: THREE.Group | null = null, salaK = '', tintas: Pintura = new Map(), tintaK = '', vez = 0;
-  let marca: THREE.LineSegments | null = null, alvo: { mod: string; ref?: string } | null = null;
+  let marcas: THREE.LineSegments[] = [], marcados: { mod: string; ref?: string }[] = [], guia: THREE.Line | null = null;
+  const copias = new Map<string, THREE.Object3D>();
   let sujo = true, raf = 0;
   const mexeu = () => { sujo = true; };
   ctl.addEventListener('change', mexeu);
   const laco = () => {
-    ctl.update();
+    if (ctl.enabled) ctl.update();
     if (sujo) { sujo = false; if (sala) abrirParedes(sala, cam.position); r.render(cena, cam); }
     raf = requestAnimationFrame(laco);
   };
@@ -286,28 +295,49 @@ export function criarPalco(el: HTMLElement) {
     y.setFromCamera(new THREE.Vector2(((cx - b.left) / b.width) * 2 - 1, -((cy - b.top) / b.height) * 2 + 1), cam);
     return y;
   };
+  /** O que está embaixo do mouse: módulos e as paredes e o chão que aparecem. */
+  const bater = (cx: number, cy: number, tudo = true) => raio(cx, cy)
+    .intersectObjects([...[...mods.values()].filter((g) => g.visible), ...(tudo && sala ? sala.children.filter((c) => c.visible) : [])], true)
+    .find((x) => (x.object as THREE.Mesh).isMesh);
+  /** Caixa do próprio objeto (no sistema dele), sem os contornos. */
+  const caixaDe = (o: THREE.Object3D) => {
+    o.updateMatrixWorld(true);
+    const inv = o.matrixWorld.clone().invert(), b = new THREE.Box3();
+    o.traverse((x) => { const q = x as THREE.Mesh; if (!q.isMesh) return; q.geometry.computeBoundingBox(); b.union(q.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld))); });
+    return b;
+  };
+  const cantos = (o: THREE.Object3D) => { const b = caixaDe(o); return [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(o.matrixWorld)); };
+  const tudo = () => { if (sala) abrirParedes(sala, cam.position); return [...(sala?.children.filter((c) => c.visible) ?? []), ...[...mods.values()].filter((g) => g.visible)].flatMap(cantos); };
+  const meio = () => { const b = new THREE.Box3().setFromPoints(tudo()); return b.isEmpty() ? alvo.clone() : b.getCenter(new THREE.Vector3()); };
+  const enquadrar = () => { for (let i = 0; i < 2; i++) vista?.enquadrar(tudo()); }; // 2ª vez: as paredes da frente podem ter aberto
+  const naTela = (p: THREE.Vector3) => { const b = r.domElement.getBoundingClientRect(), n = p.clone().project(cam); return { x: b.left + ((n.x + 1) / 2) * b.width, y: b.top + ((1 - n.y) / 2) * b.height, atras: n.z > 1 }; };
   const marcar = () => {
-    if (marca) { marca.removeFromParent(); marca.geometry.dispose(); (marca.material as THREE.Material).dispose(); marca = null; }
-    const g = alvo && mods.get(alvo.mod);
-    if (g) {
+    for (const m of marcas) { m.removeFromParent(); m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+    marcas = [];
+    for (const a of marcados) {
+      const g = mods.get(a.mod);
+      if (!g) continue;
       // Contorno no sistema do próprio módulo: acompanha o giro da parede.
       let o: THREE.Object3D = g;
-      if (alvo!.ref) g.traverse((x) => { if (x.userData.ref === alvo!.ref && x.parent?.userData.ref !== alvo!.ref) o = x; });
-      g.updateMatrixWorld(true);
-      const inv = o.matrixWorld.clone().invert(), b = new THREE.Box3();
-      o.traverse((x) => { const q = x as THREE.Mesh; if (!q.isMesh) return; q.geometry.computeBoundingBox(); b.union(q.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld))); });
-      const c = b.getCenter(new THREE.Vector3()), t = b.getSize(new THREE.Vector3()).addScalar(0.006), cx = new THREE.BoxGeometry(t.x, t.y, t.z);
-      marca = new THREE.LineSegments(new THREE.EdgesGeometry(cx), new THREE.LineBasicMaterial({ color: alvo!.ref ? 0xdc2626 : 0x2563eb, depthTest: false }));
+      if (a.ref) g.traverse((x) => { if (x.userData.ref === a.ref && x.parent?.userData.ref !== a.ref) o = x; });
+      const b = caixaDe(o), c = b.getCenter(new THREE.Vector3()), t = b.getSize(new THREE.Vector3()).addScalar(0.006), cx = new THREE.BoxGeometry(t.x, t.y, t.z);
+      const m = new THREE.LineSegments(new THREE.EdgesGeometry(cx), new THREE.LineBasicMaterial({ color: a.ref ? 0xdc2626 : 0x2563eb, depthTest: false }));
       cx.dispose();
-      marca.position.copy(c);
-      marca.renderOrder = 9;
-      o.add(marca);
+      m.position.copy(c);
+      m.renderOrder = 9;
+      m.name = 'marca';
+      o.add(m);
+      marcas.push(m);
     }
     sujo = true;
   };
+  const semCopias = () => { for (const g of copias.values()) cena.remove(g); copias.clear(); sujo = true; }; // usam as mesmas formas dos originais
 
   return {
-    cam, ctl, mexeu,
+    cam, ctl, mexeu, enquadrar,
+    /** Ferramenta de vista no botão esquerdo (null = o botão esquerdo é da ferramenta de desenho). */
+    ferramenta(f: FerramentaVista | null) { vista?.usar(f); },
+    get mexendo() { return !!vista?.mexendo; },
     /** Põe na tela o projeto (só refaz o que mudou). */
     async mostrar(d: Projeto3D, mats: Mat3D[], v: Vista & { abertos?: string[]; so?: string } = {}) {
       const eu = ++vez;
@@ -349,17 +379,60 @@ export function criarPalco(el: HTMLElement) {
       marcar();
     },
     /** Move na tela enquanto arrasta (sem gravar). */
-    mover(id: string, p: Pick<Modulo3D, 'parede' | 's'>, s: Sala) { const g = mods.get(id); if (g) { lugar(g, p, s); sujo = true; } },
-    destacar(a: { mod: string; ref?: string } | null) { alvo = a; marcar(); },
+    mover(id: string, p: Pick<Modulo3D, 'parede' | 's'>, s: Sala) { const g = copias.get(id) ?? mods.get(id); if (g) { lugar(g, p, s); sujo = true; } },
+    /** Mostra cópias que andam com o mouse enquanto os originais ficam parados (lista vazia = tira). */
+    copiar(ids: string[]) {
+      semCopias();
+      for (const id of ids) { const g = mods.get(id)?.clone(true); if (!g) continue; g.traverse((x) => { if (x.name === 'marca') x.visible = false; }); cena.add(g); copias.set(id, g); }
+    },
+    /** Linha da medida ou do movimento (pontos em metros). */
+    linha(a: THREE.Vector3 | null, b?: THREE.Vector3, cor = 0x111827) {
+      if (guia) { cena.remove(guia); guia.geometry.dispose(); (guia.material as THREE.Material).dispose(); guia = null; }
+      if (a && b) { guia = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineBasicMaterial({ color: cor, depthTest: false })); guia.renderOrder = 10; cena.add(guia); }
+      sujo = true;
+    },
+    /** Ponto exato embaixo do mouse; perto de um canto de peça, gruda no canto. */
+    ponto(cx: number, cy: number): { p: THREE.Vector3; canto: boolean } | null {
+      const h = bater(cx, cy);
+      if (!h?.face) return null;
+      const at = (h.object as THREE.Mesh).geometry.getAttribute('position');
+      let melhor: THREE.Vector3 | null = null, dist = 12;
+      for (const i of [h.face.a, h.face.b, h.face.c]) {
+        const v = new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(h.object.matrixWorld), t = naTela(v), q = Math.hypot(t.x - cx, t.y - cy);
+        if (q < dist) { dist = q; melhor = v; }
+      }
+      return { p: melhor ?? h.point.clone(), canto: !!melhor };
+    },
+    /** Módulos na caixa de seleção: "dentro" = só os inteiros; senão, todos os que ela toca. */
+    naCaixa(x0: number, y0: number, x1: number, y1: number, dentro: boolean): string[] {
+      const ex = Math.min(x0, x1), dx = Math.max(x0, x1), ey = Math.min(y0, y1), dy = Math.max(y0, y1);
+      const cruza = (a: { x: number; y: number }, b: { x: number; y: number }) => { // reta da peça passa pela caixa?
+        let t0 = 0, t1 = 1;
+        for (const [p, q] of [[a.x - b.x, a.x - ex], [b.x - a.x, dx - a.x], [a.y - b.y, a.y - ey], [b.y - a.y, dy - a.y]]) {
+          if (!p) { if (q < 0) return false; continue; }
+          const k = q / p;
+          if (p < 0) t0 = Math.max(t0, k); else t1 = Math.min(t1, k);
+        }
+        return t0 <= t1;
+      };
+      const noMeio = dentro ? null : bater((ex + dx) / 2, (ey + dy) / 2, false)?.object.userData.mod;
+      return [...mods].filter(([id, g]) => {
+        if (!g.visible) return false;
+        const c = cantos(g).map(naTela);
+        if (dentro) return c.every((p) => !p.atras && p.x >= ex && p.x <= dx && p.y >= ey && p.y <= dy);
+        return id === noMeio || c.some((a, i) => [1, 2, 4].some((k) => !(i & k) && !a.atras && !c[i | k].atras && cruza(a, c[i | k])));
+      }).map(([id]) => id);
+    },
+    destacar(a: { mod: string; ref?: string }[]) { marcados = a; marcar(); },
     /** Módulo e peça embaixo do dedo/mouse. */
     pegar(cx: number, cy: number): { mod: string; ref?: string } | null {
-      const h = raio(cx, cy).intersectObjects([...mods.values()].filter((g) => g.visible), true).find((x) => (x.object as THREE.Mesh).isMesh);
+      const h = bater(cx, cy, false);
       return h ? { mod: h.object.userData.mod, ref: h.object.userData.ref } : null;
     },
-    /** Ponto do chão (mm, em planta) embaixo do dedo/mouse. */
-    chao(cx: number, cy: number): Ponto | null {
+    /** Ponto em planta (mm) embaixo do dedo/mouse, na altura h (0 = chão). */
+    chao(cx: number, cy: number, h = 0): Ponto | null {
       const p = new THREE.Vector3();
-      return raio(cx, cy).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? { x: p.x * 1000, y: p.z * 1000 } : null;
+      return raio(cx, cy).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h / 1000), p) ? { x: p.x * 1000, y: p.z * 1000 } : null;
     },
     ver(s: Sala, modo: 'tudo' | 'cima' | number = 'tudo') {
       const c = chaoDe(s), xs = c.map((p) => p.x / 1000), ys = c.map((p) => p.y / 1000);
@@ -379,7 +452,7 @@ export function criarPalco(el: HTMLElement) {
         const L = Math.hypot(v.x, v.y), ux = L > 100 ? v.x / L : 0.45, uy = L > 100 ? v.y / L : 0.9;
         ctl.target.set(cx, 0.7, cz);
 // Chega para trás até o chão e os balcões caberem na tela.
-        const dir = new THREE.Vector3((ux - uy * 0.35) * 1.2, 0.95, (uy + ux * 0.35) * 1.2).normalize();
+        const dir = new THREE.Vector3((ux - uy * 0.35) * 1.2, 0.8, (uy + ux * 0.35) * 1.2).normalize();
         const cantos = c.flatMap((p) => [0, 1].map((h) => new THREE.Vector3(p.x / 1000, h, p.y / 1000)));
         for (let q = 2.2; q < 80; q *= 1.05) {
           cam.position.copy(ctl.target).addScaledVector(dir, q);
@@ -388,7 +461,9 @@ export function criarPalco(el: HTMLElement) {
           if (cantos.every((v) => { const n = v.clone().project(cam); return Math.abs(n.x) < 0.95 && Math.abs(n.y) < 0.9 && n.z < 1; })) break;
         }
       }
+      cam.lookAt(ctl.target);
       ctl.update();
+      if (vista && !w) enquadrar();
       sujo = true;
     },
     perto(id: string) {
@@ -402,7 +477,8 @@ export function criarPalco(el: HTMLElement) {
       sujo = true;
     },
     fim() {
-      cancelAnimationFrame(raf); ro.disconnect(); ctl.dispose();
+      cancelAnimationFrame(raf); ro.disconnect(); ctl.dispose(); vista?.fim(); semCopias();
+      r.domElement.removeEventListener('pointerdown', quem);
       mods.forEach(soltar);
       if (sala) soltar(sala);
       vez++;

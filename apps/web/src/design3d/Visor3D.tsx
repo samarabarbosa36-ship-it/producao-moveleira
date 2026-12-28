@@ -31,8 +31,8 @@ function Dentro({ v, n, peca }: { v: V; n: number; peca: string }) {
   const calc = useCalc(v.data, v.mats);
   const host = useRef<HTMLDivElement>(null), palco = useRef<Palco | null>(null), clique = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => { const s = criarPalco(host.current!); palco.current = s; return () => { s.fim(); palco.current = null; }; }, []);
-  useEffect(() => { palco.current?.mostrar(d, v.mats, { aberto, explodir: explodir ? 0.35 : 0, puxador: !!v.data.ferr.puxador }).then(() => { palco.current?.destacar(m && ref ? { mod: m.id, ref } : null); }); }, [d, aberto, explodir]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { palco.current?.destacar(m && ref ? { mod: m.id, ref } : null); }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { palco.current?.mostrar(d, v.mats, { aberto, explodir: explodir ? 0.35 : 0, puxador: !!v.data.ferr.puxador }).then(() => { palco.current?.destacar(m && ref ? [{ mod: m.id, ref }] : []); }); }, [d, aberto, explodir]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { palco.current?.destacar(m && ref ? [{ mod: m.id, ref }] : []); }, [ref]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { palco.current?.mostrar(d, v.mats, { puxador: !!v.data.ferr.puxador }).then(() => { if (tudo || !m) palco.current?.ver(d.sala); else palco.current?.perto(m.id); }); }, [tudo]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>

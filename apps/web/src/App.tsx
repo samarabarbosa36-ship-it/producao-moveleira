@@ -309,6 +309,8 @@ export default function App() {
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
   // QR da peça do Projeto 3D: só o desenho, sem o menu.
   if (loc.pathname === '/m3d') return <Suspense fallback={<PageLoading />}><Visor3D /></Suspense>;
+  // Projeto 3D: numa guia só dele, usando a tela toda, sem o menu.
+  if (me.role !== 'MONTADOR' && loc.pathname.startsWith('/projetos-3d/') && can('dinabox.import')) return <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}><Routes><Route path="/projetos-3d/:id" element={<Editor3D />} /></Routes></Suspense></PageBoundary>;
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.
   if (me.role === 'MONTADOR' || loc.pathname === '/celular' || loc.pathname.startsWith('/celular/')) return <Suspense fallback={<PageLoading />}><MobileApp /><DailyRating /></Suspense>;
 

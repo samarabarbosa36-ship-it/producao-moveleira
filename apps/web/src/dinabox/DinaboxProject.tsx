@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtMm } from '../api';
+import { AbrirProjeto3D } from '../design3d/AbrirProjeto3D';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
 import { NeedsView } from './NeedsView';
@@ -57,7 +58,7 @@ export default function DinaboxProject() {
           <Link to={`/projetos/${p.id}`}><button>Lotes do projeto</button></Link>
           <ProjectCardLink projectId={p.id} />
           <button title="Baixa o arquivo do projeto como veio do Dinabox (igual ao pedido.json do Speedy), para conferir o que veio" onClick={() => api.download(`/dinabox/projects/${p.id}/json`, `pedido-${p.code}.json`).catch((x) => setErr((x as Error).message))}>⬇ JSON {p.designId ? 'do projeto' : 'do Dinabox'}</button>
-          {p.designId ? <Link to={`/projetos-3d/${p.designId}`}><button className="primary">🧊 Abrir no Projeto 3D</button></Link>
+          {p.designId ? <AbrirProjeto3D id={p.designId}><button className="primary">🧊 Abrir no Projeto 3D</button></AbrirProjeto3D>
             : <button className="primary" disabled={busy} onClick={refetch}>{busy ? 'Buscando…' : 'Buscar de novo no Dinabox'}</button>}
           {(!approval.data || ['RECUSADO', 'ESTORNADO'].includes(approval.data.status)) && can('dinabox.import') && (
             <button className="primary" onClick={() => setAsking(true)}>Enviar para aprovação</button>

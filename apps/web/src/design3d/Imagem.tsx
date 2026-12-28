@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { type Mat3D, type Projeto3D } from '../../../api/src/design3d/engine';
 import { ErrorBox, Modal } from '../ui';
 import { cenaCompleta, type Palco, abrirParedes, soltar, type Vista } from './scene';
+import { Ic } from './icones';
 
 export const baixar = (href: string, nome: string) => { const a = document.createElement('a'); a.href = href; a.download = nome; a.click(); };
 /** Imagem bonita, feita no próprio navegador (grátis), do mesmo ângulo em que o projeto está na tela. */
@@ -27,7 +28,7 @@ export function Imagem({ d, mats, palco, vista, nome, onClose }: { d: Projeto3D;
     return () => { vivo = false; clearTimeout(t); };
   }, [parede, aberto]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Modal wide title="Imagem do projeto" onClose={onClose} actions={<><button onClick={onClose}>Fechar</button><button className="primary" disabled={!url} onClick={() => baixar(url!, `${nome}.jpg`)}>⬇ Baixar imagem</button></>}>
+    <Modal wide title="Imagem do projeto" onClose={onClose} actions={<><button onClick={onClose}>Fechar</button><button className="primary" disabled={!url} onClick={() => baixar(url!, `${nome}.jpg`)}><Ic n="baixar" />Baixar imagem</button></>}>
       <ErrorBox error={err} />
       <div className="p3-img">{url ? <img src={url} alt="Imagem do projeto" /> : !err && <span><span className="spinner" /> Fazendo a imagem…</span>}</div>
       <div className="p3-linha">

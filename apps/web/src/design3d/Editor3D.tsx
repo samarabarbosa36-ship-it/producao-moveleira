@@ -8,6 +8,7 @@ import { ErrorBox, Loading, Modal } from '../ui';
 import { Ajuda, Barra, DICA, type Ferramenta, TECLA } from './Barra';
 import { comecaSolto, criar, deModelo, type Modelo, nomeChave, PRONTOS, type Pronto, ajustar } from './biblioteca';
 import { Guardar } from './Guardar';
+import { Ic } from './icones';
 import { baixar, Imagem } from './Imagem';
 import { Materiais, faltaFerr } from './Materiais';
 import { Mini, Props } from './Modulo';
@@ -17,7 +18,7 @@ import { Paredes } from './Paredes';
 import { DetalhePeca, ListaPecas, useCalc } from './pecas';
 import { MaisPecas, PecaEdit } from './PecaEdit';
 import { criarPalco, type Palco } from './scene';
-import './design3d.css';
+import './estilo';
 
 /**
  * Projeto 3D próprio: monta o ambiente com os balcões da biblioteca e já vê as peças que vão para o corte.
@@ -39,7 +40,7 @@ export default function Editor3D() {
       .then(([a, b, modelos, { p: pad }]) => { if (vivo) { setP(a); setBase({ ...b, modelos, pad }); } }).catch((e) => vivo && setErr((e as Error).message));
     return () => { vivo = false; };
   }, [id]);
-  if (err) return <div className="p3"><div className="p3-topo"><Link to="/projetos-3d" className="btn">← Projetos 3D</Link></div><ErrorBox error={err} /></div>;
+  if (err) return <div className="p3ui p3"><div className="p3-topo"><Link to="/projetos-3d" className="btn"><Ic n="voltar" />Projetos 3D</Link></div><ErrorBox error={err} /></div>;
   if (!p || !base) return <Loading show />;
   return <Tela key={p.id} p0={p} base={base} />;
 }
@@ -75,6 +76,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
   const nav = useNavigate(), fone = usePhone(), { can } = useAuth(), veValores = can('board.values') && can('crm.view'), podeLib = can('design3d.setup');
   const [modelos, setModelos] = useState(base.modelos);
   const prontos = useMemo(() => [...modelos.map(deModelo), ...PRONTOS.filter((x) => !base.pad.ocultos.includes(x.k))], [modelos, base]);
+  const [acha, setAcha] = useState(''), simples = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const achados = prontos.filter((x) => simples(`${x.nome} ${x.grupo}`).includes(simples(acha.trim())));
   const inicial = useMemo(() => comPadrao(p0.data, base, p0.rev === 1 && !p0.locked), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [d, setD0] = useState(inicial);
   const [nome, setNome] = useState(p0.name), [cliente, setCliente] = useState(p0.client ?? '');
@@ -236,9 +239,9 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
     if (!c) return;
     const D = { ...g.D0, mods: parados(g) }, a = g.de[0], eixo = quadroDe(a, D.sala)!;
     const v = { x: c.x - g.c0.x, y: c.y - g.c0.y };
-    if (presa && a.parede === SOLTO) { // preso: anda só na direção em que já ia
-      const u = v.x * eixo.dir.x + v.y * eixo.dir.y, f = v.x * eixo.dentro.x + v.y * eixo.dentro.y, [e, k] = Math.abs(u) >= Math.abs(f) ? [eixo.dir, u] : [eixo.dentro, f];
-      v.x = e.x * k; v.y = e.y * k;
+    if (a.parede === SOLTO) { // anda reto quando está quase no eixo (uns 3 graus); preso, só na direção em que já ia
+      const u = v.x * eixo.dir.x + v.y * eixo.dir.y, f = v.x * eixo.dentro.x + v.y * eixo.dentro.y, [e, k, sobra] = Math.abs(u) >= Math.abs(f) ? [eixo.dir, u, f] : [eixo.dentro, f, u];
+      if (presa || Math.abs(sobra) < Math.abs(k) * 0.05) { v.x = e.x * k; v.y = e.y * k; c.x = g.c0.x + v.x; c.y = g.c0.y + v.y; }
     }
     if (g.de.length === 1 && !(presa && a.parede === SOLTO)) {
       const l = lugarPerto({ ...a, id: '' }, c, pegaDe(a, g.c0, D), D, presa ? a.parede : undefined);
@@ -491,34 +494,35 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
 
   const ws = paredes(d.sala);
   return (
-    <div className={`p3${fechado.includes('e') ? ' sem-e' : ''}${fechado.includes('d') ? ' sem-d' : ''}`}>
+    <div className={`p3ui p3${fechado.includes('e') ? ' sem-e' : ''}${fechado.includes('d') ? ' sem-d' : ''}`}>
       <div className="p3-topo">
-        <button onClick={() => void sair()} title="Salva e volta para a lista de projetos">✕ Fechar</button>
-        <span className="p3-cod">{p0.code}</span>
+        <button className="p3-so p3-q" onClick={() => void sair()} title="Salva e volta para os projetos" aria-label="Fechar o projeto"><Ic n="voltar" /></button>
         <input className="p3-nome" value={nome} disabled={!!trava} maxLength={120} onChange={(e) => setNome(e.target.value)} aria-label="Nome do projeto" placeholder="Nome do projeto" />
         <input className="p3-cli" value={cliente} disabled={!!trava} maxLength={120} onChange={(e) => setCliente(e.target.value)} aria-label="Cliente" placeholder="Cliente" />
+        <span className="p3-cod">{p0.code}</span>
         <span className="p3-esp" />
-        {!trava && <><button onClick={() => voltar('antes')} disabled={!hist.current.antes.length} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
-          <button onClick={() => voltar('depois')} disabled={!hist.current.depois.length} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
-          <button className={sujo ? 'primary' : ''} disabled={!sujo || conflito} onClick={() => void salvar()} title="Salva sozinho; use para salvar agora (Ctrl+S)">{sujo ? '💾 Salvar' : '✓ Salvo'}</button></>}
-        {veValores && <button disabled={!d.mods.length} onClick={() => setJanela('orcamento')}>💰 Orçamento</button>}
-        <button className="ok-solid" disabled={!!busy || !d.mods.length || !!trava} onClick={() => setJanela('produzir')}>🏭 Mandar para a produção</button>
+        {!trava && <><button className="p3-so p3-q" onClick={() => voltar('antes')} disabled={!hist.current.antes.length} title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><Ic n="desfazer" /></button>
+          <button className="p3-so p3-q" onClick={() => voltar('depois')} disabled={!hist.current.depois.length} title="Refazer (Ctrl+Y)" aria-label="Refazer"><Ic n="refazer" /></button>
+          <button className="p3-q p3-salvo" disabled={!sujo || conflito} onClick={() => void salvar()} title="Salva sozinho; use para salvar agora (Ctrl+S)"><Ic n={sujo ? 'salvar' : 'certo'} />{sujo ? 'Salvar' : 'Salvo'}</button></>}
+        {veValores && <button disabled={!d.mods.length} onClick={() => setJanela('orcamento')}>Orçamento</button>}
+        <button className="primary" disabled={!!busy || !d.mods.length || !!trava} onClick={() => setJanela('produzir')} title="Gera as peças e manda para a aprovação">Mandar para a produção</button>
       </div>
       {trava && <div className="alert info">{trava} {p0.projectId && <Link to={`/dinabox/${p0.projectId}`}>Ver na produção</Link>}</div>}
       <ErrorBox error={err} />
       <div className="p3-corpo">
-        {!fone && <Barra ferr={ferr} usar={usar} trava={!!trava} enquadrar={() => palco.current?.enquadrar()} ajuda={() => setAjuda(true)} />}
         <aside className="p3-lib">
-          <button className="primary" disabled={!!trava} onClick={() => setJanela('paredes')}>📐 Paredes</button>
-          {[...new Set(prontos.map((x) => x.grupo))].map((gr) => <details key={gr} className="p3-grupo" open={fone ? undefined : gr !== 'Outros'}><summary>{gr}</summary><div className="p3-grade">
-            {prontos.filter((x) => x.grupo === gr).map((x) => (
+          <button disabled={!!trava} onClick={() => setJanela('paredes')}><Ic n="paredes" />Paredes do ambiente</button>
+          <label className="p3-acha"><Ic n="busca" /><input type="search" value={acha} placeholder="Buscar módulo" aria-label="Buscar módulo" onChange={(e) => setAcha(e.target.value)} /></label>
+          {!achados.length && <p className="muted small">Nenhum módulo com esse nome.</p>}
+          {[...new Set(achados.map((x) => x.grupo))].map((gr) => <details key={gr + !!acha} className="p3-grupo" open={acha ? true : fone ? undefined : gr !== 'Outros'}><summary>{gr}</summary><div className="p3-grade">
+            {achados.filter((x) => x.grupo === gr).map((x) => (
               <div key={x.k}><button disabled={!!trava} draggable={!trava} onDragStart={(e) => { e.dataTransfer.setData('text/x-p3', x.k); e.dataTransfer.effectAllowed = 'copy'; }} onClick={() => colocar(x)} title={`Clique para colocar ou arraste para o lugar${x.por ? `. Salvo por ${x.por}` : ''}`}>
                 <Mini m={criar(x, 1, pad)} /><span>{x.nome}</span><small className="muted">{x.m.l ?? criar(x, 1, pad).l} mm</small>
-              </button>{x.id && !trava && podeLib && <button className="p3-x" title="Tirar da biblioteca" aria-label={`Tirar ${x.nome} da biblioteca`} onClick={() => void tirarModelo(x)}>✕</button>}</div>
+              </button>{x.id && !trava && podeLib && <button className="p3-x" title="Tirar da biblioteca" aria-label={`Tirar ${x.nome} da biblioteca`} onClick={() => void tirarModelo(x)}><Ic n="x" /></button>}</div>
             ))}
           </div></details>)}
           {d.mods.length > 0 && <>
-            <b>No projeto</b>
+            <b className="p3-t">No projeto</b>
             <div className="p3-mods">
               {calc.map(({ m, avisos: av }) => <button key={m.id} className={ids.includes(m.id) ? 'on' : ''} onClick={(e) => { setSel(e.ctrlKey || e.shiftKey ? selDe(ids.includes(m.id) ? ids.filter((x) => x !== m.id) : [...ids, m.id]) : { mod: m.id }); setAba((a) => (a === 'materiais' ? 'modulo' : a)); }}>
                 <b>M{m.n}</b><span>{m.nome}</span><small>{m.l}</small>{av.length > 0 && <i className={av.some((a) => a.nivel === 'erro') ? 'erro' : ''} title={av.map((a) => a.txt).join('\n')}>!</i>}</button>)}
@@ -530,20 +534,22 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
           <div ref={host} className={`p3-tela f-${ferr}`} onPointerDown={(e) => (e.pointerType === 'touch' ? toca(e) : desce(e))} onPointerMove={(e) => (e.pointerType === 'touch' ? arrasta(e) : move(e))}
             onPointerUp={(e) => (e.pointerType === 'touch' ? larga() : solta(e))} onPointerCancel={(e) => (e.pointerType === 'touch' ? larga() : cancela())} onDoubleClick={abre} />
           <div ref={laco} className="p3-laco" hidden />
-          <button className="p3-aba e" onClick={() => setFechado('e')} title={fechado.includes('e') ? 'Mostrar a biblioteca' : 'Esconder a biblioteca'} aria-label={fechado.includes('e') ? 'Mostrar a biblioteca' : 'Esconder a biblioteca'}>{fechado.includes('e') ? '▶' : '◀'}</button>
-          <button className="p3-aba d" onClick={() => setFechado('d')} title={fechado.includes('d') ? 'Mostrar as medidas' : 'Esconder as medidas'} aria-label={fechado.includes('d') ? 'Mostrar as medidas' : 'Esconder as medidas'}>{fechado.includes('d') ? '◀' : '▶'}</button>
+          {!fone && <Barra ferr={ferr} usar={usar} trava={!!trava} enquadrar={() => palco.current?.enquadrar()} ajuda={() => setAjuda(true)} />}
           <div className="p3-vistas">
-            <button onClick={() => palco.current?.ver(d.sala)}>🏠 Tudo</button>
-            <button onClick={() => palco.current?.ver(d.sala, 'cima')}>⬇ De cima</button>
-            {ws.length > 0 && <select value="" aria-label="Ver uma parede de frente" onChange={(e) => palco.current?.ver(d.sala, Number(e.target.value))}><option value="" disabled>De frente…</option>{ws.map((w) => <option key={w.i} value={w.i}>Parede {w.i + 1}</option>)}</select>}
-            {cur && <button onClick={() => palco.current?.perto(cur.id)}>🔍 M{cur.n}</button>}
-<button className="p3-cheia" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())} title="Esconde também as guias do navegador (F11)">⛶ Tela cheia</button>
+            <button onClick={() => palco.current?.ver(d.sala)}><Ic n="casa" />Tudo</button>
+            <button onClick={() => palco.current?.ver(d.sala, 'cima')}><Ic n="cima" />De cima</button>
+            {ws.length > 0 && <select value="" aria-label="Ver uma parede de frente" onChange={(e) => palco.current?.ver(d.sala, Number(e.target.value))}><option value="" disabled>De frente</option>{ws.map((w) => <option key={w.i} value={w.i}>Parede {w.i + 1}</option>)}</select>}
+            {cur && <button onClick={() => palco.current?.perto(cur.id)} title="Ver este módulo de perto"><Ic n="perto" />M{cur.n}</button>}
+          </div>
+          <div className="p3-vistas d">
+            {(['e', 'd'] as const).map((k) => { const t = `${fechado.includes(k) ? 'Mostrar' : 'Esconder'} ${k === 'e' ? 'a biblioteca' : 'as medidas'}`; return <button key={k} className={`p3-so${fechado.includes(k) ? '' : ' on'}`} onClick={() => setFechado(k)} title={t} aria-label={t}><Ic n={k === 'e' ? 'painelE' : 'painelD'} /></button>; })}
+            <button className="p3-so" onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())} title="Tela cheia: esconde também as guias do navegador (F11)" aria-label="Tela cheia"><Ic n="cheia" /></button>
           </div>
           <div className="p3-modo">
-            <button className={todos ? 'on' : ''} onClick={() => { setTodos(!todos); setAbertos([]); setExplodir(false); }}>🚪 {todos ? 'Fechar' : 'Abrir'} portas</button>
-            <button className={explodir ? 'on' : ''} onClick={() => { setExplodir(!explodir); setTodos(false); setAbertos([]); }}>💥 Separar peças</button>
-            <button disabled={!d.mods.length} onClick={() => setJanela('imagem')}>📷 Imagem</button>
-            <button disabled={!d.mods.length || !!busy} onClick={blender} title="Arquivo 3D (.glb) para abrir no Blender">🧊 Blender</button>
+            <button className={todos ? 'on' : ''} onClick={() => { setTodos(!todos); setAbertos([]); setExplodir(false); }}><Ic n="porta" />{todos ? 'Fechar' : 'Abrir'} portas</button>
+            <button className={explodir ? 'on' : ''} onClick={() => { setExplodir(!explodir); setTodos(false); setAbertos([]); }}><Ic n="separar" />Separar peças</button>
+            <button disabled={!d.mods.length} onClick={() => setJanela('imagem')}><Ic n="foto" />Imagem</button>
+            <button disabled={!d.mods.length || !!busy} onClick={blender} title="Arquivo 3D (.glb) para abrir no Blender"><Ic n="cubo" />Blender</button>
           </div>
           {(busy || dica) && <div className="p3-dica" onClick={() => setDica(null)}>{busy ?? dica}</div>}
         </div>
@@ -556,16 +562,16 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
             ? <Props m={cur} d={d} mats={base.mats} onGuardar={podeLib ? () => setJanela('guardar') : undefined} onPecas={() => { setAba('pecas'); setSel({ mod: cur.id }); }} trava={!!trava} avisos={avisos.filter((a) => a.mod === cur.id)} muda={muda} aberto={todos || abertos.includes(cur.id)}
                 onAbrir={() => { setExplodir(false); if (todos) { setTodos(false); setAbertos(d.mods.filter((m) => m.id !== cur.id).map((m) => m.id)); } else setAbertos(abertos.includes(cur.id) ? abertos.filter((x) => x !== cur.id) : [...abertos, cur.id]); }}
                 onDup={duplicar} onApagar={() => apagar()} onIgualar={() => setD({ ...d, mods: d.mods.map((m) => (m.id !== cur.id && ((ehBalcao(m) && ehBalcao(cur)) || (m.tipo === 'aereo' && cur.tipo === 'aereo')) ? igualar(m, cur, d.regras ?? REGRAS0) : m)) })} />
-            : ids.length > 1 ? <div className="p3-form"><b>{ids.length} módulos escolhidos</b><p className="muted">Aperte M para mover todos juntos.</p><div className="p3-linha"><button onClick={duplicar} disabled={!!trava}>⧉ Duplicar</button><button className="danger" onClick={() => apagar()} disabled={!!trava}>🗑 Apagar</button></div></div>
+            : ids.length > 1 ? <div className="p3-form"><b>{ids.length} módulos escolhidos</b><p className="muted">Aperte M para mover todos juntos.</p><div className="p3-linha"><button onClick={duplicar} disabled={!!trava}><Ic n="copiar" />Duplicar</button><button className="danger" onClick={() => apagar()} disabled={!!trava}><Ic n="lixo" />Apagar</button></div></div>
             : <p className="muted">{fone ? 'Toque num módulo do desenho para ver as medidas. Com ele escolhido, arraste para mudar de lugar.' : 'Clique num módulo do desenho para mudar as medidas. O mouse funciona como no SketchUp: aperte a roda para girar, com Shift para arrastar a vista, e role para dar zoom.'}</p>)}
           {aba === 'pecas' && <>
             {sel?.ref && <DetalhePeca calc={calc} mats={base.mats} mod={sel.mod} peca={sel.ref} />}
             {cur && peca && rCur && <PecaEdit key={cur.id + peca.k} m={cur} r={rCur} mats={base.mats} muda={muda} trava={!!trava} p={peca} escolher={escolher} />}
             {cur && !rCur?.pecas.length && avisos.some((a) => a.mod === cur.id && a.nivel === 'erro') && <div className="p3-form">
               {avisos.filter((a) => a.mod === cur.id && a.nivel === 'erro').map((a, i) => <div key={i} className="alert err small">{a.txt}</div>)}
-              {!trava && <><button onClick={() => voltar('antes')} disabled={!hist.current.antes.length}>↶ Desfazer a última mudança</button>
-                {Object.keys(cur.aj ?? {}).map((k) => <button key={k} onClick={() => muda(ajustar(cur, k, null))}>↺ {nomeChave(k)}: voltar ao normal</button>)}
-                {cur.extras?.map((x) => <button key={x.id} onClick={() => muda({ extras: cur.extras!.filter((o) => o.id !== x.id) })}>🗑 Tirar a peça {x.nome}</button>)}</>}
+              {!trava && <><button onClick={() => voltar('antes')} disabled={!hist.current.antes.length}><Ic n="desfazer" />Desfazer a última mudança</button>
+                {Object.keys(cur.aj ?? {}).map((k) => <button key={k} onClick={() => muda(ajustar(cur, k, null))}><Ic n="normal" />{nomeChave(k)}: voltar ao normal</button>)}
+                {cur.extras?.map((x) => <button key={x.id} onClick={() => muda({ extras: cur.extras!.filter((o) => o.id !== x.id) })}><Ic n="lixo" />Tirar a peça {x.nome}</button>)}</>}
             </div>}
             {!sel?.ref && nPecas > 0 && <p className="muted small">Clique numa peça, aqui ou no desenho, para ver os furos e mudar chapa, fita, medida e lugar.</p>}
             {cur && <button className="link small" onClick={() => setSel(null)}>ver as peças de todos os módulos</button>}
@@ -579,8 +585,8 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
       <div className="p3-status">
         {!fone && <span className="p3-ajuda">{DICA[ferr]}</span>}
         <div className="p3-conta"><span><b>{d.mods.length}</b> módulos</span><span><b>{nPecas}</b> peças</span>
-          {semMat && d.mods.length > 0 ? <button className="erro" onClick={() => setAba('materiais')}>⚠ Escolha os materiais</button>
-            : avisos.length > 0 && <button className={erros.length ? 'erro' : ''} onClick={() => { const a = erros[0] ?? avisos[0]; setSel({ mod: a.mod }); setAba('modulo'); }}>⚠ {erros.length ? `${erros.length} para corrigir` : `${avisos.length} ${avisos.length > 1 ? 'avisos' : 'aviso'}`}</button>}</div>
+          {semMat && d.mods.length > 0 ? <button className="erro" onClick={() => setAba('materiais')}><Ic n="aviso" />Escolha os materiais</button>
+            : avisos.length > 0 && <button className={erros.length ? 'erro' : ''} onClick={() => { const a = erros[0] ?? avisos[0]; setSel({ mod: a.mod }); setAba('modulo'); }}><Ic n="aviso" />{erros.length ? `${erros.length} para corrigir` : `${avisos.length} ${avisos.length > 1 ? 'avisos' : 'aviso'}`}</button>}</div>
         {!fone && <span className="p3-med">Medida <output ref={medida} /></span>}
       </div>
 
@@ -590,7 +596,7 @@ function Tela({ p0, base }: { p0: Proj; base: Base }) {
       {janela === 'guardar' && cur && <Guardar m={cur} modelos={modelos} onClose={() => setJanela(null)} onSave={(l, n) => { setModelos(l); setJanela(null); setDica(`"${n}" está na biblioteca, à esquerda.`); }} />}
       {janela === 'orcamento' && <Orcamento3D d={d} calc={calc} mats={base.mats} onClose={() => setJanela(null)} />}
       {janela === 'produzir' && (
-        <Modal title="Mandar para a produção" onClose={() => setJanela(null)} actions={<><button onClick={() => setJanela(null)}>Cancelar</button><button className="ok-solid" disabled={!!busy || erros.length > 0} onClick={produzir}>{busy ?? '✓ Gerar as peças'}</button></>}>
+        <Modal title="Mandar para a produção" onClose={() => setJanela(null)} actions={<><button onClick={() => setJanela(null)}>Cancelar</button><button className="primary" disabled={!!busy || erros.length > 0} onClick={produzir}>{busy ?? 'Gerar as peças'}</button></>}>
           {erros.length > 0 ? <>
             <div className="alert err">Corrija antes de mandar:</div>
             <ul>{erros.map((a, i) => <li key={i}><button className="link" onClick={() => { setSel({ mod: a.mod }); setAba('modulo'); setJanela(null); }}>M{a.n}</button>: {a.txt}</li>)}</ul>

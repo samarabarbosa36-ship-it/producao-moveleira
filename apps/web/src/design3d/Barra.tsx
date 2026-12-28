@@ -13,7 +13,7 @@ export const DICA: Record<Ferramenta, string> = {
   mao: 'Arraste para levar a vista.',
   zoom: 'Arraste para cima para chegar perto e para baixo para afastar.',
 };
-const I = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+const I = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 const BOTOES: [Ferramenta, string, string, ReactNode][] = [
   ['selecionar', 'Escolher', 'Espaço', <path key="a" d="M6 3l12 10h-6.5l3.5 7-2.6 1.2-3.4-7L6 18z" fill="currentColor" />],
   ['mover', 'Mover', 'M', <path key="a" d="M12 3v18M3 12h18M12 3l-2.5 3M12 3l2.5 3M12 21l-2.5-3M12 21l2.5-3M3 12l3-2.5M3 12l3 2.5M21 12l-3-2.5M21 12l-3 2.5" />],
@@ -26,9 +26,9 @@ const BOTOES: [Ferramenta, string, string, ReactNode][] = [
 export function Barra({ ferr, usar, trava, enquadrar, ajuda }: { ferr: Ferramenta; usar: (f: Ferramenta) => void; trava: boolean; enquadrar: () => void; ajuda: () => void }) {
   return (
     <div className="p3-barra" role="toolbar" aria-label="Ferramentas">
-      {BOTOES.map(([f, nome, tecla, d]) => <button key={f} className={ferr === f ? 'on' : ''} aria-pressed={ferr === f} disabled={trava && (f === 'mover' || f === 'apagar')} title={`${nome} (${tecla})`} onClick={(e) => { e.currentTarget.blur(); usar(f); }}><I>{d}</I><span>{nome}</span></button>)}
-      <button title="Enquadrar: mostra tudo na tela (Shift+Z)" onClick={(e) => { e.currentTarget.blur(); enquadrar(); }}><I><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M9 9h6v6H9z" /></I><span>Ver tudo</span></button>
-      <button title="Mouse e teclas" onClick={ajuda}><I><path d="M9 9a3 3 0 116 0c0 2-3 2.3-3 4.5M12 17.5v.1" /></I><span>Teclas</span></button>
+      {BOTOES.map(([f, nome, tecla, d]) => <button key={f} className={ferr === f ? 'on' : ''} aria-pressed={ferr === f} disabled={trava && (f === 'mover' || f === 'apagar')} aria-label={nome} data-dica={nome} data-tecla={tecla} onClick={(e) => { e.currentTarget.blur(); usar(f); }}><I>{d}</I></button>)}
+      <hr /><button aria-label="Ver tudo" data-dica="Ver tudo" data-tecla="Shift Z" onClick={(e) => { e.currentTarget.blur(); enquadrar(); }}><I><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M9 9h6v6H9z" /></I></button>
+      <button aria-label="Mouse e teclas" data-dica="Mouse e teclas" onClick={ajuda}><I><path d="M9 9a3 3 0 116 0c0 2-3 2.3-3 4.5M12 17.5v.1" /></I></button>
     </div>
   );
 }

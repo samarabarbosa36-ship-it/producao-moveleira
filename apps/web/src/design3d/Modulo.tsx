@@ -2,6 +2,7 @@ import { corrDe, ehBalcao, encaixa, folgaGav, type Mat3D, type Modulo3D, paredes
 import { virar } from './mover';
 import { Num } from './Num';
 import { SelMat } from './SelMat';
+import { Ic } from './icones';
 
 type NumK = 'l' | 'a' | 'p' | 's' | 'x' | 'y' | 'r' | 'rodape' | 'travLarg' | 'gavetas' | 'prateleiras' | 'portas' | 'divs' | 'folgaTopo' | 'folgaBaixo' | 'vaoTopo' | 'recuoPrat' | 'dobPonta' | 'folgaGaveta';
 /** Medidas, lugar e montagem do módulo escolhido. */
@@ -25,7 +26,7 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup,
       {avisos.map((a, i) => <div key={i} className={`alert small ${a.nivel === 'erro' ? 'err' : 'warn'}`}>{a.txt}</div>)}
       <div className="p3-tres">{num(m.tipo === 'rodape' ? 'Comprimento' : 'Largura', 'l')}{num('Altura', 'a')}{num(m.tipo === 'rodape' ? 'Largura' : 'Fundo', 'p')}</div>
       {caixa && !so && <div className="p3-linha">
-        {v && Math.abs(v.l - m.l) > 0.5 && v.l >= 200 && v.l <= (m.tipo === 'aereo' ? 2700 : 1200) && <button type="button" onClick={() => muda({ s: v.s, l: v.l })} title="Largura igual ao espaço livre entre os vizinhos">↔ Encher o vão ({v.l.toLocaleString('pt-BR')})</button>}
+        {v && Math.abs(v.l - m.l) > 0.5 && v.l >= 200 && v.l <= (m.tipo === 'aereo' ? 2700 : 1200) && <button type="button" onClick={() => muda({ s: v.s, l: v.l })} title="Largura igual ao espaço livre entre os vizinhos"><Ic n="lados" />Encher o vão ({v.l.toLocaleString('pt-BR')})</button>}
         {d.mods.some((o) => o.id !== m.id && (o.tipo === 'aereo') === (m.tipo === 'aereo') && (ehBalcao(o) || o.tipo === 'aereo')) && <button type="button" onClick={onIgualar} title="Copia as medidas e a montagem deste (sem a largura, as portas e as gavetas) para os outros do mesmo tipo">Igualar os outros a este</button>}
       </div>}
       {m.tipo === 'rodape' && <p className="muted small">Quadro de madeira maciça de {R.rod.esp} mm: frente, fundo, laterais e uma divisória a cada {R.rod.apoio} mm. As medidas estão na aba Materiais.</p>}
@@ -39,7 +40,7 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup,
       </div>}
       {!so && <div className="p3-duas">
         <label className="f">Lugar<select value={solto ? SOLTO : w ? m.parede : ''} onChange={(e) => lugarNovo(Number(e.target.value))}>{!w && !solto && <option value="" disabled>Sem parede</option>}{ws.map((x) => <option key={x.i} value={x.i}>Parede {x.i + 1}</option>)}<option value={SOLTO}>Solto (ilha)</option></select></label>
-        {solto ? <label className="f">Virar<button type="button" onClick={() => muda(virar(m, (m.r ?? 0) + 90))}>↻ 90°</button></label> : num('Distância do começo', 's', 30000)}
+        {solto ? <label className="f">Virar<button type="button" onClick={() => muda(virar(m, (m.r ?? 0) + 90))}><Ic n="girar" />90°</button></label> : num('Distância do começo', 's', 30000)}
       </div>}
       {solto && !so && <div className="p3-tres">{num('Da esquerda', 'x', 1e5, 0, -1e5)}{num('Do fundo', 'y', 1e5, 0, -1e5)}<label className="f">Giro (graus)<Num value={m.r ?? 0} max={360} disabled={trava} onChange={(x) => muda(virar(m, x))} /></label></div>}
       {m.tipo !== 'rodape' && num(balcao ? 'Altura do rodapé' : 'Altura do chão até embaixo', 'rodape', balcao ? 400 : 4000)}
@@ -64,13 +65,13 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, onAbrir, onDup,
         <label className="f">Frente deste módulo<SelMat mats={mats} de={15} ate={25} value={m.matFrente ?? ''} vazio="Igual ao projeto" disabled={trava} onChange={(x) => muda({ matFrente: x || undefined })} /></label>
       </details>}
       <div className="p3-linha">
-        {m.tipo !== 'rodape' && <button type="button" onClick={onPecas}>✎ Mudar as peças</button>}
-        {onGuardar && <button type="button" className="primary" onClick={onGuardar} title="Guarda este módulo, do jeito que está, para usar em outros projetos">★ Salvar na biblioteca</button>}
+        {m.tipo !== 'rodape' && <button type="button" onClick={onPecas}><Ic n="lapis" />Mudar as peças</button>}
+        {onGuardar && <button type="button" onClick={onGuardar} title="Guarda este módulo, do jeito que está, para usar em outros projetos"><Ic n="estrela" />Salvar na biblioteca</button>}
       </div>
       <div className="p3-linha">
-        {caixa && <button type="button" onClick={onAbrir}>🚪 {aberto ? 'Fechar' : 'Abrir'}</button>}
-        {onDup && <button type="button" onClick={onDup} title="Ctrl+D">⧉ Duplicar</button>}
-        {onApagar && <button type="button" className="danger" onClick={onApagar} title="Tecla Delete">🗑 Tirar</button>}
+        {caixa && <button type="button" onClick={onAbrir}><Ic n="porta" />{aberto ? 'Fechar' : 'Abrir'}</button>}
+        {onDup && <button type="button" onClick={onDup} title="Ctrl+D"><Ic n="copiar" />Duplicar</button>}
+        {onApagar && <button type="button" className="danger" onClick={onApagar} title="Tecla Delete"><Ic n="lixo" />Tirar</button>}
       </div>
     </fieldset>
   );

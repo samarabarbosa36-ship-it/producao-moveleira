@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { AuditService } from '../common/audit.service';
 import { PrismaService } from '../common/prisma.service';
 import { DinaboxService } from '../dinabox/dinabox.service';
-import { limpar, limparModulo, limparPadroes, Padroes3D, Mat3D, Modulo3D, paraDinabox, Prod3D, Projeto3D, resolver } from './engine';
+import { limpar, limparModulo, pegada, type Ponto, limparPadroes, Padroes3D, Mat3D, Modulo3D, paraDinabox, Prod3D, Projeto3D, resolver } from './engine';
 
 /** Código do projeto na produção. Sem traço: o QR da peça separa projeto, módulo e peça por traço. */
 export const codigo3D = (n: number) => `3D${String(n).padStart(4, '0')}`;
@@ -13,6 +13,12 @@ export type Modelo3D = { id: string; grupo: string; m: Omit<Modulo3D, 'id' | 'n'
 const MODELOS = 'design3d.modelos', PADROES = 'design3d.padroes';
 
 /** Projetos 3D feitos no próprio sistema: guarda o desenho e, quando pedido, gera as peças para a produção. */
+/** Desenho pequeno da lista: contorno do ambiente e, depois, cada módulo visto de cima. */
+function planta({ sala, mods }: Projeto3D): Ponto[][] {
+  if (!sala?.pts?.length) return [];
+  return [sala.fechado ? [...sala.pts, sala.pts[0]] : sala.pts, ...(mods ?? []).flatMap((m) => { const p = pegada(m, sala); return p ? [p] : []; })];
+}
+
 @Injectable()
 export class Design3DService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly dinabox: DinaboxService) {}
@@ -94,7 +100,7 @@ export class Design3DService {
       include: { updatedBy: { select: { name: true } }, project: { select: { id: true, code: true, approvals: { orderBy: { requestedAt: 'desc' }, take: 1, select: { status: true } }, _count: { select: { lots: true } } } } },
     });
     return rows.map(({ data, project, ...r }) => ({
-      ...r, code: codigo3D(r.number), modules: (data as unknown as Projeto3D).mods?.length ?? 0,
+      ...r, code: codigo3D(r.number), modules: (data as unknown as Projeto3D).mods?.length ?? 0, planta: planta(data as unknown as Projeto3D),
       project: project && { id: project.id, code: project.code, approval: project.approvals[0]?.status ?? null, lots: project._count.lots },
     }));
   }

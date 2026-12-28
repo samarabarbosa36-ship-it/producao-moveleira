@@ -32,7 +32,7 @@ export function Orcamento3D({ d, calc, mats, onClose }: { d: Projeto3D; calc: Ca
       <Loading show={loading && !data} />
       {res && <>
         <div className="p3-total"><span>Valor de venda</span><b>{R(res.venda)}</b></div>
-        {res.avisos.map((a) => <div key={a} className="alert warn small">{a}</div>)}
+        {res.avisos.length > 0 && <details className="alert warn p3-avisos" open={res.avisos.length < 3}><summary>{res.avisos.length === 1 ? '1 ponto para acertar' : `${res.avisos.length} pontos para acertar no cadastro`}</summary><ul>{res.avisos.map((a) => <li key={a}>{a}</li>)}</ul></details>}
         <div className="table-wrap"><table>
           <thead><tr><th>Item</th><th className="num">Quantidade</th><th className="num">Venda</th></tr></thead>
           <tbody>{res.linhas.map((l, i) => <tr key={i} className={l.falta ? 'p3-falta' : ''}><td>{l.nome}</td><td className="num">{l.q.toLocaleString('pt-BR')} {l.un}</td><td className="num">{l.falta ? 'sem preço' : R(l.venda ?? l.total)}</td></tr>)}</tbody>

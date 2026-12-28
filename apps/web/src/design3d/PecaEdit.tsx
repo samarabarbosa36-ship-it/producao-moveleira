@@ -4,6 +4,7 @@ import { ajustar, nomeChave, PECAS } from './biblioteca';
 import { Num } from './Num';
 import type { Calc } from './pecas';
 import { SelMat } from './SelMat';
+import { Ic } from './icones';
 
 type Muda = (q: Partial<Modulo3D>, k?: string) => void;
 type P = { m: Modulo3D; r: Calc[number]; mats: Mat3D[]; muda: Muda; trava: boolean };
@@ -32,8 +33,8 @@ export function PecaEdit({ m, r, mats, muda, trava, p, escolher }: P & { p: Peca
       </>}
       {p.k.startsWith('prat') && p.k !== 'pratVao' && <p className="muted small">O recuo de {m.recuoPrat ?? RECUO_PRAT} mm da frente muda na aba Módulo, em Montagem.</p>}
       <div className="p3-linha">
-        {m.aj?.[p.k] && <button type="button" onClick={() => muda(ajustar(m, p.k, null))}>↺ Voltar ao normal</button>}
-        <button type="button" className="danger" onClick={() => { muda(ajustar(m, p.k, { sem: true })); escolher(null); }}>🗑 Tirar esta peça</button>
+        {m.aj?.[p.k] && <button type="button" onClick={() => muda(ajustar(m, p.k, null))}><Ic n="normal" />Voltar ao normal</button>}
+        <button type="button" className="danger" onClick={() => { muda(ajustar(m, p.k, { sem: true })); escolher(null); }}><Ic n="lixo" />Tirar esta peça</button>
       </div>
     </fieldset>
   );
@@ -59,15 +60,15 @@ function ExtraEdit({ m, mats, muda, trava, p, x, escolher }: P & { p: Peca3D; x:
       <label className="p3-ck"><input type="checkbox" checked={x.preso} onChange={(e) => set({ preso: e.target.checked })} />Parafusada nas vizinhas (sai com os furos)</label>
       <label className="p3-ck"><input type="checkbox" checked={!!x.veio} onChange={(e) => set({ veio: e.target.checked || undefined })} />Virar o veio da madeira</label>
       <div className="p3-linha">
-        <button type="button" onClick={() => { const id = novoId(); muda({ extras: [...m.extras!, { ...x, id }] }); escolher(`x.${id}`); }}>⧉ Copiar peça</button>
-        <button type="button" className="danger" onClick={() => { const l = m.extras!.filter((o) => o.id !== x.id); muda({ extras: l.length ? l : undefined }); escolher(null); }}>🗑 Tirar esta peça</button>
+        <button type="button" onClick={() => { const id = novoId(); muda({ extras: [...m.extras!, { ...x, id }] }); escolher(`x.${id}`); }}><Ic n="copiar" />Copiar peça</button>
+        <button type="button" className="danger" onClick={() => { const l = m.extras!.filter((o) => o.id !== x.id); muda({ extras: l.length ? l : undefined }); escolher(null); }}><Ic n="lixo" />Tirar esta peça</button>
       </div>
     </fieldset>
   );
 }
 
 function Fitas({ lados, tem, onChange }: { lados: ReturnType<typeof ladosDe>; tem: (l: ReturnType<typeof ladosDe>[number]) => boolean; onChange: (l: LadoM, v: boolean) => void }) {
-  return <div><b className="p3-sub">Fita nos lados</b><div className="p3-fitas">{lados.map((l) => <button key={l.m} type="button" className={tem(l) ? 'on' : ''} aria-pressed={tem(l)} onClick={() => onChange(l.m, !tem(l))}>{tem(l) ? '✓ ' : ''}{LADO_NOME[l.m]}</button>)}</div></div>;
+  return <div><b className="p3-sub">Fita nos lados</b><div className="p3-fitas">{lados.map((l) => <button key={l.m} type="button" className={tem(l) ? 'on' : ''} aria-pressed={tem(l)} onClick={() => onChange(l.m, !tem(l))}>{LADO_NOME[l.m]}</button>)}</div></div>;
 }
 function Texto({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [t, setT] = useState<string | null>(null);
@@ -92,7 +93,7 @@ export function MaisPecas({ m, muda, trava, escolher }: Pick<P, 'm' | 'muda' | '
       <select value="" aria-label="Colocar mais uma peça neste módulo" onChange={(e) => { const x = PECAS[Number(e.target.value)].x, id = novoId(); muda({ extras: [...(m.extras ?? []), { ...structuredClone(x), id }] }); escolher(`x.${id}`); }}>
         <option value="" disabled>+ Colocar peça…</option>{PECAS.map((x, i) => <option key={x.t} value={i}>{x.t}</option>)}
       </select>
-      {tiradas.map((k) => <button key={k} type="button" className="small" title="Trazer a peça de volta" onClick={() => muda(ajustar(m, k, { sem: undefined }))}>↺ {nomeChave(k)}</button>)}
+      {tiradas.map((k) => <button key={k} type="button" className="small" title="Trazer a peça de volta" onClick={() => muda(ajustar(m, k, { sem: undefined }))}><Ic n="normal" />{nomeChave(k)}</button>)}
     </div>
   );
 }

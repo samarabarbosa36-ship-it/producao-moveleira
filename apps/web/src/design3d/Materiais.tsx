@@ -1,6 +1,7 @@
 import { type FerrKey, type Mat3D, type Prod3D, type Projeto3D, type Regras3D, REGRAS0, type RodCfg, rodapes } from '../../../api/src/design3d/engine';
 import { Num } from './Num';
 import { SelMat } from './SelMat';
+import { Ic } from './icones';
 
 const fita = (n: string) => /\bfita\b/i.test(n);
 export const FERR: { k: FerrKey; nome: string; serve: (n: string) => boolean; usa: (d: Projeto3D) => boolean }[] = [
@@ -50,7 +51,7 @@ export function Materiais({ d, base, trava, setD, regras }: { /** Padrões de ho
       {!trava && JSON.stringify(R) !== JSON.stringify(regras) && <div className="p3-quadro">
         <b>Padrões de fabricação</b>
         <p className="muted small">Este projeto usa folgas, gavetas, furos ou rodapé diferentes dos padrões de hoje da empresa.</p>
-        <button type="button" onClick={() => setD({ ...d, regras })}>↻ Usar os padrões de hoje</button>
+        <button type="button" onClick={() => setD({ ...d, regras })}><Ic n="normal" />Usar os padrões de hoje</button>
       </div>}
     </div>
   );

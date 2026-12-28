@@ -23,6 +23,7 @@ export function PecaEdit({ m, r, mats, muda, trava, p, escolher }: P & { p: Peca
       <label className="f">Nome da peça<Texto value={p.nome} onChange={(nome) => set({ nome: nome || undefined })} /></label>
       <label className="f">Chapa<SelMat mats={mats} de={p.e} ate={p.e} value={a.mat && a.mat !== 'caixa' && a.mat !== 'frente' ? a.mat : ''} vazio="" disabled={trava} onChange={(mat) => set({ mat: mat || undefined })}
         fixas={p.grupo === 'fundo' ? [['', 'Igual ao fundo do projeto']] : [['', 'Normal do módulo'], ['caixa', 'Igual à caixa'], ['frente', 'Igual às frentes']]} atual={a.mat} /></label>
+      <CorFita value={a.fitaMat} mats={mats} trava={trava} onChange={(fitaMat) => set({ fitaMat })} />
       <Fitas lados={lados} tem={(l) => p.fita[l.k]} onChange={(l, v) => set({ fita: { ...a.fita, [l]: v } })} />
       {!solta && <>
         <div><b className="p3-sub">Aumentar ou diminuir <small className="muted">mm em cada lado, use - para diminuir</small></b>
@@ -56,6 +57,7 @@ function ExtraEdit({ m, mats, muda, trava, p, x, escolher }: P & { p: Peca3D; x:
       <div><b className="p3-sub">Medida</b><div className="p3-duas">{CAMPOS[x.ori].map(campo)}</div></div>
       <div><b className="p3-sub">Lugar</b><div className="p3-tres">{(['x', 'y', 'z'] as const).map(campo)}</div></div>
       <p className="muted small">Pode ser número ou conta. L, A e P são a largura, a altura e a profundidade do módulo, R é a altura do chão até a caixa e E é a espessura da peça. Com conta, a peça acompanha quando o módulo muda de tamanho.</p>
+      <CorFita value={x.fitaMat} mats={mats} trava={trava} onChange={(fitaMat) => set({ fitaMat })} />
       <Fitas lados={ladosDe(p)} tem={(l) => x.fita.includes(l.m)} onChange={(l, on) => set({ fita: on ? [...x.fita, l] : x.fita.filter((q) => q !== l) })} />
       <label className="p3-ck"><input type="checkbox" checked={x.preso} onChange={(e) => set({ preso: e.target.checked })} />Parafusada nas vizinhas (sai com os furos)</label>
       <label className="p3-ck"><input type="checkbox" checked={!!x.veio} onChange={(e) => set({ veio: e.target.checked || undefined })} />Virar o veio da madeira</label>
@@ -67,6 +69,9 @@ function ExtraEdit({ m, mats, muda, trava, p, x, escolher }: P & { p: Peca3D; x:
   );
 }
 
+function CorFita({ value, mats, trava, onChange }: { value?: string; mats: Mat3D[]; trava: boolean; onChange: (v: string | undefined) => void }) {
+  return <label className="f">Cor da fita<SelMat mats={mats} de={15} ate={25} value={value && !['caixa', 'frente'].includes(value) ? value : ''} atual={value} vazio="" disabled={trava} fixas={[['', 'Normal do projeto'], ['caixa', 'Igual à caixa'], ['frente', 'Igual às frentes']]} onChange={(v) => onChange(v || undefined)} /></label>;
+}
 function Fitas({ lados, tem, onChange }: { lados: ReturnType<typeof ladosDe>; tem: (l: ReturnType<typeof ladosDe>[number]) => boolean; onChange: (l: LadoM, v: boolean) => void }) {
   return <div><b className="p3-sub">Fita nos lados</b><div className="p3-fitas">{lados.map((l) => <button key={l.m} type="button" className={tem(l) ? 'on' : ''} aria-pressed={tem(l)} onClick={() => onChange(l.m, !tem(l))}>{LADO_NOME[l.m]}</button>)}</div></div>;
 }

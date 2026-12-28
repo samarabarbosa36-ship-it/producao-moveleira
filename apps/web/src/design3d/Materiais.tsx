@@ -2,7 +2,7 @@ import { type FerrKey, type Mat3D, paredes, type Prod3D, type Projeto3D, type Re
 import { Num } from './Num';
 import type { Acab3D } from '../../../api/src/design3d/formas';
 import { SelAcab } from './Pedra';
-import { SelMat } from './SelMat';
+import { FitasProjeto, SelMat } from './SelMat';
 import { Ic } from './icones';
 
 const fita = (n: string) => /\bfita\b/i.test(n);
@@ -27,6 +27,7 @@ export function Materiais({ d, base, empresa, trava, setD, regras }: { /** Pedra
       <label className="f">Caixa (por dentro)<SelMat mats={base.mats} de={15} ate={18} value={d.mats.caixa} vazio="Escolha…" disabled={trava} onChange={mat('caixa')} /></label>
       <label className="f">Frentes (portas e gavetas)<SelMat mats={base.mats} de={15} ate={25} value={d.mats.frente} vazio="Escolha…" disabled={trava} onChange={mat('frente')} /></label>
       <label className="f">Fundo (6 mm)<SelMat mats={base.mats} de={6} ate={6} value={d.mats.fundo ?? ''} vazio="Igual à caixa" disabled={trava} onChange={mat('fundo')} /></label>
+      <FitasProjeto v={d.mats} mats={base.mats} disabled={trava} onChange={(mats) => setD({ ...d, mats })} />
       <b>Ambiente</b>
       <label className="f">Piso<SelAcab empresa={empresa} tipos={['piso', 'pedra']} value={d.piso} vazio="Sem piso" disabled={trava} onChange={(piso) => { const { piso: _, ...r } = d; setD(piso ? { ...r, piso } : r); }} /></label>
       {ws.map((w) => <label key={w.i} className="f">Parede {w.i + 1}<SelAcab empresa={empresa} tipos={['tinta', 'piso', 'pedra']} value={d.tintas?.[w.i]} vazio="Sem tinta" disabled={trava} onChange={(c) => pinta({ [w.i]: c })} /></label>)}

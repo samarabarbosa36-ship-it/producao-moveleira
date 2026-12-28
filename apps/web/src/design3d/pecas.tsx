@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { type Mat3D, matDa, type Peca3D, type Projeto3D, resolver } from '../../../api/src/design3d/engine';
+import { fitaDa, type Mat3D, matDa, type Peca3D, type Projeto3D, resolver } from '../../../api/src/design3d/engine';
 import MachiningView from '../MachiningView';
 import { Ic } from './icones';
 
@@ -42,7 +42,7 @@ export function DetalhePeca({ calc, mats, mod, peca }: { calc: Calc; mats: Mat3D
     <div className="p3-peca">
       <b>{p.nome}</b> <span className="muted small">M{r.m.n} · {p.ref}</span>
       <div className="p3-peca-m">{mm(p.c)} × {mm(p.l)} × {p.e} mm</div>
-      <div className="small">{mt?.nome ?? 'Sem material'} · fita: {fitaTxt(p)}{p.fita.left || p.fita.right || p.fita.top || p.fita.bottom ? ` (${(p.matId ? mt : r.mats[p.fitaDe])?.nome ?? '?'})` : ''}</div>
+      <div className="small">{mt?.nome ?? 'Sem material'} · fita: {fitaTxt(p)}{p.fita.left || p.fita.right || p.fita.top || p.fita.bottom ? ` (${fitaDa(p, mats)?.nome ?? '?'})` : ''}</div>
       {p.obs && <div className="small">{p.fitaMao ? `Fitar o recorte do L à mão (${mm(p.fitaMao / 1000)} m).` : 'Furar a dobradiça entre as duas folhas na montagem.'}</div>}
       {furosDe(p) > 0 && <MachiningView key={mod + peca} piece={{ lengthMm: p.c, widthMm: p.l, machining: { A: p.A, B: p.B, C: p.C, D: p.D } }} />}
     </div>

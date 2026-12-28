@@ -90,7 +90,7 @@ export function lotCsvRows(projects: any[], o: LotCsvOptions): string[][] {
               ascii(`${s(p.material_name).trim()} ${t}mm`), ascii(m.ref), '1', '1', '1', ascii(m.name), ascii(ambiente), ascii(customer),
               pieceNote(p, pre, [...new Set([...(o.routeNotes?.(pid, s(p.id)) ?? []), ...partRouting(p)])]), o.lotCode, h.A?.length && h.B?.length ? `b${code}` : '', JSON.stringify(h),
               ascii(edge('top')), ascii(edge('left')), ascii(edge('right')), ascii(edge('bottom')),
-              ascii(m.ref), 'A', `https://www.dinabox.app/apps/3d/module-viewer/?qrcode=${pid}-${s(m.mid)}-${s(p.id)}-${s(raw.project_author)}`,
+              ascii(m.ref), 'A', `${s(raw.viewer_url) || 'https://www.dinabox.app/apps/3d/module-viewer/'}?qrcode=${pid}-${s(m.mid)}-${s(p.id)}-${s(raw.project_author)}`,
               // No CSV do Speedy, "Fabricante" recebe a coleção e "Linha" o fabricante do Dinabox.
               ascii(p.material_collection), ascii(p.material_manufacturer), ascii(p.ref),
             ]);

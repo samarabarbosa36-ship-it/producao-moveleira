@@ -27,7 +27,7 @@ function ModuleBox({ m }: { m: Mod }) {
   );
 }
 
-/** Prévia do projeto do Dinabox no cartão: o que é, módulos com o 3D do Dinabox e materiais. */
+/** Prévia do projeto do Dinabox no cartão: o que é, módulos com o 3D do módulo e materiais. */
 export function DinaboxPreview({ cardId, code }: { cardId: string; code: string }) {
   const d = useLoad<Preview | null>(() => api.get(`/board/cards/${cardId}/dinabox`), [cardId, code]);
   const [view, setView] = useState<Mod | null>(null);
@@ -64,7 +64,7 @@ export function DinaboxPreview({ cardId, code }: { cardId: string; code: string 
       )}
       <div className="dbx-mods">
         {mods.map((m) => (
-          <button key={m.mid} type="button" className="dbx-mod" onClick={() => m.viewerUrl && setView(m)} disabled={!m.viewerUrl} title={m.viewerUrl ? 'Ver o módulo em 3D (Dinabox)' : ''}>
+          <button key={m.mid} type="button" className="dbx-mod" onClick={() => m.viewerUrl && setView(m)} disabled={!m.viewerUrl} title={m.viewerUrl ? 'Ver o módulo em 3D' : ''}>
             <ModuleBox m={m} />
             <span className="dbx-mod-name">{m.ref && <b>{m.ref}</b>} {m.name}{m.qt > 1 ? ` ×${m.qt}` : ''}</span>
             {m.widthMm > 0 && <span className="muted small">L {fmtMm(m.widthMm)} × A {fmtMm(m.heightMm)} × P {fmtMm(m.depthMm)}</span>}
@@ -74,9 +74,9 @@ export function DinaboxPreview({ cardId, code }: { cardId: string; code: string 
         ))}
       </div>
       {view && view.viewerUrl && (
-        <Modal title={`${view.ref} ${view.name} · 3D do Dinabox`} onClose={() => setView(null)} wide
+        <Modal title={`${view.ref} ${view.name} · 3D do módulo`} onClose={() => setView(null)} wide
           actions={<><a className="btn" href={view.viewerUrl} target="_blank" rel="noreferrer">Abrir em outra aba</a><button onClick={() => setView(null)}>✕ Fechar</button></>}>
-          <iframe src={view.viewerUrl} title="3D do Dinabox" className="dbx-frame" allow="fullscreen" />
+          <iframe src={view.viewerUrl} title="3D do módulo" className="dbx-frame" allow="fullscreen" />
           <p className="muted small" style={{ marginTop: 6 }}>Arraste para girar e use a roda do mouse para aproximar. Se a tela ficar em branco, o Dinabox pediu login: use “Abrir em outra aba”.</p>
         </Modal>
       )}

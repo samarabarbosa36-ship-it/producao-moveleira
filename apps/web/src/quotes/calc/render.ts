@@ -54,10 +54,18 @@ export type RenderOpts = { w?: number; h?: number; parede?: string; cfg?: CalcCf
 
 /** Desenha a cena vista pela câmera dada e devolve a imagem (JPEG, data URL). */
 export async function renderBonito(a: CalcAmb, mats: MatPrice[], from: THREE.PerspectiveCamera, target: THREE.Vector3, o: RenderOpts = {}): Promise<string> {
-  const w = o.w ?? 1920, h = o.h ?? 1080;
   const { m, esp } = await loadMats(a, mats, o.cfg, o.prods);
   await Promise.all([waitTex(m.intTex), waitTex(m.extTex)]);
+  const g = placedAll(a) ? roomLayout(a, esp, m) : autoLayout(a, esp, m);
+  try { return renderGrupo(g, from, target, o); } finally { disposeGroup(g); }
+}
 
+/**
+ * Desenha qualquer grupo 3D já pronto (com as texturas carregadas). Espera malhas 'chao', 'parede' e 'borda' para o ambiente
+ * e troca os materiais delas: passe um grupo só para isso.
+ */
+export function renderGrupo(g: THREE.Object3D, from: THREE.PerspectiveCamera, target: THREE.Vector3, o: Pick<RenderOpts, 'w' | 'h' | 'parede'> = {}): string {
+  const w = o.w ?? 1920, h = o.h ?? 1080;
   const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   r.setPixelRatio(1);
   r.setSize(w, h, false);
@@ -75,7 +83,6 @@ export async function renderBonito(a: CalcAmb, mats: MatPrice[], from: THREE.Per
   scene.environment = env;
   scene.environmentIntensity = 0.35;
 
-  const g = placedAll(a) ? roomLayout(a, esp, m) : autoLayout(a, esp, m);
   scene.add(g);
   const floorT = floorTex();
   const own: THREE.Material[] = [];
@@ -156,7 +163,6 @@ export async function renderBonito(a: CalcAmb, mats: MatPrice[], from: THREE.Per
   envScene.traverse((x) => { (x as THREE.Mesh).geometry?.dispose(); });
   floorT.dispose();
   own.forEach((x) => { (x as THREE.MeshStandardMaterial).map?.dispose(); x.dispose(); });
-  disposeGroup(g);
   r.dispose();
   r.forceContextLoss();
   return url;

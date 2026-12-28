@@ -48,7 +48,7 @@ export default function DinaboxProject() {
         <div>
           <h1 style={{ marginBottom: 4 }}>{p.name} <span className="muted">· {p.code}</span></h1>
           <div className="muted">
-            {p.client && <>Cliente {p.client} · </>}{p.modules} módulos · versão {data.import.version ?? '?'} · buscado em {fmtDate(data.import.createdAt)} por {data.import.createdBy}
+            {p.client && <>Cliente {p.client} · </>}{p.modules} módulos · versão {data.import.version ?? '?'} · {p.designId ? 'gerado no Projeto 3D em' : 'buscado em'} {fmtDate(data.import.createdAt)} por {data.import.createdBy}
             {data.import.source === 'arquivo' && ' (pedido.json)'}
           </div>
         </div>
@@ -56,8 +56,9 @@ export default function DinaboxProject() {
           <Link to="/dinabox"><button>← Voltar</button></Link>
           <Link to={`/projetos/${p.id}`}><button>Lotes do projeto</button></Link>
           <ProjectCardLink projectId={p.id} />
-          <button title="Baixa o arquivo do projeto como veio do Dinabox (igual ao pedido.json do Speedy), para conferir o que veio" onClick={() => api.download(`/dinabox/projects/${p.id}/json`, `pedido-${p.code}.json`).catch((x) => setErr((x as Error).message))}>⬇ JSON do Dinabox</button>
-          <button className="primary" disabled={busy} onClick={refetch}>{busy ? 'Buscando…' : 'Buscar de novo no Dinabox'}</button>
+          <button title="Baixa o arquivo do projeto como veio do Dinabox (igual ao pedido.json do Speedy), para conferir o que veio" onClick={() => api.download(`/dinabox/projects/${p.id}/json`, `pedido-${p.code}.json`).catch((x) => setErr((x as Error).message))}>⬇ JSON {p.designId ? 'do projeto' : 'do Dinabox'}</button>
+          {p.designId ? <Link to={`/projetos-3d/${p.designId}`}><button className="primary">🧊 Abrir no Projeto 3D</button></Link>
+            : <button className="primary" disabled={busy} onClick={refetch}>{busy ? 'Buscando…' : 'Buscar de novo no Dinabox'}</button>}
           {(!approval.data || ['RECUSADO', 'ESTORNADO'].includes(approval.data.status)) && can('dinabox.import') && (
             <button className="primary" onClick={() => setAsking(true)}>Enviar para aprovação</button>
           )}
@@ -68,7 +69,7 @@ export default function DinaboxProject() {
         <div className="alert small">
           Aprovação: <ApprovalBadge status={approval.data.status} missing={approval.data.missingItems} /> · <Link to={`/aprovacoes/${approval.data.id}`}>ver</Link>
           {approval.data.dinaboxImport && approval.data.dinaboxImport.id !== data.import.id && approval.data.status !== 'RECUSADO' && approval.data.status !== 'ESTORNADO' && (
-            <> · <b style={{ color: 'var(--warn)' }}>o projeto foi buscado de novo depois do envio (versão {approval.data.dinaboxImport.version ?? '?'} foi para aprovação)</b></>
+            <> · <b style={{ color: 'var(--warn)' }}>o projeto foi {p.designId ? 'gerado' : 'buscado'} de novo depois do envio (versão {approval.data.dinaboxImport.version ?? '?'} foi para aprovação)</b></>
           )}
         </div>
       )}

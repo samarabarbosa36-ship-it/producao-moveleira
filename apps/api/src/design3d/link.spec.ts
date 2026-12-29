@@ -1,4 +1,4 @@
-import { conferirUrl, ipPublico, lerLink, lerPagina, preco } from './link';
+import { bloqueada, conferirUrl, ipPublico, lerLink, lerPagina, nomeDoLink, preco } from './link';
 
 describe('Ler o puxador pela página da loja', () => {
   it('só abre endereço da internet, nunca da rede da fábrica nem do servidor', async () => {
@@ -7,6 +7,13 @@ describe('Ler o puxador pela página da loja', () => {
     for (const u of ['ftp://loja.com/a', 'file:///etc/passwd', 'http://localhost/a', 'http://SRV-ZYPHER:3000/', 'http://loja.com:5432/', 'http://a:b@loja.com/', 'http://127.1/', 'http://0x7f000001/', 'http://2130706433/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://srv.local/', 'nada']) expect(() => conferirUrl(u)).toThrow();
     expect(conferirUrl('https://www.loja.com.br/p/1?x=2').hostname).toBe('www.loja.com.br');
     await expect(lerLink('http://10.0.0.1/')).rejects.toThrow('página da internet');
+  });
+  it('loja que bloqueia: percebe, e tira o nome do endereço', () => {
+    const b = (h: string, u = 'https://www.mercadolivre.com.br/x/p/MLB1') => bloqueada(lerPagina(h, u), u);
+    expect([b('<title>Mercado Libre</title>'), b('<title>Just a moment...</title>', 'https://loja.com/'), b('<p>'), b('<title>Puxador Preto</title>'), b('<title>Mercado Livre</title><meta property="og:price:amount" content="10">')]).toEqual([true, true, true, false, false]);
+    expect(nomeDoLink('https://www.mercadolivre.com.br/1-par-de-macaneta-borboleta-com-decoracao-dourada/p/MLB7123?x=a-b-c-d-e')).toBe('1 par de macaneta borboleta com decoracao dourada');
+    expect(nomeDoLink('https://produto.mercadolivre.com.br/MLB-123456789-puxador-al%C3%A7a-128mm-preto-_JM')).toBe('Puxador alça 128mm preto');
+    expect(['https://loja.com/p/123', 'https://loja.com/%E0%A4%A', 'x'].map(nomeDoLink)).toEqual(['', '', '']);
   });
   it('entende preço escrito dos dois jeitos', () => {
     expect(['1.234,56', 'R$ 19,90', '19.9', 19.9, '1.234', '1,234.56', '', 'grátis', null, 0].map(preco)).toEqual([1234.56, 19.9, 19.9, 19.9, 1234, 1234.56, null, null, null, null]);

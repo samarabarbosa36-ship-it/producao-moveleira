@@ -54,6 +54,7 @@ describe('Projeto 3D: puxadores', () => {
     expect(adivinharPux('Puxador Alça Zamak 128mm Preto Fosco')).toEqual({ modelo: 'alca', cor: 'preto', furos: 128, comp: 138 });
     expect(adivinharPux('Puxador Perfil Alumínio Champanhe 3m')).toEqual({ modelo: 'perfil', cor: 'champanhe', comp: 3000 });
     expect(adivinharPux('Puxador Botão Dourado 30 mm')).toEqual({ modelo: 'botao', cor: 'dourado', comp: 30 });
+    expect(adivinharPux('1 par de macaneta borboleta com decoracao dourada')).toEqual({ modelo: 'botao', cor: 'dourado' });
     expect(adivinharPux('Puxador 160')).toEqual({});
   });
   it('limpa o que vem de fora', () => {

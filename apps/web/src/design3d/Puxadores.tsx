@@ -113,11 +113,11 @@ function Form({ x, prods, onClose, onSave }: { x: Partial<Puxador3D>; prods: Pro
     if (!/^https?:\/\//i.test(t)) { setErr('Cole o endereço completo da página do puxador, começando com https://'); return; }
     setLendo(true); setErr(null); setAviso(null);
     try {
-      const r = await api.post<{ nome: string; preco: number | null; loja: string; link: string; foto: string | null }>('/projetos-3d/puxadores/link', { link: t }), d = adivinharPux(r.nome);
+      const r = await api.post<{ nome: string; preco: number | null; loja: string; link: string; foto: string | null; bloqueou?: boolean }>('/projetos-3d/puxadores/link', { link: t }), d = adivinharPux(r.nome);
       setV((o) => ({ ...o, ...(d.modelo && d.modelo !== o.modelo ? MODELOS_PUX[d.modelo] : {}), ...d, nome: r.nome.slice(0, 100) || o.nome, link: r.link }));
       if (r.foto) { const [cab, dados] = r.foto.split(','), bin = Uint8Array.from(atob(dados), (c) => c.charCodeAt(0)); await pega(new File([bin], 'foto', { type: cab.slice(5).split(';')[0] })); }
       if (r.preco != null) setCusto(r.preco.toLocaleString('pt-BR', { minimumFractionDigits: 2, useGrouping: false }));
-      setAviso(`Veio de ${r.loja}. Confira o nome, a medida${r.preco != null ? ' e o preço' : ''}.${r.foto ? '' : ' A foto não veio: copie na loja e cole aqui com Ctrl+V.'}${r.preco != null ? '' : ' O preço não veio: escreva abaixo.'}`);
+      setAviso(r.bloqueou ? `${r.loja} não deixou ler a página: só o nome veio, tirado do endereço. ${foto || v.foto ? 'Confira o nome' : 'Copie a foto na loja e cole aqui com Ctrl+V'} e escreva o preço de uma peça abaixo.` : `Veio de ${r.loja}. Confira o nome, a medida${r.preco != null ? ' e o preço' : ''}.${r.foto ? '' : ' A foto não veio: copie na loja e cole aqui com Ctrl+V.'}${r.preco != null ? '' : ' O preço não veio: escreva abaixo.'}`);
     } catch (e) { setErr((e as Error).message); } finally { setLendo(false); }
   };
   const ultimo = useRef(ler); ultimo.current = ler;

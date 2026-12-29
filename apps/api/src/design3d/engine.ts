@@ -7,6 +7,7 @@
  * e são conferidas peça por peça em engine.spec.ts. Tudo em mm; os furos saem em cm, como no JSON do Dinabox.
  */
 
+import { type LugarPux, limparLugarPux, limparPuxador, type Puxador3D, SEM_PUX } from './puxadores';
 import { type Bloco3D, limparBlocos } from './formas';
 import { limparVaos, naFrente, type Vao3D } from './vaos';
 
@@ -30,6 +31,7 @@ export type Ajuste = {
   /** Cor da fita: 'caixa', 'frente' ou o id de uma chapa. Vazio = a normal da peça. */ fitaMat?: string;
   /** Quanto cada lado cresce (ou recua, negativo) e quanto a peça anda (direita, cima, frente). */
   mais?: Partial<Record<LadoM, number>>; anda?: [number, number, number];
+  /** Frente: puxador só dela (id ou 'sem'). */ pux?: string;
   /** Prateleira: parafusada (true) ou solta em cima de suporte (false). */
   preso?: boolean;
 };
@@ -84,6 +86,8 @@ export type Modulo3D = {
   parede: number; s: number;
   /** Solto no ambiente (ilha), quando parede = SOLTO: canto de trás, à esquerda, e giro em graus. */
   x?: number; y?: number; r?: number;
+  /** Puxador deste módulo: id da biblioteca ou 'sem'; vazio = o do projeto. */
+  pux?: string;
   /** Material próprio deste módulo; vazio = o do projeto. */
   matCaixa?: string; matFrente?: string;
 };
@@ -140,6 +144,8 @@ export type Projeto3D = {
   /** Acabamento do piso, e a tinta de cada parede (pelo número dela). */
   piso?: string;
   tintas?: Record<string, string>;
+  /** Puxador do projeto (id ou 'sem'), onde ele fica, e uma cópia dos puxadores usados (o projeto não muda quando a biblioteca muda). */
+  pux?: string; puxPos?: LugarPux; puxs?: Puxador3D[];
   /** Portas e janelas das paredes. */
   vaos?: Vao3D[];
 };
@@ -170,13 +176,14 @@ export type Peca3D = {
   rec?: { x: number; z: number };
   /** Aviso para quem faz a peça, e quanto de fita (mm) vai à mão no recorte. */
   obs?: string; fitaMao?: number;
+  /** Puxador escolhido para esta frente ('sem' = nenhum). */ pux?: Puxador3D | 'sem';
   /** Como abre no 3D. giro = eixo da porta de canto (as duas folhas giram juntas); semMao = folha sem puxador. */
   abre?: 'e' | 'd' | 'g'; conjunto?: number; giro?: { x: number; z: number }; semMao?: boolean;
 };
 /** x0: de que ponta da largura o x dos furos começa a contar. */
 export type Eixos = { e: number; c: number; l: number; x0: 'min' | 'max' };
 /** de = peça que usa a ferragem; txt = observação para quem separa. */
-export type Ferragem3D = { k: FerrKey; q: number; de?: string; txt?: string; prod?: string };
+export type Ferragem3D = { k: FerrKey; q: number; de?: string; txt?: string; prod?: string; /** Puxador da biblioteca. */ pux?: string };
 export type Aviso = { nivel: 'erro' | 'aviso'; txt: string };
 export type Resultado3D = { pecas: Peca3D[]; ferr: Ferragem3D[]; avisos: Aviso[] };
 
@@ -713,6 +720,28 @@ export function matsDe(m: Modulo3D, d: Projeto3D, mats: Mat3D[]): MatsMod {
 }
 /** Chapa de uma peça: a escolhida só para ela, ou a do grupo. */
 export const matDa = (p: Pick<Peca3D, 'grupo' | 'matId'>, mm: MatsMod, mats: Mat3D[]) => (p.matId ? mats.find((x) => x.id === p.matId) : mm[p.grupo]);
+/** Puxador que vale para uma frente: o dela, o do módulo ou o do projeto. */
+export const puxDe = (k: string, m: Modulo3D, d: Projeto3D) => m.aj?.[k]?.pux || m.pux || d.pux;
+/** Põe em cada frente o puxador dela e acerta a lista de ferragens: produto certo, metro para o perfil, nada para a frente sem puxador. */
+function puxar(r: Resultado3D, m: Modulo3D, d: Projeto3D) {
+  r.ferr = r.ferr.flatMap((f): Ferragem3D[] => {
+    if (f.k !== 'puxador') return [f];
+    const p = r.pecas.find((x) => x.k === f.de), id = p && puxDe(p.k, m, d), x = id && id !== SEM_PUX ? d.puxs?.find((q) => q.id === id) : undefined;
+    if (!p || !id) return [f];
+    if (id === SEM_PUX) { p.pux = SEM_PUX; return []; }
+    if (!x) { r.avisos.push({ nivel: 'aviso', txt: `${p.nome}: o puxador escolhido não está mais na biblioteca. Escolha outro.` }); p.pux = SEM_PUX; return []; }
+    p.pux = x;
+    const largura = p.abre === 'g' || p.eixos.e === 2 ? p.box[3] : p.box[5], comp = x.inteiro ? largura : x.comp;
+    if (!x.inteiro && x.modelo !== 'botao' && x.comp > (p.abre === 'g' || x.modelo === 'perfil' || x.modelo === 'concha' || d.puxPos?.portas === 'deitado' ? largura : p.box[4])) r.avisos.push({ nivel: 'aviso', txt: `${p.nome}: o puxador de ${x.comp} mm é maior que a frente.` });
+    return [{ ...f, pux: x.id, prod: x.prod, q: /^m(etro)?s?$/i.test(x.un ?? '') ? Math.round(comp) / 1000 : 1, txt: `${x.nome}${x.inteiro ? ` (${Math.round(comp)} mm)` : ''}` }];
+  });
+}
+/** O projeto com só as cópias dos puxadores que ele usa, como estão hoje na biblioteca. Quem saiu de lá fica como estava. */
+export function guardarPuxadores(d: Projeto3D, lib: Puxador3D[]): Projeto3D {
+  const usa = new Set([d.pux, ...d.mods.flatMap((m) => [m.pux, ...Object.values(m.aj ?? {}).map((a) => a.pux)])].filter((x) => x && x !== SEM_PUX));
+  const { puxs: _, ...r } = d, puxs = [...usa].flatMap((id) => { const x = lib.find((q) => q.id === id) ?? d.puxs?.find((q) => q.id === id); return x ? [x] : []; });
+  return puxs.length ? { ...r, puxs } : r;
+}
 /** De onde vem a cor da fita: a escolhida na peça, a da chapa própria dela, ou a escolhida para o projeto. */
 function fitaDe(p: Peca3D, m: Modulo3D, d: Projeto3D): string {
   const extra = p.k.startsWith('x.') ? m.extras?.find((x) => `x.${x.id}` === p.k) : undefined, a = m.aj?.[p.k];
@@ -738,6 +767,7 @@ export function modulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[]): Resultado3D & 
     const cabe = (c: number, l: number) => c <= (t?.comp ?? 2750) - 20 && l <= (t?.larg ?? 1840) - 20;
     if (!cabe(p.c, p.l) && (t?.veio || !cabe(p.l, p.c))) r.avisos.push({ nivel: 'erro', txt: `${p.nome} de ${p.c} × ${p.l} mm não cabe na chapa.` });
   }
+  puxar(r, m, d);
   if (r.pecas.some((p) => p.grupo === 'fundo')) {
     if (!mm.fundo) r.avisos.push({ nivel: 'erro', txt: `Falta a chapa de 6 mm para o fundo${m.tipo === 'gavetas' ? ' das gavetas' : ''}. Escolha o material do fundo ou cadastre em Estoque › Materiais.` });
     else if (mm.fundo.esp !== 6) r.avisos.push({ nivel: 'erro', txt: 'O fundo tem que ser de chapa de 6 mm (o rasgo da gaveta é de 7 mm).' });
@@ -1060,7 +1090,7 @@ export function paraDinabox(d: Projeto3D, mats: Mat3D[], prods: Prod3D[], o: Met
     project_description: o.nome, project_note: '', project_customer_name: o.cliente ?? '', partners: [],
     woodwork: resolver(d, mats).map(({ m, pecas, ferr, mats: mm }) => {
       const juntas = new Map<string, { k: FerrKey; prod?: string; q: number; txt: string }>();
-      ferr.forEach((f) => { const prod = f.prod ?? d.ferr[f.k], c = `${f.k}|${prod ?? ''}`, x = juntas.get(c) ?? { k: f.k, prod, q: 0, txt: '' }; juntas.set(c, { ...x, q: x.q + f.q, txt: f.txt ?? x.txt }); });
+      ferr.forEach((f) => { const prod = f.pux ? f.prod : f.prod ?? d.ferr[f.k], c = `${f.k}|${prod ?? ''}`, x = juntas.get(c) ?? { k: f.k, prod, q: 0, txt: '' }; juntas.set(c, { ...x, q: x.q + f.q, txt: f.txt ?? x.txt }); });
       return {
         id: String(m.n), mid: `M${m.n}`, ref: `M${m.n}`, uref: '', type: 'cabinet', qt: 1, name: m.nome, note: '', pre_assembly: false, weight: 0,
         width: m.l, height: m.a, thickness: m.p, thumbnail: '',
@@ -1115,6 +1145,7 @@ export function limparRegras(v: any): Regras3D {
   };
 }
 
+const limpaPux = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(v) ? v : '');
 const TIPOS3: Tipo3D[] = ['portas', 'gavetas', 'aereo', 'pecas', 'rodape'];
 const LADOS_M: LadoM[] = ['f', 't', 'e', 'd', 'c', 'b'];
 /** Módulo com só os campos conhecidos (sem o lugar): vale para o projeto e para os modelos da biblioteca. */
@@ -1128,7 +1159,7 @@ export function limparModulo(m: any): Modulo3D {
     const mais = LADOS_M.map((q) => [q, num(a.mais?.[q], -3000, 3000, 0)]).filter(([, x]) => x), anda = [0, 1, 2].map((i) => num(a.anda?.[i], -6000, 6000, 0));
     const x: Ajuste = {
       ...(a.sem === true ? { sem: true } : {}), ...(txt(a.nome, 60).trim() ? { nome: txt(a.nome, 60).trim() } : {}), ...(txt(a.mat, 60) ? { mat: txt(a.mat, 60) } : {}), ...(txt(a.fitaMat, 60) ? { fitaMat: txt(a.fitaMat, 60) } : {}),
-      ...(fita.length ? { fita: Object.fromEntries(fita) } : {}), ...(mais.length ? { mais: Object.fromEntries(mais) } : {}), ...(anda.some(Boolean) ? { anda: anda as [number, number, number] } : {}), ...(typeof a.preso === 'boolean' ? { preso: a.preso } : {}),
+      ...(fita.length ? { fita: Object.fromEntries(fita) } : {}), ...(mais.length ? { mais: Object.fromEntries(mais) } : {}), ...(anda.some(Boolean) ? { anda: anda as [number, number, number] } : {}), ...(limpaPux(a.pux) ? { pux: limpaPux(a.pux) } : {}), ...(typeof a.preso === 'boolean' ? { preso: a.preso } : {}),
     };
     if (Object.keys(x).length) aj[k] = x;
   }
@@ -1153,6 +1184,7 @@ export function limparModulo(m: any): Modulo3D {
     ...((tipo === 'portas' || tipo === 'aereo') && m?.canto === 'L' ? { canto: 'L' as const, ...opc('l2', 0, 3000), ...opc('p2', 0, 900) } : {}),
     ...((tipo === 'portas' || tipo === 'aereo') && m?.canto === 'reto' ? { canto: 'reto' as const, cego: num(m?.cego, 0, 2000, 600), cegoLado: m?.cegoLado === 'd' ? 'd' as const : 'e' as const } : {}),
     ...(m?.semQuadro ? { semQuadro: true } : {}), ...(m?.pratFixa ? { pratFixa: true } : {}), ...(/^[A-Za-z0-9]{1,20}$/.test(m?.corr ?? '') && m.corr !== 'tele' ? { corr: m.corr as string } : {}), ...(m?.provencal ? { provencal: true } : {}),
+    ...(limpaPux(m?.pux) ? { pux: limpaPux(m.pux) } : {}),
     ...(Object.keys(aj).length ? { aj } : {}), ...(extras.length ? { extras } : {}),
     ...(txt(m?.matCaixa, 60) ? { matCaixa: txt(m.matCaixa, 60) } : {}), ...(txt(m?.matFrente, 60) ? { matFrente: txt(m.matFrente, 60) } : {}),
   };
@@ -1167,7 +1199,7 @@ export type PadraoMod = Partial<Pick<Modulo3D, (typeof CAMPOS_PADRAO)[number]>>;
 export type Padroes3D = {
   regras: Regras3D; mods: Record<Cat3D, PadraoMod>;
   /** Chapas e ferragens que o projeto novo já traz. */
-  mats: Chapas3D; ferr: Projeto3D['ferr'];
+  mats: Chapas3D; ferr: Projeto3D['ferr']; /** Puxador e lugar dele no projeto novo. */ pux?: string; puxPos?: LugarPux;
   /** Módulos prontos do sistema que não aparecem na biblioteca. */
   ocultos: string[];
 };
@@ -1204,7 +1236,7 @@ export function limparPadroes(v: any): Padroes3D {
   for (const k of FERR_KEYS3) if (txt(v?.ferr?.[k], 60)) ferr[k] = txt(v.ferr[k], 60);
   return {
     regras, mods, ferr, ocultos: (Array.isArray(v?.ocultos) ? v.ocultos : []).filter((k: unknown) => typeof k === 'string' && /^[a-z0-9]{1,10}$/.test(k)).slice(0, 100),
-    mats: limparChapas(v?.mats),
+    mats: limparChapas(v?.mats), ...(limpaPux(v?.pux) ? { pux: limpaPux(v.pux) } : {}), ...(v?.puxPos ? { puxPos: limparLugarPux(v.puxPos) } : {}),
   };
 }
 
@@ -1233,10 +1265,12 @@ export function limpar(v: any): Projeto3D {
   const ferr: Projeto3D['ferr'] = {};
   for (const k of FERR_KEYS3) if (txt(v?.ferr?.[k], 60)) ferr[k] = txt(v.ferr[k], 60);
   const vaos = limparVaos(v?.vaos), blocos = limparBlocos(v?.blocos), tintas = Object.fromEntries(Object.entries(v?.tintas ?? {}).filter(([k, c]) => /^\d{1,2}$/.test(k) && txt(c, 40)).map(([k, c]) => [k, txt(c, 40)]));
-  return {
+  const puxs = [...new Map((Array.isArray(v?.puxs) ? v.puxs : []).slice(0, 200).map(limparPuxador).filter((x: Puxador3D) => x.id && x.nome).map((x: Puxador3D) => [x.id, x] as const)).values()] as Puxador3D[];
+  return guardarPuxadores({
+    ...(limpaPux(v?.pux) ? { pux: limpaPux(v.pux) } : {}), ...(v?.puxPos ? { puxPos: limparLugarPux(v.puxPos) } : {}), ...(puxs.length ? { puxs } : {}),
     sala: { alt: num(s.alt, 1000, 6000, 2700), esp: num(s.esp, 20, 600, 150), pts: pts.length > 1 ? pts : SALA0.pts, fechado: !!s.fechado && pts.length > 2 },
     mats: limparChapas(v?.mats),
     ferr, mods, ...(v?.regras ? { regras: limparRegras(v.regras) } : {}),
     ...(blocos.length ? { blocos } : {}), ...(vaos.length ? { vaos } : {}), ...(txt(v?.piso, 40) ? { piso: txt(v.piso, 40) } : {}), ...(Object.keys(tintas).length ? { tintas } : {}),
-  };
+  }, []);
 }

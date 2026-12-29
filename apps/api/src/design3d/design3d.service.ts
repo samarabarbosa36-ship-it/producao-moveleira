@@ -3,8 +3,11 @@ import { Prisma } from '@prisma/client';
 import { AuditService } from '../common/audit.service';
 import { PrismaService } from '../common/prisma.service';
 import { DinaboxService } from '../dinabox/dinabox.service';
-import { limpar, limparModulo, pegada, type Ponto, limparPadroes, Padroes3D, Mat3D, Modulo3D, paraDinabox, Prod3D, Projeto3D, resolver } from './engine';
+import { StockService } from '../stock/stock.service';
+import { guardarPuxadores, limpar, limparModulo, pegada, type Ponto, limparPadroes, Padroes3D, Mat3D, Modulo3D, paraDinabox, Prod3D, Projeto3D, resolver } from './engine';
 import { type Acab3D, limparAcab } from './formas';
+import { lerLink, LinkRuim } from './link';
+import { limparPuxador, linkBom, MODELOS_PUX, PUX_SISTEMA, type Puxador3D } from './puxadores';
 
 export const MAX_FOTO = 5 * 1024 * 1024;
 /** O tipo da imagem pelo começo do arquivo (não pelo que o navegador disse). */
@@ -15,6 +18,8 @@ export const codigo3D = (n: number) => `3D${String(n).padStart(4, '0')}`;
 
 /** Módulo da empresa, guardado na biblioteca do Projeto 3D com a montagem inteira (peças, furos e fitas). */
 export type Modelo3D = { id: string; grupo: string; m: Omit<Modulo3D, 'id' | 'n' | 'parede' | 's'>; por: string | null; em: string };
+/** Os puxadores ficam na mesma tabela dos acabamentos, com este tipo. */
+const PUX = 'puxador';
 const MODELOS = 'design3d.modelos', PADROES = 'design3d.padroes';
 
 /** Projetos 3D feitos no próprio sistema: guarda o desenho e, quando pedido, gera as peças para a produção. */
@@ -26,7 +31,7 @@ function planta({ sala, mods }: Projeto3D): Ponto[][] {
 
 @Injectable()
 export class Design3DService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly dinabox: DinaboxService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly dinabox: DinaboxService, private readonly stock: StockService) {}
 
   /** Materiais e ferragens do cadastro, para escolher no projeto. */
   async base(): Promise<{ mats: Mat3D[]; prods: Prod3D[] }> {
@@ -101,7 +106,7 @@ export class Design3DService {
 
   /** Pedras, pisos e tintas da empresa. Os que saíram da biblioteca vêm marcados, para os projetos antigos não perderem a cor. */
   async acabamentos(): Promise<Acab3D[]> {
-    const l = await this.prisma.finish3D.findMany({ select: { id: true, data: true, photoAt: true, active: true }, orderBy: { createdAt: 'asc' } });
+    const l = await this.prisma.finish3D.findMany({ where: { NOT: { data: { path: ['tipo'], equals: PUX } } }, select: { id: true, data: true, photoAt: true, active: true }, orderBy: { createdAt: 'asc' } });
     return l.map((x) => ({ ...limparAcab(x.data), id: x.id, ...(x.photoAt ? { foto: String(x.photoAt.getTime()) } : {}), ...(x.active ? {} : { fora: true }) }));
   }
   /** Com id muda o que existe; semFoto tira a foto. */
@@ -126,6 +131,48 @@ export class Design3DService {
     await this.audit.log({ userId, action: 'excluir-acabamento-3d', entity: 'design3d', entityId: id, details: { nome: x.nome, tipo: x.tipo } });
     return this.acabamentos();
   }
+  /** Puxadores da empresa, com a unidade do produto ligado a cada um. */
+  async puxadores(): Promise<Puxador3D[]> {
+    const l = await this.prisma.finish3D.findMany({ where: { data: { path: ['tipo'], equals: PUX } }, select: { id: true, data: true, photoAt: true, active: true }, orderBy: { createdAt: 'asc' } });
+    const xs = l.map((x) => ({ x, p: limparPuxador(x.data) }));
+    const ps = new Map((await this.prisma.product.findMany({ where: { id: { in: xs.flatMap(({ p }) => (p.prod ? [p.prod] : [])) }, active: true }, select: { id: true, unit: true } })).map((p) => [p.id, p.unit]));
+    // Produto que saiu do Estoque deixa de valer: o puxador volta a aparecer sem preço.
+    return xs.map(({ x, p: { foto: _f, prod, un: _u, ...p } }) => ({ ...p, id: x.id, ...(prod && ps.has(prod) ? { prod, un: ps.get(prod) } : {}), ...(x.photoAt ? { foto: String(x.photoAt.getTime()) } : {}), ...(x.active ? {} : { fora: true }) }));
+  }
+  /** Cria ou muda um puxador. Com "novo", cadastra também o produto no Estoque, com o preço. */
+  async savePuxador(b: any, novo: { code: string; name: string; unit: string; cost: number; margem: number | null } | null, file: { buffer: Buffer } | undefined, userId: string) {
+    const id = typeof b?.id === 'string' && b.id ? b.id : null, { id: _i, foto: _f, un: _u, ...data } = limparPuxador(b);
+    if (!data.nome) throw new BadRequestException('Dê um nome ao puxador.');
+    const mime = file ? tipoFoto(file.buffer) : null;
+    if (file && !mime) throw new BadRequestException('A foto precisa ser JPG, PNG ou WEBP.');
+    const todos = await this.puxadores();
+    if (id && !todos.some((x) => x.id === id && !x.fora)) throw new NotFoundException('Este puxador não está mais na biblioteca.');
+    if (todos.some((x) => !x.fora && x.id !== id && x.nome.toLowerCase() === data.nome.toLowerCase())) throw new ConflictException(`Já existe "${data.nome}" na biblioteca.`);
+    if (!id && todos.filter((x) => !x.fora).length >= 500) throw new BadRequestException('A biblioteca chegou no limite de 500 puxadores. Tire os que não usa.');
+    if (novo) data.prod = (await this.stock.create({ code: novo.code, name: novo.name, category: 'Puxadores', unit: novo.unit, cost: novo.cost, pricing: novo.margem == null ? null : { valor: null, margem: novo.margem } }, userId)).id;
+    else if (data.prod && !(await this.prisma.product.findFirst({ where: { id: data.prod, active: true }, select: { id: true } }))) throw new BadRequestException('Esse produto não está mais no Estoque.');
+    const value = { ...data, tipo: PUX }, foto = file ? { photo: new Uint8Array(file.buffer), photoMime: mime, photoAt: new Date() } : b?.semFoto ? { photo: null, photoMime: null, photoAt: null } : {};
+    const r = id ? await this.prisma.finish3D.update({ where: { id }, data: { data: value, ...foto }, select: { id: true } }) : await this.prisma.finish3D.create({ data: { data: value, ...foto, createdById: userId }, select: { id: true } });
+    await this.audit.log({ userId, action: id ? 'mudar-puxador-3d' : 'criar-puxador-3d', entity: 'design3d', entityId: r.id, details: { nome: data.nome, modelo: MODELOS_PUX[data.modelo].nome, produto: data.prod ?? null } });
+    return { id: r.id, lista: await this.puxadores() };
+  }
+  async removePuxador(id: string, userId: string) {
+    const x = (await this.puxadores()).find((o) => o.id === id && !o.fora);
+    if (!x) throw new NotFoundException('Este puxador não está mais na biblioteca.');
+    await this.prisma.finish3D.update({ where: { id }, data: { active: false } });
+    await this.audit.log({ userId, action: 'excluir-puxador-3d', entity: 'design3d', entityId: id, details: { nome: x.nome } });
+    return this.puxadores();
+  }
+  /** Lê o produto na página da loja: nome, preço e foto, para a pessoa conferir antes de salvar. */
+  async linkPuxador(link: string) {
+    try {
+      const { foto, ...r } = await lerLink(link), mime = foto && tipoFoto(foto);
+      return { ...r, link: linkBom(r.link), foto: mime ? `data:${mime};base64,${foto.toString('base64')}` : null };
+    } catch (e) {
+      throw new BadRequestException(`${e instanceof LinkRuim ? e.message : 'Não consegui abrir essa página.'} Você pode colar a foto e escrever o nome aqui.`);
+    }
+  }
+
   async fotoAcabamento(id: string) {
     const x = await this.prisma.finish3D.findUnique({ where: { id }, select: { photo: true, photoMime: true } });
     if (!x?.photo || !x.photoMime) throw new NotFoundException('Sem foto.');
@@ -158,7 +205,7 @@ export class Design3DService {
     const src = copyOf ? await this.must(copyOf) : null;
     const data = limpar(src?.data);
     // Projeto novo leva uma cópia dos padrões de hoje; mudar o padrão depois não mexe nele.
-    if (!src) { const { p } = await this.padroes(); Object.assign(data, { regras: p.regras, mats: p.mats, ferr: p.ferr }); }
+    if (!src) { const { p } = await this.padroes(); Object.assign(data, guardarPuxadores({ ...data, regras: p.regras, mats: p.mats, ferr: p.ferr, ...(p.pux ? { pux: p.pux } : {}), ...(p.puxPos ? { puxPos: p.puxPos } : {}) }, [...(await this.puxadores()), ...PUX_SISTEMA])); }
     const r = await this.prisma.design3D.create({ data: { name, client, data: data as unknown as Prisma.InputJsonValue, createdById: userId, updatedById: userId } });
     await this.audit.log({ userId, action: 'criar-projeto-3d', entity: 'design3d', entityId: r.id, details: { codigo: codigo3D(r.number), nome: name, ...(src ? { copiaDe: codigo3D(src.number) } : {}) } });
     return { id: r.id };
@@ -208,7 +255,7 @@ export class Design3DService {
     if (r.rev !== rev) throw new ConflictException('O projeto mudou depois que você abriu. Recarregue a página e confira antes de mandar.');
     const lock = await this.locked(r.projectId);
     if (lock) throw new BadRequestException(lock);
-    const data = limpar(r.data);
+    const data = guardarPuxadores(limpar(r.data), [...(await this.puxadores()), ...PUX_SISTEMA]);
     if (!data.mods.length) throw new BadRequestException('Coloque pelo menos um módulo no projeto.');
     const { mats, prods } = await this.base();
     // As peças são recalculadas aqui, com o cadastro de agora: nada do que a tela calculou é usado.

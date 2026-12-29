@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Put, R
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request, Response } from 'express';
 import { AuthUser, CurrentUser, RequirePermissions } from '../common/decorators';
-import { str } from '../common/http';
+import { num, str } from '../common/http';
 import { Design3DService, MAX_FOTO } from './design3d.service';
 
 const rev = (b: any) => {
@@ -77,6 +77,29 @@ export class Design3DController {
     res.setHeader('Cache-Control', 'private, max-age=604800'); // foto nova = endereço novo (?v=)
     res.send(f.foto);
   }
+
+  @Get('puxadores')
+  @RequirePermissions('design3d.view')
+  puxadores() { return this.svc.puxadores(); }
+
+  @Post('puxadores')
+  @RequirePermissions('design3d.setup')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FOTO } }))
+  savePuxador(@Body() b: any, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() me: AuthUser) {
+    let d: any;
+    try { d = JSON.parse(String(b?.dados ?? '')); } catch { throw new BadRequestException('Dados inválidos.'); }
+    const n = d?.novo, custo = n && num(n, 'cost', { min: 0 });
+    if (n && !custo) throw new BadRequestException('Escreva o preço do puxador.');
+    return this.svc.savePuxador(d, n ? { code: str(n, 'code', { required: true, max: 40 })!, name: str(n, 'name', { required: true, max: 160 })!, unit: n.unit === 'm' ? 'm' : 'un', cost: custo!, margem: num(n, 'margem', { min: 0 }) } : null, file, me.id);
+  }
+
+  @Post('puxadores/link')
+  @RequirePermissions('design3d.setup')
+  linkPuxador(@Body() b: any) { return this.svc.linkPuxador(str(b, 'link', { required: true, max: 2000 })!); }
+
+  @Delete('puxadores/:id')
+  @RequirePermissions('design3d.setup')
+  removePuxador(@Param('id') id: string, @CurrentUser() me: AuthUser) { return this.svc.removePuxador(id, me.id); }
 
   @Get('ver/:code')
   @RequirePermissions('projects.view')

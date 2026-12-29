@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { comTamp, type Cat3D, type Corr3D, limparPadroes, type Mat3D, type Modulo3D, novoModulo, PADROES0, type Padroes3D, type PadraoMod, type Prod3D, RECUO_PRAT, type Regras3D, vestir } from '../../../api/src/design3d/engine';
 import type { Acab3D, TipoAcab } from '../../../api/src/design3d/formas';
 import { Acabamentos } from './Acabamentos';
+import { Puxadores, todosPux } from './Puxadores';
+import type { Puxador3D } from '../../../api/src/design3d/puxadores';
 import { api } from '../api';
 import { useLoad } from '../hooks';
 import { ErrorBox, Loading } from '../ui';
@@ -23,16 +25,16 @@ type Sala = { rev: number; p: Padroes3D };
 type Base = { mats: Mat3D[]; prods: Prod3D[] };
 /** Tela dos administradores: como os módulos novos nascem, as medidas de fabricação e os módulos da empresa. */
 export default function Padroes() {
-  const { data, error } = useLoad(() => Promise.all([api.get<Sala>('/projetos-3d/padroes'), api.get<Base>('/projetos-3d/base'), api.get<Modelo[]>('/projetos-3d/biblioteca'), api.get<Acab3D[]>('/projetos-3d/acabamentos')]), []);
+  const { data, error } = useLoad(() => Promise.all([api.get<Sala>('/projetos-3d/padroes'), api.get<Base>('/projetos-3d/base'), api.get<Modelo[]>('/projetos-3d/biblioteca'), api.get<Acab3D[]>('/projetos-3d/acabamentos'), api.get<Puxador3D[]>('/projetos-3d/puxadores')]), []);
   if (!data) return error ? <div className="p3ui p3"><ErrorBox error={error} /></div> : <Loading show />;
-  return <Tela v={data[0]} base={data[1]} modelos0={data[2]} acabs0={data[3]} />;
+  return <Tela v={data[0]} base={data[1]} modelos0={data[2]} acabs0={data[3]} puxs0={data[4]} />;
 }
 
 const MENU = [
   ['Módulos', [['balcao', 'Balcões'], ['aereo', 'Aéreos'], ['torre', 'Torres'], ['nicho', 'Nichos'], ['lib', 'Biblioteca da empresa']]],
   ['Fabricação', [['portas', 'Portas e dobradiças'], ['gavetas', 'Gavetas e corrediças'], ['rodape', 'Rodapé'], ['furos', 'Furos e fundo']]],
   ['Ambiente', [['acab', 'Pedras, pisos e tintas']]],
-  ['Projeto novo', [['mats', 'Chapas e ferragens']]],
+  ['Projeto novo', [['mats', 'Chapas e ferragens'], ['pux', 'Puxadores']]],
 ] as const;
 type Aba = (typeof MENU)[number][1][number][0];
 const CATS: Record<Cat3D, { t: string; m: Partial<Modulo3D> & Pick<Modulo3D, 'tipo'>; des: Qual }> = {
@@ -46,7 +48,8 @@ function M({ l, t, v, set, min = 0, max = 1000, foco, un = 'mm', nota }: { l?: s
   return <label className="p3-med-c" onFocus={() => foco(l ?? '')} onMouseEnter={() => foco(l ?? '')}><i className={l ? '' : 'vz'}>{l}</i><span>{t}{nota && <small className="muted">{nota}</small>}</span><Num value={v} min={min} max={max} onChange={set} /><small>{un}</small></label>;
 }
 
-function Tela({ v, base, modelos0, acabs0 }: { v: Sala; base: Base; modelos0: Modelo[]; acabs0: Acab3D[] }) {
+function Tela({ v, base, modelos0, acabs0, puxs0 }: { v: Sala; base: Base; modelos0: Modelo[]; acabs0: Acab3D[]; puxs0: Puxador3D[] }) {
+  const [puxs, setPuxs] = useState(puxs0), [prods, setProds] = useState(base.prods);
   const [acabs, setAcabs] = useState(acabs0), [tipoAc, setTipoAc] = useState<TipoAcab>('pedra');
   const [rev, setRev] = useState(v.rev), [p, setP] = useState(v.p), [salvo, setSalvo] = useState(() => JSON.stringify(v.p));
   const [aba, setAba] = useState<Aba>('balcao'), [foco, setFoco] = useState(''), [corr, setCorr] = useState(p.regras.corrs[0].id);
@@ -78,7 +81,7 @@ function Tela({ v, base, modelos0, acabs0 }: { v: Sala; base: Base; modelos0: Mo
       : vestir(novoModulo('portas', 1, { l: aba === 'rodape' ? 1200 : 800, portas: 2 }), 'balcao', limpo);
     return { ...m, id: `amostra-${aba}` };
   }, [p, aba, cs.id]);
-  const d = useMemo(() => projetoAmostra(am, p, base.mats), [am, p, base]), calc = useCalc(d, base.mats);
+  const d = useMemo(() => projetoAmostra(am, p, base.mats, todosPux(puxs)), [am, p, base, puxs]), calc = useCalc(d, base.mats);
 
   const cat = aba in CATS ? (aba as Cat3D) : null, x = cat && p.mods[cat];
   const setM = (q: Partial<PadraoMod>) => cat && setP({ ...p, mods: { ...p.mods, [cat]: Object.fromEntries(Object.entries({ ...p.mods[cat], ...q }).filter(([, y]) => y !== undefined)) } });
@@ -208,6 +211,12 @@ function Tela({ v, base, modelos0, acabs0 }: { v: Sala; base: Base; modelos0: Mo
       </div>
       <p className="muted small">O diâmetro precisa ser de uma broca que está na CNC, senão o furo não sai no programa.</p>
     </>;
+  } else if (aba === 'pux') {
+    corpo = <>
+      <Tit t="Puxadores" s="O puxador que o projeto novo já traz, onde ele fica, e a biblioteca de puxadores da empresa." />
+      <Puxadores lib={puxs} prods={prods} pode onLista={(l) => { setPuxs(l.lista); if (l.prods) setProds(l.prods); }} escolhido={() => p.pux} pos={p.puxPos} onPos={(puxPos) => setP({ ...p, puxPos })}
+        onEscolher={(id) => { const { puxador: _, ...ferr } = p.ferr; setP({ ...p, ferr, pux: id }); }} />
+    </>;
   } else if (aba === 'mats') {
     const mat = (k: 'caixa' | 'frente' | 'fundo') => (s: string) => setP({ ...p, mats: { ...p.mats, [k]: s || (k === 'fundo' ? undefined : '') } });
     corpo = <>
@@ -264,7 +273,7 @@ function Tela({ v, base, modelos0, acabs0 }: { v: Sala; base: Base; modelos0: Mo
       {ok && <div className="alert ok">{ok}</div>}
       <div className={`p3-pad-c${(aba === 'lib' || aba === 'acab') && !ed ? ' larga' : ''}`}>
         <nav className="p3-pad-n">{MENU.map(([g, xs]) => <div key={g}><b>{g}</b>{xs.map(([k, t]) => <button key={k} type="button" className={aba === k ? 'on' : ''} onClick={() => vai(k)}>{t}</button>)}</div>)}</nav>
-        {ed ? <EditorModulo key={ed.m.id} m0={ed.m} id={ed.id} p={p} mats={base.mats} modelos={modelos} onClose={() => setEd(null)} onSave={(l, n) => { setModelos(l); setEd(null); setOk(`"${n}" salvo na biblioteca.`); }} />
+        {ed ? <EditorModulo puxs={puxs} key={ed.m.id} m0={ed.m} id={ed.id} p={p} mats={base.mats} modelos={modelos} onClose={() => setEd(null)} onSave={(l, n) => { setModelos(l); setEd(null); setOk(`"${n}" salvo na biblioteca.`); }} />
           : <>
             <div className="p3-pad-f">
               {corpo}
@@ -281,11 +290,11 @@ function Tela({ v, base, modelos0, acabs0 }: { v: Sala; base: Base; modelos0: Mo
 }
 
 /** Cria ou muda um módulo da biblioteca, com a montagem e as peças, sem precisar de um projeto. */
-function EditorModulo({ m0, id, p, mats, modelos, onClose, onSave }: { m0: Modulo3D; id?: string; p: Padroes3D; mats: Mat3D[]; modelos: Modelo[]; onClose: () => void; onSave: (l: Modelo[], nome: string) => void }) {
+function EditorModulo({ puxs, m0, id, p, mats, modelos, onClose, onSave }: { puxs: Puxador3D[]; m0: Modulo3D; id?: string; p: Padroes3D; mats: Mat3D[]; modelos: Modelo[]; onClose: () => void; onSave: (l: Modelo[], nome: string) => void }) {
   const [hist, setHist] = useState([m0]), m = hist[hist.length - 1];
   const [aba, setAba] = useState<'modulo' | 'pecas'>(m0.tipo === 'pecas' ? 'pecas' : 'modulo'), [k, setK] = useState<string>(), [guardar, setGuardar] = useState(false), [aberto, setAberto] = useState(false);
   const muda = (q: Partial<Modulo3D>) => setHist([...hist.slice(-60), { ...m, ...q }]);
-  const d = useMemo(() => projetoAmostra(m, p, mats), [m, p, mats]), calc = useCalc(d, mats), r = calc[0], peca = r.pecas.find((x) => x.k === k);
+  const d = useMemo(() => projetoAmostra(m, p, mats, todosPux(puxs)), [m, p, mats, puxs]), calc = useCalc(d, mats), r = calc[0], peca = r.pecas.find((x) => x.k === k);
   const erro = r.avisos.some((a) => a.nivel === 'erro');
   return (
     <>
@@ -294,9 +303,9 @@ function EditorModulo({ m0, id, p, mats, modelos, onClose, onSave }: { m0: Modul
           <button type="button" disabled={hist.length < 2} onClick={() => setHist(hist.slice(0, -1))}><Ic n="desfazer" />Desfazer</button>
           <button type="button" className="primary" disabled={erro} onClick={() => setGuardar(true)}><Ic n="estrela" />Salvar na biblioteca</button></div>
         <div className="tabs">{([['modulo', 'Medidas e montagem'], ['pecas', `Peças (${r.pecas.length})`]] as const).map(([q, t]) => <button key={q} type="button" className={aba === q ? 'on' : ''} onClick={() => setAba(q)}>{t}</button>)}</div>
-        {aba === 'modulo' ? <Props so m={m} d={d} mats={mats} trava={false} avisos={[]} muda={muda} aberto={aberto} onAbrir={() => setAberto(!aberto)} onPecas={() => setAba('pecas')} onTamp={(l, chao) => muda({ extras: comTamp(m, l, chao, mats.find((x) => x.id === d.mats.frente)?.esp ?? 15).extras })} />
+        {aba === 'modulo' ? <Props so puxs={puxs} m={m} d={d} mats={mats} trava={false} avisos={[]} muda={muda} aberto={aberto} onAbrir={() => setAberto(!aberto)} onPecas={() => setAba('pecas')} onTamp={(l, chao) => muda({ extras: comTamp(m, l, chao, mats.find((x) => x.id === d.mats.frente)?.esp ?? 15).extras })} />
           : <>
-            {peca && <><DetalhePeca calc={calc} mats={mats} mod={m.id} peca={peca.k} /><PecaEdit key={peca.k} m={m} r={r} mats={mats} muda={muda} trava={false} p={peca} escolher={(q) => setK(q ?? undefined)} /></>}
+            {peca && <><DetalhePeca calc={calc} mats={mats} mod={m.id} peca={peca.k} /><PecaEdit puxs={puxs} key={peca.k} m={m} r={r} mats={mats} muda={muda} trava={false} p={peca} escolher={(q) => setK(q ?? undefined)} /></>}
             {!r.pecas.length && Object.keys(m.aj ?? {}).map((q) => <button key={q} type="button" onClick={() => muda(ajustar(m, q, null))}><Ic n="normal" />{nomeChave(q)}: voltar ao normal</button>)}
             {!peca && <p className="muted small">Clique numa peça, no desenho ou na lista, para mudar chapa, fita, medida e lugar.</p>}
             <MaisPecas m={m} muda={muda} trava={false} escolher={setK} />

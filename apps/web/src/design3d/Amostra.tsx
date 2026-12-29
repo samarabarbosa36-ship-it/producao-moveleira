@@ -1,3 +1,5 @@
+import { guardarPuxadores } from '../../../api/src/design3d/engine';
+import type { Puxador3D } from '../../../api/src/design3d/puxadores';
 import { useEffect, useRef, useState } from 'react';
 import { type Mat3D, type Modulo3D, type Padroes3D, type Projeto3D, SOLTO } from '../../../api/src/design3d/engine';
 import { type Calc, ListaPecas } from './pecas';
@@ -5,12 +7,13 @@ import { criarPalco, type Palco } from './scene';
 import { Ic } from './icones';
 
 /** Projeto de um módulo só, encostado numa parede, para ver o padrão ou o modelo em 3D. Sem chapa padrão, usa a primeira de 15 mm. */
-export function projetoAmostra(m: Modulo3D, p: Padroes3D, mats: Mat3D[]): Projeto3D {
+export function projetoAmostra(m: Modulo3D, p: Padroes3D, mats: Mat3D[], puxs: Puxador3D[] = []): Projeto3D {
   const uma = mats.find((x) => x.esp === 15)?.id ?? '';
-  return {
+  return guardarPuxadores({
+    ...(p.pux ? { pux: p.pux } : {}), ...(p.puxPos ? { puxPos: p.puxPos } : {}),
     sala: { alt: Math.max(1200, m.rodape + m.a + 300), esp: 100, pts: [{ x: -300, y: 0 }, { x: m.l + 300, y: 0 }], fechado: false },
     mods: [{ ...m, parede: SOLTO, s: 0, x: 0, y: 0, r: 0 }], mats: { ...p.mats, caixa: p.mats.caixa || uma, frente: p.mats.frente || uma }, ferr: p.ferr, regras: p.regras,
-  };
+  }, puxs);
 }
 
 export function Amostra({ d, calc, mats, peca, onPeca, aberto: abre = false, lista = true }: { d: Projeto3D; calc: Calc; mats: Mat3D[]; peca?: string; onPeca?: (k: string | undefined) => void; aberto?: boolean; lista?: boolean }) {

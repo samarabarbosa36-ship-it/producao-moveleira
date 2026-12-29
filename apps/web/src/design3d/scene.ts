@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MAO, porPuxador } from './mao';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { getToken } from '../api';
 import { criarVista, type FerramentaVista } from './camera';
@@ -60,7 +61,7 @@ export function corDoNome(n: string) {
   return c.find(([re]) => re.test(s))?.[1] ?? '#c9b9a3';
 }
 const lisa = (cor: string, o: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color: cor, roughness: 0.7, ...o });
-const metal = lisa('#2d2a26', { metalness: 0.6, roughness: 0.35, name: 'Puxador' });
+const metal = lisa('#2d2a26', { metalness: 0.6, roughness: 0.35, name: 'Maçaneta' });
 const madeira = lisa('#8a5a35', { name: 'Rodapé' });
 const linha = new THREE.LineBasicMaterial({ color: '#3b342c', transparent: true, opacity: 0.45 });
 const reserva = { caixa: lisa(COR.caixa), frente: lisa(COR.frente), fundo: lisa(COR.fundo), moldura: lisa(COR.frente) };
@@ -136,7 +137,7 @@ export function desenharModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[], tintas:
     mesh.position.set((c[0] + (c[0] - cen[0]) * ex) * k, rod + (c[1] + (c[1] - cen[1]) * ex) * k, (c[2] + (c[2] - cen[2]) * ex * 1.6) * k);
     const l = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), linha);
     mesh.add(l);
-    if (v.puxador && p.grupo === 'frente' && p.abre && !p.semMao) puxa(mesh, p, w * k, h * k, dp * k);
+    if (p.grupo === 'frente' && p.abre && !p.semMao && p.pux !== 'sem' && (p.pux || v.puxador)) porPuxador(mesh, p, m, p.pux, d.puxPos);
     if (!v.aberto || !p.abre || ex) { g.add(mesh); continue; }
     if (p.abre === 'g') { mesh.position.z += 0.32; g.add(mesh); continue; }
     const ek = p.giro ? 'giro' : p.k, pv = eixos.get(ek) ?? new THREE.Group();
@@ -181,17 +182,6 @@ export function desenharRodapes(d: Projeto3D, mats: Mat3D[], tintas: Pintura): T
 function pousar(g: THREE.Object3D, q: { o: Ponto; dir: Ponto }) {
   g.position.set(q.o.x / 1000, 0, q.o.y / 1000);
   g.rotation.y = -Math.atan2(q.dir.y, q.dir.x);
-}
-function puxa(alvo: THREE.Mesh, p: Peca3D, w: number, h: number, e: number) {
-  const deitado = p.abre === 'g';
-  const L = Math.min(0.16, (deitado ? w : h) * 0.4);
-  const b = new THREE.Mesh(new THREE.BoxGeometry(deitado ? L : 0.012, deitado ? 0.012 : L, 0.022), metal);
-  // Folha do canto que olha para o lado: o puxador fica na ponta solta dela.
-  if (p.eixos.e === 0) { b.rotation.y = Math.PI / 2; b.position.set(w / 2 + 0.011, h / 2 - L / 2 - 0.05, e / 2 - 0.04); } else
-  b.position.set(deitado ? 0 : (p.abre === 'e' ? 1 : -1) * (w / 2 - 0.04), deitado ? h / 2 - 0.04 : h / 2 - L / 2 - 0.05, e / 2 + 0.011);
-  b.castShadow = true;
-  b.userData = alvo.userData;
-  alvo.add(b);
 }
 type Onde = Pick<Modulo3D, 'parede' | 's' | 'x' | 'y' | 'r'>;
 export function lugar(g: THREE.Object3D, m: Onde, s: Sala) {
@@ -431,7 +421,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
   const caixaDe = (o: THREE.Object3D) => {
     o.updateMatrixWorld(true);
     const inv = o.matrixWorld.clone().invert(), b = new THREE.Box3();
-    o.traverse((x) => { const q = x as THREE.Mesh; if (!q.isMesh) return; q.geometry.computeBoundingBox(); b.union(q.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld))); });
+    o.traverse((x) => { const q = x as THREE.Mesh; if (!q.isMesh || q.parent?.name === MAO) return; q.geometry.computeBoundingBox(); b.union(q.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, q.matrixWorld))); });
     return b;
   };
   const cantos = (o: THREE.Object3D) => { const b = caixaDe(o); return [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(o.matrixWorld)); };
@@ -516,7 +506,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
     /** Põe na tela o projeto (só refaz o que mudou). */
     async mostrar(d: Projeto3D, mats: Mat3D[], v: Vista & { abertos?: string[]; so?: string } = {}) {
       const eu = ++vez;
-      const tk = JSON.stringify([d.mats, d.mods.map((m) => [m.matCaixa, m.matFrente, Object.values(m.aj ?? {}).map((a) => a.mat), m.extras?.map((x) => x.mat)]), mats.length, [...acabsDe(d)].map(chaveAcab)]);
+      const tk = JSON.stringify([d.mats, d.mods.map((m) => [m.matCaixa, m.matFrente, Object.values(m.aj ?? {}).map((a) => [a.mat, a.fitaMat]), m.extras?.map((x) => [x.mat, x.fitaMat])]), mats.length, [...acabsDe(d)].map(chaveAcab)]);
       let novas: Pintura | null = null;
       if (tk !== tintaK) { novas = await pintar(d, mats); if (eu !== vez) return; }
       const refaz = !!novas;
@@ -540,7 +530,7 @@ export function criarPalco(el: HTMLElement, sketchup = false) {
         ids.add(m.id);
         const { parede: _p, s: _s, x: _x, y: _y, r: _r, ...forma } = m;
         const vm: Vista = { aberto: v.aberto || v.abertos?.includes(m.id), explodir: v.explodir, puxador: v.puxador };
-        const k = JSON.stringify([forma, vm]);
+        const k = JSON.stringify([forma, vm, d.regras, d.pux, d.puxPos, d.puxs]);
         let g = mods.get(m.id);
         if (!g || refaz || chaves.get(m.id) !== k) {
           if (g) { cena.remove(g); soltar(g); }

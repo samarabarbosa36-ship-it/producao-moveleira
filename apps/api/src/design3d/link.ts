@@ -9,6 +9,7 @@ import { gunzipSync, inflateSync, brotliDecompressSync } from 'node:zlib';
  * só abre página pública. Endereço da rede da fábrica, do próprio servidor ou de máquina de nuvem é recusado, também depois de um redirecionamento.
  */
 export class LinkRuim extends Error {}
+class LojaFechou extends LinkRuim {}
 const fechados = new BlockList();
 for (const [r, n] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]] as const) fechados.addSubnet(r, n, 'ipv4');
 const publicos6 = new BlockList();
@@ -45,7 +46,7 @@ async function baixar(v: string, max: number, aceita: string, corta = false, pra
       const req = (u.protocol === 'https:' ? https : http).get(u, { lookup: buscaNome, agent: false, headers: { 'user-agent': 'Mozilla/5.0 (compatible; LeitorDeProduto/1.0)', accept: aceita, 'accept-language': 'pt-BR,pt;q=0.9', 'accept-encoding': 'gzip, deflate, br' } }, (res) => {
         const st = res.statusCode ?? 0;
         if (st >= 300 && st < 400 && res.headers.location) { res.destroy(); try { ok({ vai: new URL(res.headers.location, u).href }); } catch { ruim(new LinkRuim('A loja mandou para um endereço que não abre.')); } return; }
-        if (st !== 200) { res.destroy(); ruim(new LinkRuim(st === 404 ? 'Essa página não existe mais na loja.' : 'Essa loja não deixa o sistema ler a página.')); return; }
+        if (st !== 200) { res.destroy(); ruim(st === 404 ? new LinkRuim('Essa página não existe mais na loja.') : new LojaFechou('Essa loja não deixa o sistema ler a página. Escreva o nome e cole a foto com Ctrl+V.')); return; }
         const partes: Buffer[] = []; let n = 0, fim = false;
         const pronto = () => {
           if (fim) return;
@@ -103,13 +104,31 @@ export function lerPagina(html: string, base: string): { nome: string; foto: str
     preco: preco(of?.price ?? of?.lowPrice ?? [of?.priceSpecification].flat()[0]?.price) ?? preco(metas.get('product:price:amount') ?? metas.get('og:price:amount') ?? metas.get('price')),
   };
 }
-export async function lerLink(v: string): Promise<{ nome: string; preco: number | null; loja: string; link: string; foto: Buffer | null }> {
-  const r = await baixar(v, 4_000_000, 'text/html,application/xhtml+xml', true);
+/** Nome do produto escrito no próprio endereço ("/puxador-alca-128mm-preto/p/MLB1"): o pedaço com mais palavras. */
+export function nomeDoLink(v: string): string {
+  let l: string[];
+  try { l = new URL(v).pathname.split('/').map((x) => decodeURIComponent(x)); } catch { return ''; }
+  const limpo = l.map((x) => x.replace(/\.\w{2,5}$/, '').replace(/^ML[A-Z]-?\d+-?/i, '').replace(/[-_](JM|p|\d{6,})$/i, '').replace(/[-_+\s]+/g, ' ').trim());
+  const n = limpo.map((x) => ({ x, q: (x.match(/\p{L}{3,}/gu) ?? []).length })).sort((a, b) => b.q - a.q)[0];
+  return n && n.q >= 2 ? (n.x[0].toUpperCase() + n.x.slice(1)).slice(0, 160) : '';
+}
+/** A loja respondeu com uma página de bloqueio ("Mercado Libre", "Just a moment"), e não com o produto. */
+export function bloqueada(d: { nome: string; foto: string | null; preco: number | null }, base: string): boolean {
+  if (d.preco != null) return false;
+  const so = (s: string) => s.normalize('NFD').replace(/[^a-z0-9]/gi, '').toLowerCase(), n = so(d.nome), loja = so(new URL(base).hostname.replace(/^www\./, '').split('.')[0]);
+  return !n || n === loja || /^mercadoli[bv]re/.test(n) || /^(justamoment|attentionrequired|accessdenied|acessonegado|robotcheck|captcha|securitycheck|verificacao|ummomento|pardonourinterruption)/i.test(n);
+}
+type Lido = { nome: string; preco: number | null; loja: string; link: string; foto: Buffer | null; /** A loja não deixou ler: só veio o nome que está no endereço. */ bloqueou?: boolean };
+export async function lerLink(v: string): Promise<Lido> {
+  const doLink = (): Lido | null => { const nome = nomeDoLink(v); return nome ? { nome, preco: null, loja: new URL(v).hostname.replace(/^www\./, ''), link: v.slice(0, 1000), foto: null, bloqueou: true } : null; };
+  let r: Resp;
+  try { r = await baixar(v, 4_000_000, 'text/html,application/xhtml+xml', true); } catch (e) { const q = e instanceof LojaFechou && doLink(); if (q) return q; throw e; }
   if (!/html/i.test(r.tipo)) throw new LinkRuim('Esse endereço não é uma página. Abra o produto na loja e copie o endereço de lá.');
   const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(r.tipo)?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(r.corpo.toString('latin1', 0, 3000))?.[1] ?? 'utf-8';
   let html: string;
   try { html = new TextDecoder(charset).decode(r.corpo); } catch { html = r.corpo.toString('utf8'); }
   const d = lerPagina(html, r.url);
+  if (bloqueada(d, r.url)) { const q = doLink(); if (q) return q; throw new LinkRuim('Essa loja não deixa o sistema ler a página. Escreva o nome e cole a foto com Ctrl+V.'); }
   if (!d.nome && !d.foto) throw new LinkRuim('Não achei o produto nessa página.');
   // Sem a foto ainda vale: a pessoa cola a foto à mão.
   const foto = d.foto ? await baixar(d.foto, 5_000_000, 'image/jpeg,image/png,image/webp').then((x) => x.corpo, () => null) : null;

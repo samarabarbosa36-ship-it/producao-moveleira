@@ -67,7 +67,7 @@ export function pousarPux(x: Puxador3D, f: { l: number; a: number; /** Lado da d
 export function adivinharPux(nome: string): Partial<Puxador3D> {
   const s = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const acha = <T,>(l: [RegExp, T][]) => l.find(([r]) => r.test(s))?.[1];
-  const modelo = acha<ModeloPux>([[/concha/, 'concha'], [/perfil|\baba\b|\bgola\b/, 'perfil'], [/bot[ao]o|\bponto\b|\bbola\b/, 'botao'], [/\balca/, 'alca'], [/chat[oa]|quadrad|reto\b/, 'chato'], [/barra|tubular|redond/, 'barra']]);
+  const modelo = acha<ModeloPux>([[/concha/, 'concha'], [/perfil|\baba\b|\bgola\b/, 'perfil'], [/bot[ao]o|\bponto\b|\bbola\b|borboleta|macaneta/, 'botao'], [/\balca/, 'alca'], [/chat[oa]|quadrad|reto\b/, 'chato'], [/barra|tubular|redond/, 'barra']]);
   const cor = acha<CorPux>([[/champ/, 'champanhe'], [/dourad|ouro|gold|latao/, 'dourado'], [/rose|cobre/, 'cobre'], [/grafite|onix|titanio/, 'grafite'], [/pret|black/, 'preto'], [/cromad|polido/, 'cromado'], [/inox|escovad|niquel|prata|aluminio|acetinad/, 'inox'], [/branc/, 'branco']]);
   const m = [...s.matchAll(/(\d{1,4}(?:[.,]\d+)?)\s*(mm|cm|m)\b/g)].map((x) => Number(x[1].replace(',', '.')) * ({ mm: 1, cm: 10, m: 1000 } as Record<string, number>)[x[2]]).filter((v) => v >= 15 && v <= 3000);
   // Puxador de loja costuma dizer só a distância entre os furos (96, 128, 160 mm...).

@@ -18,7 +18,7 @@ export const FERR: { k: FerrKey; nome: string; serve: (n: string) => boolean; us
 export const faltaFerr = (d: Projeto3D, calc: Calc) => [...FERR.filter((f) => f.usa(d) && !d.ferr[f.k]).map((f) => f.nome.split(' (')[0].toLowerCase()),
   ...(calc.some((r) => r.ferr.some((f) => f.k === 'puxador' && !f.prod && (f.pux || !d.ferr.puxador))) ? ['puxador com preço'] : [])];
 
-export function Materiais({ verPux, d, base, empresa, trava, setD, regras }: { /** Abre a biblioteca de puxadores. */ verPux: () => void; /** Pedras, pisos e tintas da empresa. */ empresa: Acab3D[]; /** Padrões de hoje da empresa. */ regras: Regras3D; d: Projeto3D; base: { mats: Mat3D[]; prods: Prod3D[] }; trava: boolean; setD: (d: Projeto3D) => void }) {
+export function Materiais({ skp, verPux, d, base, empresa, trava, setD, regras }: { /** Dentro do SketchUp: o ambiente é o do SketchUp. */ skp?: boolean; /** Abre a biblioteca de puxadores. */ verPux: () => void; /** Pedras, pisos e tintas da empresa. */ empresa: Acab3D[]; /** Padrões de hoje da empresa. */ regras: Regras3D; d: Projeto3D; base: { mats: Mat3D[]; prods: Prod3D[] }; trava: boolean; setD: (d: Projeto3D) => void }) {
   const mat = (k: 'caixa' | 'frente' | 'fundo') => (v: string) => setD({ ...d, mats: { ...d.mats, [k]: v } });
   const R = d.regras ?? REGRAS0, rod = R.rod, mudaRod = (q: Partial<RodCfg>) => setD({ ...d, regras: { ...R, rod: { ...rod, ...q } } }), quadros = rodapes(d);
   const ws = paredes(d.sala), cor0 = ws[0] && d.tintas?.[ws[0].i];
@@ -29,10 +29,12 @@ export function Materiais({ verPux, d, base, empresa, trava, setD, regras }: { /
       <label className="f">Frentes (portas e gavetas)<SelMat mats={base.mats} de={15} ate={25} value={d.mats.frente} vazio="Escolha…" disabled={trava} onChange={mat('frente')} /></label>
       <label className="f">Fundo (6 mm)<SelMat mats={base.mats} de={6} ate={6} value={d.mats.fundo ?? ''} vazio="Igual à caixa" disabled={trava} onChange={mat('fundo')} /></label>
       <FitasProjeto v={d.mats} mats={base.mats} disabled={trava} onChange={(mats) => setD({ ...d, mats })} />
+      {!skp && <>
       <b>Ambiente</b>
       <label className="f">Piso<SelAcab empresa={empresa} tipos={['piso', 'pedra']} value={d.piso} vazio="Sem piso" disabled={trava} onChange={(piso) => { const { piso: _, ...r } = d; setD(piso ? { ...r, piso } : r); }} /></label>
       {ws.map((w) => <label key={w.i} className="f">Parede {w.i + 1}<SelAcab empresa={empresa} tipos={['tinta', 'piso', 'pedra']} value={d.tintas?.[w.i]} vazio="Sem tinta" disabled={trava} onChange={(c) => pinta({ [w.i]: c })} /></label>)}
       {ws.length > 1 && !!cor0 && ws.some((w) => d.tintas?.[w.i] !== cor0) && <button type="button" disabled={trava} onClick={() => pinta(Object.fromEntries(ws.map((w) => [w.i, cor0])))}><Ic n="balde" />Todas iguais à parede 1</button>}
+      </>}
       <b>Ferragens e rodapé</b>
       <div className="f">Puxador<button type="button" onClick={verPux}><Ic n="porta" />{d.pux === 'sem' ? 'Sem puxador' : [...(d.puxs ?? []), ...base.prods.map((p) => ({ id: p.id, nome: p.name }))].find((x) => x.id === (d.pux ?? d.ferr.puxador))?.nome ?? 'Escolher puxador'}</button></div>
       {FERR.map((f) => {

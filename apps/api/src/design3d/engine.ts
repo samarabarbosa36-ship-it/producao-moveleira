@@ -75,6 +75,8 @@ export type Modulo3D = {
   aj?: Record<string, Ajuste>; extras?: Extra[];
   /** Quanto a lateral da gaveta é mais baixa que a frente. */
   folgaGaveta?: number;
+  /** Medidas próprias de cada gaveta, de baixo para cima (vazio = igual às outras). */
+  gavs?: Gaveta3D[];
   /**
    * Móvel de canto. L = ocupa as duas paredes: o canto de trás, à esquerda, fica no encontro delas; l e p valem na parede dele e
    * l2 e p2 na parede de trás (a que termina no canto). reto = retangular, com uma parte escondida atrás do móvel da outra parede.
@@ -92,6 +94,14 @@ export type Modulo3D = {
   matCaixa?: string; matFrente?: string;
 };
 export const SOLTO = -1;
+/** a = altura da frente; menor = quanto a lateral é mais baixa que a frente (o recuo em cima); comp = corrediça mais curta (mm). */
+export type Gaveta3D = { a?: number; menor?: number; comp?: number };
+/** Altura de cada frente de gaveta: as escolhidas ficam, as outras dividem o que sobra. */
+export function alturasGav(m: Pick<Modulo3D, 'gavs'>, g: number, total: number, folga: number): number[] {
+  const fixas = Array.from({ length: g }, (_, i) => m.gavs?.[i]?.a), livres = fixas.filter((x) => x == null).length;
+  const sobra = total - folga * (g - 1) - fixas.reduce<number>((s, x) => s + (x ?? 0), 0);
+  return fixas.map((x) => x ?? sobra / livres);
+}
 export type FerrKey = 'dobradica' | 'dobCanto' | 'corredica' | 'puxador' | 'rodape' | 'fitaRodape';
 export const FERR_KEYS3: FerrKey[] = ['dobradica', 'dobCanto', 'corredica', 'puxador', 'rodape', 'fitaRodape'];
 /** Rodapé de madeira: recuo da frente do balcão, um quadro só para os balcões encostados, comprimento máximo, espessura da madeira e distância entre as divisórias. */
@@ -620,20 +630,25 @@ export function pecasDe(m: Modulo3D, T: number, Tf: number, Tfundo = 6, esps: Re
   }
 
   // Gavetas
-  const hg = g ? (hFrentes - FOLGA * (g - 1)) / g : 0; // altura de cada frente
+  const hgs = alturasGav(m, g, hFrentes, FOLGA), pes = hgs.map((_, i) => fBaixo + hgs.slice(0, i).reduce((s, x) => s + x + FOLGA, 0)); // altura e pé de cada frente
   // Altura da lateral de cada gaveta. Com a travessa em pé, a de cima fica mais baixa para passar por baixo dela.
-  const hl0 = hg - folgaGav(m, R), sobTrav = m.travFrente === 'pe' && !some.has('travF') ? H - m.travLarg - 3 : Infinity;
-  const hls = Array.from({ length: g }, (_, i) => { const cabe = Math.floor(sobTrav - fBaixo - i * (hg + FOLGA) - corr.base); return cabe < hl0 ? cabe : hl0; });
+  const hl0s = hgs.map((h, i) => h - (m.gavs?.[i]?.menor ?? folgaGav(m, R))), sobTrav = m.travFrente === 'pe' && !some.has('travF') ? H - m.travLarg - 3 : Infinity;
+  const hls = Array.from({ length: g }, (_, i) => { const cabe = Math.floor(sobTrav - pes[i] - corr.base); return Math.min(cabe, hl0s[i]); });
   if (g) {
-    if (hl0 < 80) erro(`Com ${g} gavetas cada uma fica baixa demais (lateral de ${Math.round(hl0)} mm). Use menos gavetas.`);
-    else if (hls[g - 1] < 70) erro(`Embaixo da travessa em pé a gaveta de cima fica baixa demais (lateral de ${Math.max(0, hls[g - 1])} mm). Use menos gavetas, uma travessa mais estreita ou deitada.`);
+    const iguais = !m.gavs?.some((x) => x.a != null || x.menor != null), baixa = hl0s.findIndex((h) => h < (iguais ? 80 : 60)), soma = hgs.reduce((s, x) => s + x, 0) + FOLGA * (g - 1);
+    if (Math.abs(soma - hFrentes) > 0.6) erro(`As alturas das gavetas somam ${r1(soma)} mm e o espaço das frentes é de ${r1(hFrentes)} mm. Deixe pelo menos uma gaveta em automático.`);
+    else if (baixa >= 0) erro(iguais ? `Com ${g} gavetas cada uma fica baixa demais (lateral de ${Math.round(hl0s[0])} mm). Use menos gavetas.` : `A gaveta ${baixa + 1}, contando de baixo, fica com a lateral baixa demais (${Math.round(hl0s[baixa])} mm).`);
+    else if (hls[g - 1] < (iguais ? 70 : 60)) erro(`Embaixo da travessa em pé a gaveta de cima fica baixa demais (lateral de ${Math.max(0, hls[g - 1])} mm). Use menos gavetas, uma travessa mais estreita ou deitada.`);
     if (vao - corr.folga - 2 * T < 100) erro('O balcão é estreito demais para gaveta.');
   }
   for (let i = 0; i < g; i++) {
-    const y0 = fBaixo + i * (hg + FOLGA), yb = y0 + corr.base, kg = `g${i + 1}`, hl = hls[i];
-    const L = corr.comp, wg = vao - corr.folga, xg = T + corr.folga / 2, zg = P - L;
-    for (const [k, sg] of [['latE', 1], ['latD', -1]] as const) for (const x of [corr.frente, corr.tras]) marcas.push({ k, sg, q: [0, yb + (corr.furo ?? hl / 2), P - x], de: 'corrediça' });
-    ferr.push({ k: 'corredica', q: 1, de: kg, ...(comp?.prod ? { prod: comp.prod } : {}), txt: `${tipoCorr.nome} ${corr.comp} mm` }, { k: 'puxador', q: 1, de: `${kg}.tampa` });
+    const hg = hgs[i], y0 = pes[i], yb = y0 + corr.base, kg = `g${i + 1}`, hl = hls[i];
+    // Corrediça mais curta só nesta gaveta (cano, tomada atrás).
+    const quer = m.gavs?.[i]?.comp, propria = quer ? tipoCorr.comps.find((x) => x.c === quer && x.c <= P - 10) : undefined;
+    if (quer && !propria) erro(`A gaveta ${i + 1}, contando de baixo, usa corrediça de ${quer} mm, que não cabe ou não existe neste tipo.`);
+    const cg = propria ?? comp, L = cg?.c ?? 0, wg = vao - corr.folga, xg = T + corr.folga / 2, zg = P - L;
+    for (const [k, sg] of [['latE', 1], ['latD', -1]] as const) for (const x of [corr.frente, cg?.tras ?? 0]) marcas.push({ k, sg, q: [0, yb + (corr.furo ?? hl / 2), P - x], de: 'corrediça' });
+    ferr.push({ k: 'corredica', q: 1, de: kg, ...(cg?.prod ? { prod: cg.prod } : {}), txt: `${tipoCorr.nome} ${L} mm` }, { k: 'puxador', q: 1, de: `${kg}.tampa` });
     const cc = r1(wg - 2 * T), hc = r1(hl) - 24; // contra-frente: 5 mm abaixo do topo, em cima do fundo
     // Dois parafusos por canto; gaveta baixa leva um só, no meio.
     const px = hc >= 100 ? [20, hc - 20] : [hc / 2];
@@ -1146,6 +1161,12 @@ export function limparRegras(v: any): Regras3D {
 }
 
 const limpaPux = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(v) ? v : '');
+function limparGavs(v: any): { gavs?: Gaveta3D[] } {
+  if (!Array.isArray(v)) return {};
+  const l = v.slice(0, 6).map((x): Gaveta3D => ({ ...(x?.a != null ? { a: num(x.a, 60, 2000, 200) } : {}), ...(x?.menor != null ? { menor: num(x.menor, 40, 600, 69) } : {}), ...(x?.comp != null ? { comp: num(x.comp, 100, 1000, 450) } : {}) }));
+  while (l.length && !Object.keys(l[l.length - 1]).length) l.pop();
+  return l.length ? { gavs: l } : {};
+}
 const TIPOS3: Tipo3D[] = ['portas', 'gavetas', 'aereo', 'pecas', 'rodape'];
 const LADOS_M: LadoM[] = ['f', 't', 'e', 'd', 'c', 'b'];
 /** Módulo com só os campos conhecidos (sem o lugar): vale para o projeto e para os modelos da biblioteca. */
@@ -1180,6 +1201,7 @@ export function limparModulo(m: any): Modulo3D {
     gavetas: tipo === 'gavetas' ? Math.round(num(m?.gavetas, 0, 20, 4)) : 0, prateleiras: Math.round(num(m?.prateleiras, 0, 10, 0)),
     travFrente: m?.travFrente === 'deitada' ? 'deitada' : 'pe', travTras: m?.travTras !== false && ehBalcao(b), travLarg: num(m?.travLarg, 0, 500, 70),
     fundo: ['sobreposto', 'encaixado'].includes(m?.fundo) ? m.fundo : 'sem', folgaTopo: num(m?.folgaTopo, 0, 200, 3), rodape: num(m?.rodape, 0, 4000, b.rodape), parede: 0, s: 0,
+    ...(tipo === 'gavetas' ? limparGavs(m?.gavs) : {}),
     ...opc('folgaGaveta', 54, 400), ...opc('folgaBaixo', -60, 60), ...opc('vaoTopo', 0, 2000), ...opc('divs', 0, 8), ...opc('recuoPrat', 0, 600), ...opc('dobPonta', 50, 300),
     ...((tipo === 'portas' || tipo === 'aereo') && m?.canto === 'L' ? { canto: 'L' as const, ...opc('l2', 0, 3000), ...opc('p2', 0, 900) } : {}),
     ...((tipo === 'portas' || tipo === 'aereo') && m?.canto === 'reto' ? { canto: 'reto' as const, cego: num(m?.cego, 0, 2000, 600), cegoLado: m?.cegoLado === 'd' ? 'd' as const : 'e' as const } : {}),

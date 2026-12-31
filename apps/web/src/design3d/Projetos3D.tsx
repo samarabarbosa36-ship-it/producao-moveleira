@@ -41,6 +41,7 @@ export default function Projetos3D() {
       <div className="p3l-topo">
         <div><h1>Projeto 3D</h1><p className="muted">Desenhe o ambiente e mande as peças direto para a produção.</p></div>
         {data && data.length > 6 && <label className="p3-acha"><Ic n="busca" /><input type="search" placeholder="Código, nome ou cliente" aria-label="Buscar projeto" value={q} onChange={(e) => setQ(e.target.value)} /></label>}
+        <Link to="/sketchup" className="btn"><Ic n="cubo" />Plugin do SketchUp</Link>
         {can('design3d.setup') && <Link to="/projetos-3d/padroes" className="btn"><Ic n="ajustes" />Padrões e biblioteca</Link>}
         <button className="primary" onClick={() => setNovo({ name: '', client: '' })}><Ic n="mais" />Novo projeto</button>
       </div>

@@ -1,0 +1,18 @@
+/* Janelinha dentro do SketchUp: estreita, com o topo e o rodapé sempre à vista. */
+.psk { display: flex; flex-direction: column; gap: 10px; height: 100vh; padding: 12px; overflow: hidden; background: var(--panel); }
+.psk > * { flex: none; margin: 0; }
+.psk-topo { display: flex; align-items: center; gap: 6px; }
+.psk-topo > div { flex: 1; min-width: 0; }
+.psk-topo b, .psk-topo small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.psk > .psk-corpo { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 0 2px 12px; }
+.psk-corpo > * { flex: none; }
+.psk .tabs button { padding-inline: 4px; }
+.psk-grade { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.psk-aviso { color: var(--err); }
+.psk-pe { display: flex; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12px; }
+.psk-pe .erro { color: var(--err); }
+.psk-meio { display: grid; gap: 12px; margin: auto 0; }
+.psk-inst { max-width: 640px; margin: 0 auto; padding: 32px 20px; display: grid; gap: 14px; justify-items: start; }
+.psk-inst li { margin: 8px 0; }
+.psk .psk-grade button { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; width: 100%; height: 100%; min-height: 0; padding: 10px 6px 8px; text-align: center; white-space: normal; }
+.psk .psk-grade svg { width: 60px; height: 60px; flex: none; }

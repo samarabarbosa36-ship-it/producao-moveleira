@@ -45,6 +45,16 @@ export function limparPuxador(v: any): Puxador3D {
 }
 /** Modelos que já vêm no sistema, para desenhar mesmo sem cadastro. Sem produto, não entram na lista do que pedir. */
 export const PUX_SISTEMA: Puxador3D[] = (Object.keys(MODELOS_PUX) as ModeloPux[]).map((modelo) => limparPuxador({ id: `sis-${modelo}`, nome: `${MODELOS_PUX[modelo].nome}${modelo === 'perfil' ? ' de ponta a ponta' : ''}`, modelo, cor: 'preto', inteiro: modelo === 'perfil' }));
+/** Tamanhos comuns de cada modelo: distância entre os furos (no botão, o diâmetro; no perfil, 0 = de ponta a ponta). */
+export const TAMANHOS_PUX: Record<ModeloPux, number[]> = { barra: [96, 128, 160, 192, 256, 320, 480], chato: [96, 128, 160, 192, 256, 320, 480], alca: [96, 128, 160, 192, 256, 320], perfil: [0, 200, 300, 500], botao: [25, 30, 35, 45], concha: [64, 96, 128] };
+export const idPux = (modelo: ModeloPux, cor: CorPux, tam: number) => `sis-${modelo}-${cor}-${tam}`;
+/** Puxador montado só pela escolha de tipo, cor e tamanho, sem cadastro: tudo está no código dele. */
+export function puxDoId(id: string | undefined): Puxador3D | undefined {
+  const [, modelo, cor, t] = /^sis-([a-z]+)-([a-z]+)-(\d{1,4})$/.exec(id ?? '') ?? [];
+  if (!Object.hasOwn(MODELOS_PUX, modelo ?? '') || !Object.hasOwn(CORES_PUX, cor ?? '')) return undefined;
+  const k = modelo as ModeloPux, tam = Number(t), solto = k === 'botao' || k === 'perfil', comp = solto ? tam || 200 : tam + (k === 'alca' ? 10 : k === 'concha' ? 32 : 40);
+  return limparPuxador({ id, modelo: k, cor, comp, furos: solto ? 0 : tam, inteiro: k === 'perfil' && !tam, nome: `${MODELOS_PUX[k].nome}${k === 'perfil' && !tam ? ' de ponta a ponta' : ` ${tam} mm`} ${CORES_PUX[cor as CorPux].nome.toLowerCase()}` });
+}
 export const limparLugarPux = (v: any): LugarPux => ({
   borda: num(v?.borda, 10, 300, LUGAR_PUX.borda), ponta: num(v?.ponta, 10, 1500, LUGAR_PUX.ponta), portas: v?.portas === 'deitado' ? 'deitado' : 'pe', gavetas: v?.gavetas === 'meio' ? 'meio' : 'topo',
 });

@@ -22,16 +22,23 @@ module ParacatuMadeiras
         abrir
       end
 
-      def abrir
+      # Botão da barra: abre a janela já no lugar certo.
+      def ir(aba)
+        aberta = @dlg && @dlg.visible?
+        abrir(aba)
+        mandar('a' => 'ir', 'aba' => aba) if aberta
+      end
+
+      def abrir(aba = nil)
         if @dlg && @dlg.visible?
           @dlg.bring_to_front
           return
         end
-        @dlg = UI::HtmlDialog.new(dialog_title: 'Paracatu Madeiras', preferences_key: "#{CHAVE}.janela", scrollable: true, resizable: true,
-                                  width: 420, height: 760, min_width: 340, min_height: 420, style: UI::HtmlDialog::STYLE_UTILITY)
+        @dlg = UI::HtmlDialog.new(dialog_title: 'Paracatu Madeiras', preferences_key: "#{CHAVE}.janela2", scrollable: true, resizable: true,
+                                  width: 480, height: 800, min_width: 400, min_height: 420, style: UI::HtmlDialog::STYLE_UTILITY)
         @dlg.add_action_callback('pm') { |_c, txt| receber(txt) }
         @dlg.set_on_closed { @dlg = nil }
-        @dlg.set_url("#{endereco}/sketchup?skp=#{VERSAO}")
+        @dlg.set_url("#{endereco}/sketchup?skp=#{VERSAO}#{"&aba=#{aba}" if aba}")
         @dlg.show
         vigiar(Sketchup.active_model)
       end
@@ -58,6 +65,7 @@ module ParacatuMadeiras
         when 'apagar' then Desenho.apagar(model, x['ids'])
         when 'escolher' then Desenho.escolher(model, x['ids'])
         when 'rodapes' then return Desenho.rodapes(model, x)
+        when 'cotas' then return Desenho.cotas(model, x)
         end
         estado
       rescue StandardError => e

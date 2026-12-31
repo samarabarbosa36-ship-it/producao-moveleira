@@ -10,7 +10,8 @@ import { Num } from './Num';
 import { encolher } from './texturas';
 
 export const todosPux = (lib: Puxador3D[]) => [...lib, ...PUX_SISTEMA];
-const ehPux = (n: string) => /puxador/i.test(n);
+/** Puxador mesmo, e não o parafuso, a ponteira ou a porta que leva um. */
+export const ehPux = (n: string) => /puxador/i.test(n) && !/parafus|ponteir|tampa|^\s*(porta|gaveta|frente|correr|lateral)\b/i.test(n);
 const simples = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const medidaDe = (x: Puxador3D) => (x.inteiro ? 'ponta a ponta' : `${x.comp} mm`);
 
@@ -87,7 +88,7 @@ export function Puxadores({ lib, prods, pode, trava, onLista, alvo, escolhido, o
       {sem.length > 0 && <details open={!!f || !a.length}><summary>No Estoque, falta o desenho ({sem.length})</summary><div className="p3-mods">{sem.slice(0, 60).map((p) => <button key={p.id} type="button" onClick={() => setEd({ nome: p.name, prod: p.id, ...adivinharPux(p.name) })} title="Escolher o modelo e a foto dele"><Ic n="mais" /><span>{p.name}</span><small>{p.code}</small></button>)}</div></details>}
       {!a.length && !b.length && !sem.length && <p className="muted small">Nenhum puxador com esse nome.{pode ? ' Use Buscar na internet para trazer um novo.' : ''}</p>}
       {onPos && <><b className="p3-t">Lugar do puxador</b><OndePux v={pos} trava={trava} onChange={onPos} /></>}
-      {ed && <Form x={ed} prods={prods} onClose={() => setEd(null)} onSave={(l) => { setEd(null); onLista(l); if (l.id && !ed.id) onEscolher?.(l.id, vale); }} />}
+      {ed && <FormPux x={ed} prods={prods} onClose={() => setEd(null)} onSave={(l) => { setEd(null); onLista(l); if (l.id && !ed.id) onEscolher?.(l.id, vale); }} />}
     </div>
   );
 }
@@ -98,7 +99,7 @@ const procurar = (q: string) => [
   ['Mercado Livre', `https://lista.mercadolivre.com.br/${encodeURIComponent(q.replace(/\s+/g, '-'))}`],
 ] as const;
 type Preco = 'novo' | 'estoque' | 'nenhum';
-function Form({ x, prods, onClose, onSave }: { x: Partial<Puxador3D>; prods: Prod3D[]; onClose: () => void; onSave: (l: Listas) => void }) {
+export function FormPux({ x, prods, onClose, onSave }: { x: Partial<Puxador3D>; prods: Prod3D[]; onClose: () => void; onSave: (l: Listas) => void }) {
   const [v, setV] = useState<Puxador3D>(() => ({ ...limparPuxador(x), nome: x.nome ?? '', foto: x.foto }));
   const [q, setQ] = useState(x.id || x.prod ? x.nome ?? '' : x.nome ? (ehPux(x.nome) ? x.nome : `puxador ${x.nome}`) : 'puxador '), [link, setLink] = useState(x.link ?? ''), [lendo, setLendo] = useState(false), [aviso, setAviso] = useState<string | null>(null);
   const [foto, setFoto] = useState<{ b: Blob; u: string } | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), arq = useRef<HTMLInputElement>(null);
@@ -153,14 +154,15 @@ function Form({ x, prods, onClose, onSave }: { x: Partial<Puxador3D>; prods: Pro
       actions={<>{v.id && <button className="danger" disabled={busy} onClick={() => void apagar()}><Ic n="lixo" />Tirar</button>}<button onClick={onClose}>Cancelar</button><button className="primary" disabled={busy || lendo || !!falta} title={falta ?? undefined} onClick={() => void salvar()}>{busy ? 'Salvando…' : 'Salvar na biblioteca'}</button></>}>
       <div className="p3-form p3-acab-f">
         <ErrorBox error={err} />
-        <div className="p3-quadro">
-          <b>1. Ache na internet</b>
+        <details className="p3-quadro" open={!x.id && !x.prod && !x.modelo}>
+          <summary>Procurar na internet</summary>
+          <b>1. Ache o puxador</b>
           <input value={q} maxLength={120} aria-label="O que procurar" onChange={(e) => setQ(e.target.value)} />
           <div className="p3-linha">{procurar(q.trim() || 'puxador').map(([t, u]) => <a key={t} className="btn" href={u} target="_blank" rel="noopener noreferrer"><Ic n="busca" />{t}</a>)}</div>
           <b>2. Cole o endereço da página dele</b>
           <div className="p3-pux-l"><input value={link} maxLength={2000} placeholder="https://..." inputMode="url" aria-label="Endereço da página do puxador" onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void ler(link); } }} /><button type="button" disabled={lendo || !link.trim()} onClick={() => void ler(link)}>{lendo ? 'Lendo…' : 'Trazer dados'}</button></div>
           <small className="muted">O sistema tenta trazer o nome, a foto e o preço. Algumas lojas não deixam: aí copie a foto e cole aqui com Ctrl+V.</small>
-        </div>
+        </details>
         {aviso && <div className="alert info">{aviso}</div>}
         <div className="p3-acab-t">
           {foto ? <i className="p3-cor p3-pux-foto" style={{ backgroundImage: `url(${foto.u})` }} /> : <FigPux x={v} />}

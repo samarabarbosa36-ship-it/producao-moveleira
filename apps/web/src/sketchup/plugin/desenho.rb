@@ -299,20 +299,29 @@ module ParacatuMadeiras
         'sel' => dados.select { |e, _, _| sel.include?(e) }.map { |_, _, m| m['id'] }, 'peca' => peca_escolhida(model) }
     end
 
-    # Quadros de rodapé, refeitos quando algum balcão muda de lugar.
-    def rodapes(model, x)
-      velhos = model.entities.select { |e| e.is_a?(Sketchup::Group) && e.get_attribute(D, 'rodape') }
-      return if velhos.empty? && x['pecas'].empty?
-      return if velhos.length == 1 && velhos[0].get_attribute(D, 'rodape') == x['k']
-      operacao(model, 'Rodapé', true) do
-        tintas = cores(model, x['cores'])
+    # Desenho solto do ambiente (rodapés, medidas), refeito quando algum módulo muda de lugar. k = o que está desenhado.
+    def camada(model, tipo, nome, k, vazio)
+      velhos = model.entities.select { |e| e.is_a?(Sketchup::Group) && e.get_attribute(D, tipo) }
+      return if velhos.empty? && vazio
+      return if velhos.length == 1 && velhos[0].get_attribute(D, tipo) == k
+      operacao(model, nome, true) do
         velhos.each { |g| g.erase! if g.valid? }
-        unless x['pecas'].empty?
+        unless vazio
           g = model.entities.add_group
-          g.name = 'Rodapés'
-          g.set_attribute(D, 'rodape', x['k'])
-          pecas(g.entities, x['pecas'], tintas)
+          g.name = nome
+          g.set_attribute(D, tipo, k)
+          yield g.entities
         end
+      end
+    end
+
+    def rodapes(model, x)
+      camada(model, 'rodape', 'Rodapés', x['k'], x['pecas'].empty?) { |ents| pecas(ents, x['pecas'], cores(model, x['cores'])) }
+    end
+
+    def cotas(model, x)
+      camada(model, 'cotas', 'Medidas', x['k'], x['linhas'].empty?) do |ents|
+        x['linhas'].each { |a, b, v| ents.add_dimension_linear(ponto(a), ponto(b), Geom::Vector3d.new(*v.map { |q| q * MM })) }
       end
     end
   end

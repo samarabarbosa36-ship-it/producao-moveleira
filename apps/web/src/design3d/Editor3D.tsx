@@ -76,13 +76,13 @@ type Pega = { u: number; v: number };
 /** Onde o mouse segurou o módulo, na largura e na profundidade dele. */
 const pegaDe = (m: Modulo3D, c: Ponto, d: Projeto3D): Pega | null => { const q = quadroDe(m, d.sala); return q && { u: (c.x - q.o.x) * q.dir.x + (c.y - q.o.y) * q.dir.y, v: (c.x - q.o.x) * q.dentro.x + (c.y - q.o.y) * q.dentro.y }; };
 /** Medidas e montagem do modelo, sem mexer na largura, no lugar, nas divisões e nas peças de cada um. */
-const igualar = (m: Modulo3D, de: Modulo3D, R: Regras3D): Modulo3D => ({
+export const igualar = (m: Modulo3D, de: Modulo3D, R: Regras3D): Modulo3D => ({
   ...m, a: de.a, rodape: de.rodape, p: m.tipo === 'gavetas' ? Math.max(de.p, fundoMin(de.tipo === 'gavetas' ? de : m, R)) : de.p, folgaTopo: de.folgaTopo, folgaBaixo: de.folgaBaixo, travFrente: m.tipo === de.tipo ? de.travFrente : m.travFrente, travTras: de.travTras, travLarg: de.travLarg,
-  fundo: de.fundo, provencal: de.provencal, dobPonta: de.dobPonta ?? m.dobPonta, pratFixa: de.pratFixa, recuoPrat: de.recuoPrat, semQuadro: de.semQuadro, ...(m.tipo === 'gavetas' && de.tipo === 'gavetas' ? { corr: de.corr, folgaGaveta: de.folgaGaveta } : {}),
+  fundo: de.fundo, provencal: de.provencal, dobPonta: de.dobPonta ?? m.dobPonta, pratFixa: de.pratFixa, recuoPrat: de.recuoPrat, semQuadro: de.semQuadro, ...(m.tipo === 'gavetas' && de.tipo === 'gavetas' ? { corr: de.corr, folgaGaveta: de.folgaGaveta, ...(m.gavetas === de.gavetas ? { gavs: de.gavs } : {}) } : {}),
 });
 type Aba = 'modulo' | 'pecas' | 'materiais';
 /** O tamponamento acompanha a chapa das frentes e, no canto em L, as medidas do módulo. */
-function acertarTamp(d: Projeto3D, mats: Mat3D[]): Projeto3D {
+export function acertarTamp(d: Projeto3D, mats: Mat3D[]): Projeto3D {
   let mudou = false;
   const mods = d.mods.map((m) => {
     if (!m.extras?.some(ehTamp)) return m;

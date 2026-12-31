@@ -80,6 +80,7 @@ const Measure = lazyPage(() => import('./measure/Measure'));
 const DinaboxProjects = lazyPage(() => import('./dinabox/DinaboxProjects'));
 const DinaboxProject = lazyPage(() => import('./dinabox/DinaboxProject'));
 const Projetos3D = lazyPage(() => import('./design3d/Projetos3D'));
+const SketchUp = lazyPage(() => import('./sketchup/SketchUp'));
 const Editor3D = lazyPage(() => import('./design3d/Editor3D'));
 const Padroes3D = lazyPage(() => import('./design3d/Padroes'));
 const Visor3D = lazyPage(() => import('./design3d/Visor3D'));
@@ -313,6 +314,8 @@ export default function App() {
   if (loc.pathname === '/etiquetas/imprimir') return <LabelPrint />;
   // QR da peça do Projeto 3D: só o desenho, sem o menu.
   if (loc.pathname === '/m3d') return <Suspense fallback={<PageLoading />}><Visor3D /></Suspense>;
+  // Janelinha do plugin do SketchUp (no navegador, a página de instalar).
+  if (me.role !== 'MONTADOR' && loc.pathname === '/sketchup' && can('design3d.view')) return <PageBoundary k="skp"><Suspense fallback={<PageLoading />}><SketchUp /></Suspense></PageBoundary>;
   // Projeto 3D: numa guia só dele, usando a tela toda, sem o menu.
   if (me.role !== 'MONTADOR' && loc.pathname.startsWith('/projetos-3d/') && can('design3d.view')) return <PageBoundary k={loc.pathname}><Suspense fallback={<PageLoading />}><Routes>{can('design3d.setup') && <Route path="/projetos-3d/padroes" element={<Padroes3D />} />}<Route path="/projetos-3d/:id" element={<Editor3D />} /></Routes></Suspense></PageBoundary>;
   // Celular do montador: o perfil Montador só vê a tela de celular; os outros abrem por /celular.

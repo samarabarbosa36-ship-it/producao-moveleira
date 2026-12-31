@@ -1,4 +1,4 @@
-import { corrDe, ehBalcao, ladoL, type LadoT, TAMP, tampNoChao, tampsDe, encaixa, folgaGav, type Mat3D, type Modulo3D, paredes, type Projeto3D, quadroDe, RECUO_PRAT, REGRAS0, SOLTO, vaoLivre } from '../../../api/src/design3d/engine';
+import { alturasGav, corrDe, type Gaveta3D, type Regras3D, ehBalcao, ladoL, type LadoT, TAMP, tampNoChao, tampsDe, encaixa, folgaGav, type Mat3D, type Modulo3D, paredes, type Projeto3D, quadroDe, RECUO_PRAT, REGRAS0, SOLTO, vaoLivre } from '../../../api/src/design3d/engine';
 import { virar } from './mover';
 import { Num } from './Num';
 import { SelMat } from './SelMat';
@@ -8,11 +8,12 @@ import type { Puxador3D } from '../../../api/src/design3d/puxadores';
 
 type NumK = 'l' | 'a' | 'p' | 's' | 'x' | 'y' | 'r' | 'rodape' | 'travLarg' | 'gavetas' | 'prateleiras' | 'portas' | 'divs' | 'folgaTopo' | 'folgaBaixo' | 'vaoTopo' | 'recuoPrat' | 'dobPonta' | 'folgaGaveta' | 'l2' | 'p2' | 'cego';
 /** Medidas, lugar e montagem do módulo escolhido. */
-export function Props({ m, d, mats, trava, avisos, muda, aberto, puxs = [], onAbrir, onDup, onApagar, onIgualar, onGuardar, onPecas, onPedra, onTamp, so }: {
+export function Props({ m, d, mats, trava, avisos, muda, aberto, puxs = [], onAbrir, onDup, onApagar, onIgualar, onGuardar, onPecas, onPedra, onTamp, so, semAbrir }: {
+  /** Dentro do SketchUp não tem o botão de abrir as portas. */ semAbrir?: boolean;
   /** Puxadores da empresa. */ puxs?: Puxador3D[]; /** Só o módulo, fora de um projeto (tela de padrões). */ so?: boolean;
   m: Modulo3D; d: Projeto3D; mats: Mat3D[]; trava: boolean; avisos: { nivel: string; txt: string }[]; muda: (q: Partial<Modulo3D>, k?: string) => void; aberto: boolean;
   /** Tamponamento nestes lados, até o chão ou só na altura da caixa. */ onTamp?: (lados: LadoT[], chao: boolean) => void;
-  onAbrir: () => void; /** Bancada em cima deste e dos encostados. */ onPedra?: () => void; onDup?: () => void; onApagar?: () => void; onIgualar?: () => void; /** Só para quem pode mudar a biblioteca. */ onGuardar?: () => void; onPecas: () => void;
+  onAbrir?: () => void; /** Bancada em cima deste e dos encostados. */ onPedra?: () => void; onDup?: () => void; onApagar?: () => void; onIgualar?: () => void; /** Só para quem pode mudar a biblioteca. */ onGuardar?: () => void; onPecas: () => void;
 }) {
   const ws = paredes(d.sala), w = ws.find((x) => x.i === m.parede), v = vaoLivre(m, d), solto = m.parede === SOLTO;
   const R = d.regras ?? REGRAS0, balcao = ehBalcao(m), caixa = balcao || m.tipo === 'aereo', ell = m.canto === 'L', tamps = tampsDe(m), portas = m.tipo === 'portas' || m.tipo === 'aereo';
@@ -45,6 +46,7 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, puxs = [], onAb
         {num('Gavetas', 'gavetas', 6)}
         <label className="f">Corrediça<select value={corrDe(m, R)?.id ?? ''} onChange={(e) => muda({ corr: e.target.value === 'tele' ? undefined : e.target.value, folgaGaveta: undefined })}>{!corrDe(m, R) && <option value="" disabled>Escolha…</option>}{R.corrs.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
       </div>}
+      {m.tipo === 'gavetas' && <Gavetas m={m} R={R} trava={trava} muda={muda} />}
       {caixa && (m.tipo === 'gavetas' || m.portas > 0) && <SelPux lib={puxs} value={m.pux} vazio="Igual ao projeto" disabled={trava} onChange={(pux) => muda({ pux })} />}
       {onTamp && caixa && <div className="p3-tamp">
         <b className="p3-t">Tamponamento</b>
@@ -83,12 +85,42 @@ export function Props({ m, d, mats, trava, avisos, muda, aberto, puxs = [], onAb
         {onGuardar && <button type="button" onClick={onGuardar} title="Guarda este módulo, do jeito que está, para usar em outros projetos"><Ic n="estrela" />Salvar na biblioteca</button>}
       </div>
       <div className="p3-linha">
-        {caixa && <button type="button" onClick={onAbrir}><Ic n="porta" />{aberto ? 'Fechar' : 'Abrir'}</button>}
+        {caixa && !semAbrir && <button type="button" onClick={onAbrir}><Ic n="porta" />{aberto ? 'Fechar' : 'Abrir'}</button>}
         {onPedra && <button type="button" onClick={onPedra} title="Bancada de 20 mm em cima deste e dos balcões encostados"><Ic n="pedra" />Pôr pedra em cima</button>}
         {onDup && <button type="button" onClick={onDup} title="Ctrl+D"><Ic n="copiar" />Duplicar</button>}
         {onApagar && <button type="button" className="danger" onClick={onApagar} title="Tecla Delete"><Ic n="lixo" />Tirar</button>}
       </div>
     </fieldset>
+  );
+}
+
+/** Cada gaveta com a medida dela, de cima para baixo, como a pessoa vê o móvel. */
+function Gavetas({ m, R, trava, muda }: { m: Modulo3D; R: Regras3D; trava: boolean; muda: (q: Partial<Modulo3D>, k?: string) => void }) {
+  const g = Math.max(0, Math.min(6, Math.round(m.gavetas))), livre = m.a - (m.folgaBaixo ?? R.folga) - m.folgaTopo - (m.vaoTopo ?? 0), hs = alturasGav(m, g, livre, R.folga), comps = (corrDe(m, R) ?? R.corrs[0]).comps, maior = Math.max(0, ...comps.filter((c) => c.c <= m.p - 10).map((c) => c.c));
+  const set = (i: number, q: Partial<Gaveta3D>) => {
+    const l = Array.from({ length: g }, (_, j) => { const x = { ...m.gavs?.[j], ...(j === i ? q : {}) }; return Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as Gaveta3D; });
+    muda({ gavs: l.some((x) => Object.keys(x).length) ? l : undefined });
+  };
+  if (!g) return null;
+  const mudadas = m.gavs?.some((x) => Object.keys(x).length);
+  return (
+    <details open={mudadas || undefined}>
+      <summary>Cada gaveta separada</summary>
+      <div className="p3-gavs">
+        {Array.from({ length: g }, (_, k) => g - 1 - k).map((i) => {
+          const x = m.gavs?.[i] ?? {}, nome = g === 1 ? 'Gaveta' : i === g - 1 ? 'Gaveta de cima' : i === 0 ? 'Gaveta de baixo' : `${g - i}ª gaveta`;
+          return <div key={i} className="p3-quadro">
+            <b>{nome}{Object.keys(x).length > 0 && !trava && <button type="button" className="link small" onClick={() => set(i, { a: undefined, menor: undefined, comp: undefined })}>voltar ao normal</button>}</b>
+            <div className="p3-tres">
+              <label className="f">Altura da frente<Num value={Math.round(hs[i] * 10) / 10} min={60} max={2000} disabled={trava} onChange={(a) => set(i, { a })} /></label>
+              <label className="f" title="Quanto a lateral da gaveta fica mais baixa que a frente dela. Aumente para afastar da travessa.">Recuo em cima<Num value={x.menor ?? folgaGav(m, R)} min={40} max={600} disabled={trava} onChange={(menor) => set(i, { menor })} /></label>
+              <label className="f">Corrediça<select value={x.comp ?? ''} disabled={trava} onChange={(e) => set(i, { comp: e.target.value ? Number(e.target.value) : undefined })}><option value="">{maior || 'Normal'}</option>{comps.filter((c) => c.c < maior || c.c === x.comp).map((c) => <option key={c.c} value={c.c}>{c.c}</option>)}</select></label>
+            </div>
+          </div>;
+        })}
+      </div>
+      <p className="muted small">As gavetas em que você não mudar a altura dividem o espaço que sobra. O recuo em cima baixa a lateral da gaveta e afasta ela da travessa.</p>
+    </details>
   );
 }
 
@@ -106,7 +138,7 @@ export function Mini({ m }: { m: Modulo3D }) {
       <rect x={x} y={y} width={w} height={h} rx={0.6} />
       {cg > 0 && <line x1={m.cegoLado === 'd' ? x + w - cg : xp} x2={m.cegoLado === 'd' ? x + w - cg : xp} y1={y} y2={y + h} />}
       {vt > 0 && <line x1={x} x2={x + w} y1={y + vt} y2={y + vt} />}
-      {m.tipo === 'gavetas' && Array.from({ length: m.gavetas }, (_, i) => { const t = y + vt + (hf * i) / m.gavetas; return <g key={i}><line x1={x} x2={x + w} y1={t} y2={t} /><line x1={35 - w / 8} x2={35 + w / 8} y1={t + 3} y2={t + 3} className="px" /></g>; })}
+      {m.tipo === 'gavetas' && Array.from({ length: m.gavetas }, (_, i) => { const t = y + vt + alturasGav(m, m.gavetas, hf / k, 0).slice(m.gavetas - i).reduce((s, v) => s + v * k, 0); return <g key={i}><line x1={x} x2={x + w} y1={t} y2={t} /><line x1={35 - w / 8} x2={35 + w / 8} y1={t + 3} y2={t + 3} className="px" /></g>; })}
       {Array.from({ length: portas }, (_, i) => { const e = portas > 1 && (portas % 2 === 0 || i < portas - 1) ? i % 2 === 0 : m.lado === 'e', a = xp + pw * i, q = e ? a + pw - 3 : a + 3, c = m.tipo === 'aereo' && h < 45 ? y + h - 13 : y + 4; return <g key={i}>{i > 0 && <line x1={a} x2={a} y1={y} y2={y + h} />}<line x1={q} x2={q} y1={c} y2={c + 9} className="px" /></g>; })}
       {!portas && (m.tipo === 'portas' || m.tipo === 'aereo') && Array.from({ length: m.prateleiras }, (_, i) => { const t = y + (h * (i + 1)) / (m.prateleiras + 1); return <line key={i} x1={x} x2={x + w} y1={t} y2={t} />; })}
     </svg>

@@ -443,3 +443,7 @@
 .p3-semp { position: absolute; left: 7px; top: 7px; padding: 1px 6px; border-radius: 999px; background: #fdf0d5; color: #7a4b00; font-size: 10px; font-style: normal; pointer-events: none; }
 .p3-pux-l { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .p3-acab-f .p3-quadro { display: grid; gap: 8px; }
+
+.p3-gavs { display: grid; gap: 8px; margin-top: 8px; }
+.p3-gavs .p3-quadro > b { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.p3ui .p3-gavs :is(input, select) { background-color: var(--panel); }

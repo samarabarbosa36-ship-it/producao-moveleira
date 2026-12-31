@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { LADO_EIXO, ladosDe, type Mat3D, matDa, matsDe, type Modulo3D, modulo, type Peca3D, type Projeto3D, quadroRodape, ROD0, rodapes } from '../../../api/src/design3d/engine';
+import { LADO_EIXO, ladoL, ladosDe, type Mat3D, matDa, matsDe, type Modulo3D, modulo, type Peca3D, type Projeto3D, quadroRodape, ROD0, rodapes } from '../../../api/src/design3d/engine';
 import { CORES_PUX } from '../../../api/src/design3d/puxadores';
 import { getToken } from '../api';
 import { MAO, porPuxador } from '../design3d/mao';
 import { corDoNome } from '../design3d/scene';
+import type { Vista } from './ponte';
 
 /**
  * O que o SketchUp desenha: faces e malhas em mm, com a cor de cada uma. No módulo, x = direita, y = para trás (a frente olha
@@ -62,15 +63,22 @@ function puxador(p: Peca3D, m: Modulo3D, d: Projeto3D): PecaSkp | null {
   });
   return { nome: `Puxador ${p.nome}`, malhas };
 }
+/** Porta aberta: gira em volta da dobradiça (x, y no módulo do SketchUp). Gaveta aberta: anda para a frente. */
+function abrir(q: PecaSkp, p: Peca3D): PecaSkp {
+  const [x, , z, w] = p.box, g = p.abre === 'g', a = g ? 0 : ((p.abre === 'e' ? -1 : 1) * 100 * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), ox = p.giro ? p.giro.x : p.abre === 'e' ? x : x + w, oy = -(p.giro ? p.giro.z : z);
+  const P = ([u, v, h]: V3): V3 => (g ? [u, r2(v - 320), h] : [r2(ox + (u - ox) * c - (v - oy) * s), r2(oy + (u - ox) * s + (v - oy) * c), h]), N = ([u, v, h]: V3): V3 => [u * c - v * s, u * s + v * c, h];
+  return { ...q, ...(q.f ? { f: q.f.map((f) => ({ ...f, p: f.p.map(P), n: N(f.n), uv: f.uv?.map(([b, i, j]) => [P(b), i, j] as [V3, number, number]) })) } : {}), ...(q.malhas ? { malhas: q.malhas.map((o) => ({ ...o, v: o.v.map(P) })) } : {}) };
+}
 /** As peças do módulo. Medida impossível vira um bloco vermelho no lugar dele. */
-export function pecasDoModulo(m: Modulo3D, d: Projeto3D, mats: Mat3D[]): PecaSkp[] {
+export function pecasDoModulo(m: Modulo3D, d: Projeto3D & { vista?: Vista }, mats: Mat3D[]): PecaSkp[] {
+  const v = d.vista ?? {};
   if (m.tipo === 'rodape') return quadro(m.l, m.p, m.a, chaveMat(matsDe(m, d, mats).frente?.id), d, NORMAL, m.n);
   const r = modulo(m, d, mats);
   if (!r.pecas.length) return [{ nome: 'Medida para corrigir', f: faces([0, 0, 0, Math.max(50, m.l), Math.max(50, m.a), Math.max(50, m.p)], 1, () => 'erro') }];
-  return r.pecas.flatMap((p) => {
+  return r.pecas.filter((p) => !v.semFrente || p.grupo !== 'frente').flatMap((p) => {
     const chapa = chaveMat(matDa(p, r.mats, mats)?.id), fita = p.fitaId ? chaveMat(p.fitaId) : chapa, lados = ladosDe(p).filter((l) => p.fita[l.k]).map((l) => LADO_EIXO[l.m]);
     const cor = (e: number, s: number, recorte?: boolean) => ((recorte ? p.fitaMao : lados.some(([a, b]) => a === e && b === s)) ? fita : chapa), mao = puxador(p, m, d);
-    return [{ nome: p.nome, k: p.k, f: faces(p.box, p.eixos.c, cor, NORMAL, p.rec) }, ...(mao ? [mao] : [])];
+    return [{ nome: p.nome, k: p.k, f: faces(p.box, p.eixos.c, cor, NORMAL, p.rec) }, ...(mao ? [mao] : [])].map((q) => (v.aberto && p.abre ? abrir(q, p) : q));
   });
 }
 /** Quadro de madeira maciça: a frente e as pontas na cor das frentes. */
@@ -90,6 +98,21 @@ export function pecasDosRodapes(d: Projeto3D, mats: Mat3D[]): PecaSkp[] {
       n: ([x, y, z]) => [q.dir.x * x + q.dentro.x * z, -(q.dir.y * x + q.dentro.y * z), y],
     };
     return quadro(q.c, q.p, q.a, chaveMat(matsDe(m, d, mats).frente?.id), d, mapa, m.n);
+  });
+}
+
+/** Linha de medida no ambiente: de, até e para que lado ela sai (mm). */
+export type Cota = [V3, V3, V3];
+/** Largura de todos; altura e fundo só nas pontas de cada conjunto encostado. */
+export function cotasDe(d: Projeto3D): Cota[] {
+  const no = (m: Modulo3D, u: number, v: number, z: number): V3 => { const a = (-(m.r ?? 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a); return [r2((m.x ?? 0) + u * c - v * s), r2(-(m.y ?? 0) + u * s + v * c), r2(m.rodape + z)]; };
+  const vetor = (m: Modulo3D, u: number): V3 => { const a = (-(m.r ?? 0) * Math.PI) / 180; return [r2(Math.cos(a) * u), r2(Math.sin(a) * u), 0]; };
+  const perto = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 5, L = 150;
+  return d.mods.flatMap((m): Cota[] => {
+    const f = m.canto === 'L' ? ladoL(m).l2 : m.p, l: Cota[] = [[no(m, 0, -f, m.a), no(m, m.l, -f, m.a), [0, 0, L]]];
+    if (!d.mods.some((o) => o !== m && perto(no(o, o.l, 0, 0), no(m, 0, 0, 0)))) l.push([no(m, 0, -f, 0), no(m, 0, -f, m.a), vetor(m, -L)]);
+    if (!d.mods.some((o) => o !== m && perto(no(o, 0, 0, 0), no(m, m.l, 0, 0)))) l.push([no(m, m.l, -m.p, m.a), no(m, m.l, 0, m.a), vetor(m, L)]);
+    return l;
   });
 }
 

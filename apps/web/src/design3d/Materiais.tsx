@@ -25,18 +25,17 @@ export function Materiais({ skp, verPux, d, base, empresa, trava, setD, regras }
   const pinta = (q: Record<number, string | undefined>) => { const { tintas, ...r } = d, n = Object.fromEntries(Object.entries({ ...tintas, ...q }).filter(([, c]) => c)) as Record<string, string>; setD(Object.keys(n).length ? { ...r, tintas: n } : r); };
   return (
     <div className="p3-form">
-      <label className="f">Caixa (por dentro)<SelMat mats={base.mats} de={15} ate={18} value={d.mats.caixa} vazio="Escolha…" disabled={trava} onChange={mat('caixa')} /></label>
+      {!skp && <><label className="f">Caixa (por dentro)<SelMat mats={base.mats} de={15} ate={18} value={d.mats.caixa} vazio="Escolha…" disabled={trava} onChange={mat('caixa')} /></label>
       <label className="f">Frentes (portas e gavetas)<SelMat mats={base.mats} de={15} ate={25} value={d.mats.frente} vazio="Escolha…" disabled={trava} onChange={mat('frente')} /></label>
       <label className="f">Fundo (6 mm)<SelMat mats={base.mats} de={6} ate={6} value={d.mats.fundo ?? ''} vazio="Igual à caixa" disabled={trava} onChange={mat('fundo')} /></label>
       <FitasProjeto v={d.mats} mats={base.mats} disabled={trava} onChange={(mats) => setD({ ...d, mats })} />
-      {!skp && <>
       <b>Ambiente</b>
       <label className="f">Piso<SelAcab empresa={empresa} tipos={['piso', 'pedra']} value={d.piso} vazio="Sem piso" disabled={trava} onChange={(piso) => { const { piso: _, ...r } = d; setD(piso ? { ...r, piso } : r); }} /></label>
       {ws.map((w) => <label key={w.i} className="f">Parede {w.i + 1}<SelAcab empresa={empresa} tipos={['tinta', 'piso', 'pedra']} value={d.tintas?.[w.i]} vazio="Sem tinta" disabled={trava} onChange={(c) => pinta({ [w.i]: c })} /></label>)}
       {ws.length > 1 && !!cor0 && ws.some((w) => d.tintas?.[w.i] !== cor0) && <button type="button" disabled={trava} onClick={() => pinta(Object.fromEntries(ws.map((w) => [w.i, cor0])))}><Ic n="balde" />Todas iguais à parede 1</button>}
       </>}
-      <b>Ferragens e rodapé</b>
-      <div className="f">Puxador<button type="button" onClick={verPux}><Ic n="porta" />{d.pux === 'sem' ? 'Sem puxador' : [...(d.puxs ?? []), ...base.prods.map((p) => ({ id: p.id, nome: p.name }))].find((x) => x.id === (d.pux ?? d.ferr.puxador))?.nome ?? 'Escolher puxador'}</button></div>
+      <b>{skp ? 'O que pedir junto' : 'Ferragens e rodapé'}</b>
+      {!skp && <div className="f">Puxador<button type="button" onClick={verPux}><Ic n="porta" />{d.pux === 'sem' ? 'Sem puxador' : [...(d.puxs ?? []), ...base.prods.map((p) => ({ id: p.id, nome: p.name }))].find((x) => x.id === (d.pux ?? d.ferr.puxador))?.nome ?? 'Escolher puxador'}</button></div>}
       {FERR.map((f) => {
         const xs = base.prods.filter((p) => f.serve(p.name) || p.id === d.ferr[f.k]);
         return <label key={f.k} className="f">{f.nome}<select value={d.ferr[f.k] ?? ''} disabled={trava} onChange={(e) => { const { [f.k]: _, ...r } = d.ferr; setD({ ...d, ferr: e.target.value ? { ...r, [f.k]: e.target.value } : r }); }}>

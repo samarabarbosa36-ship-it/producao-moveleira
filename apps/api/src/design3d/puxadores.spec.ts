@@ -1,5 +1,5 @@
 import { guardarPuxadores, limpar, limparPadroes, type Mat3D, modulo, type Modulo3D, novoModulo, paraDinabox, type Projeto3D, VAZIO } from './engine';
-import { adivinharPux, limparPuxador, LUGAR_PUX, pousarPux, PUX_SISTEMA, type Puxador3D } from './puxadores';
+import { adivinharPux, idPux, puxDoId, limparPuxador, LUGAR_PUX, pousarPux, PUX_SISTEMA, type Puxador3D } from './puxadores';
 
 const mats: Mat3D[] = [{ id: 'b', nome: 'Branco TX', esp: 15 }, { id: 'f', nome: 'Freijo', esp: 15 }, { id: 'u', nome: 'Fundo', esp: 6 }];
 const x = (id: string, q: Partial<Puxador3D> = {}): Puxador3D => limparPuxador({ id, nome: `Puxador ${id}`, modelo: 'barra', ...q });
@@ -59,5 +59,19 @@ describe('Projeto 3D: puxadores', () => {
   });
   it('limpa o que vem de fora', () => {
     expect(limparPuxador({ id: '<x>', nome: 'a', modelo: '__proto__', cor: 'constructor', comp: 1e9, link: 'javascript:alert(1)', foto: '../1' })).toEqual({ id: 'x', nome: 'a', modelo: 'barra', cor: 'preto', comp: 3000, furos: 128, esp: 12, sai: 35 });
+  });
+});
+
+describe('puxador montado por tipo, cor e tamanho', () => {
+  it('o código diz tudo, e o projeto guarda ele mesmo sem biblioteca', () => {
+    expect(puxDoId(idPux('alca', 'dourado', 160))).toMatchObject({ id: 'sis-alca-dourado-160', modelo: 'alca', cor: 'dourado', furos: 160, comp: 170 });
+    expect(puxDoId(idPux('perfil', 'inox', 0))).toMatchObject({ inteiro: true });
+    expect(puxDoId(idPux('botao', 'preto', 25))).toMatchObject({ comp: 25, furos: 0 });
+    const d = guardarPuxadores({ ...VAZIO, pux: 'sis-concha-cobre-96' }, []);
+    expect(d.puxs).toEqual([puxDoId('sis-concha-cobre-96')]);
+    expect(limpar(JSON.parse(JSON.stringify(d))).puxs).toEqual(d.puxs);
+  });
+  it('código estranho não vira puxador', () => {
+    for (const x of [undefined, '', 'sis-barra', 'sis-constructor-preto-96', 'sis-barra-toString-96', 'sis-barra-preto-abc']) expect(puxDoId(x)).toBeUndefined();
   });
 });

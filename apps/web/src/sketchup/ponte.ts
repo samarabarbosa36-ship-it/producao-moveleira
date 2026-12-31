@@ -1,8 +1,10 @@
 import { type Modulo3D, type Projeto3D, SOLTO } from '../../../api/src/design3d/engine';
-import type { Cor, PecaSkp } from './geo';
+import type { Cor, Cota, PecaSkp } from './geo';
 
 /** Conversa com o plugin (Ruby) dentro do SketchUp. */
-export type Cfg = Omit<Projeto3D, 'mods' | 'sala'>;
+/** Só o jeito de mostrar no SketchUp: não muda peça nenhuma. */
+export type Vista = { aberto?: boolean; semFrente?: boolean; cotas?: boolean };
+export type Cfg = Omit<Projeto3D, 'mods' | 'sala'> & { vista?: Vista };
 /** O que fica guardado no arquivo do SketchUp: de que projeto do sistema ele é, e as escolhas do projeto. */
 export type NoArquivo = { id: string; code: string; cfg: Cfg };
 export type Lido = { m: Modulo3D; x: number; y: number; z: number; r: number; torto: boolean };
@@ -12,8 +14,8 @@ export type Pedido =
   | { a: 'estado' } | { a: 'abrir'; url: string } | { a: 'apagar' | 'escolher'; ids: string[] }
   | { a: 'colocar'; nome: string; m: Modulo3D; pecas: PecaSkp[]; cores: Cor[] }
   | { a: 'trocar'; nome: string; mods: Trocado[]; cores: Cor[]; projeto?: NoArquivo; junto?: boolean }
-  | { a: 'projeto'; projeto: NoArquivo; junto?: boolean } | { a: 'rodapes'; k: string; pecas: PecaSkp[]; cores: Cor[] };
-type Recebido = { a: 'estado'; v: string; e: Estado } | { a: 'erro'; txt: string };
+  | { a: 'cotas'; k: string; linhas: Cota[] } | { a: 'projeto'; projeto: NoArquivo; junto?: boolean } | { a: 'rodapes'; k: string; pecas: PecaSkp[]; cores: Cor[] };
+type Recebido = { a: 'estado'; v: string; e: Estado } | { a: 'erro'; txt: string } | { a: 'ir'; aba: string };
 declare global { interface Window { sketchup?: { pm?: (t: string) => void }; pmRecebe?: (x: Recebido) => void } }
 export const noSketchUp = () => typeof window.sketchup?.pm === 'function';
 export const pedir = (x: Pedido) => window.sketchup?.pm?.(JSON.stringify(x));

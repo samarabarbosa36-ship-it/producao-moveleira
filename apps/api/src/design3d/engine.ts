@@ -7,7 +7,7 @@
  * e são conferidas peça por peça em engine.spec.ts. Tudo em mm; os furos saem em cm, como no JSON do Dinabox.
  */
 
-import { type LugarPux, limparLugarPux, limparPuxador, type Puxador3D, SEM_PUX } from './puxadores';
+import { type LugarPux, limparLugarPux, limparPuxador, type Puxador3D, puxDoId, SEM_PUX } from './puxadores';
 import { type Bloco3D, limparBlocos } from './formas';
 import { limparVaos, naFrente, type Vao3D } from './vaos';
 
@@ -754,7 +754,7 @@ function puxar(r: Resultado3D, m: Modulo3D, d: Projeto3D) {
 /** O projeto com só as cópias dos puxadores que ele usa, como estão hoje na biblioteca. Quem saiu de lá fica como estava. */
 export function guardarPuxadores(d: Projeto3D, lib: Puxador3D[]): Projeto3D {
   const usa = new Set([d.pux, ...d.mods.flatMap((m) => [m.pux, ...Object.values(m.aj ?? {}).map((a) => a.pux)])].filter((x) => x && x !== SEM_PUX));
-  const { puxs: _, ...r } = d, puxs = [...usa].flatMap((id) => { const x = lib.find((q) => q.id === id) ?? d.puxs?.find((q) => q.id === id); return x ? [x] : []; });
+  const { puxs: _, ...r } = d, puxs = [...usa].flatMap((id) => { const x = lib.find((q) => q.id === id) ?? puxDoId(id) ?? d.puxs?.find((q) => q.id === id); return x ? [x] : []; });
   return puxs.length ? { ...r, puxs } : r;
 }
 /** De onde vem a cor da fita: a escolhida na peça, a da chapa própria dela, ou a escolhida para o projeto. */
